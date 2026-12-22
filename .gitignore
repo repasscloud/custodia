@@ -1,0 +1,43 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins*
+.packages
+.pub-cache/
+.pub/
+build/
+**/ephemeral/
+**/Pods/
+**/.symlinks/
+**/DerivedData/
+**/xcuserdata/
+**/Flutter/Generated.xcconfig
+# .NET
+**/bin/
+**/obj/
+**/.vs/
+**/TestResults/
+# JS
+node_modules/
+dist/
+coverage/
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+# local secrets and persistent data
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+*.pem
+*.lic
+*.license
+secrets/
+data/
+backups/
+*.db
+*.db-shm
+*.db-wal
