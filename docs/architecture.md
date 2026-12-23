@@ -10,7 +10,7 @@ Browser webapp ------------------+                         |   |   |
                                                      database+---- customer DB provider (EF Core)
                                                          file store (mounted disk or S3 compatible)
 
-Standalone Flutter desktop --> local SQLite + local attachments (no remote API)
+Standalone Flutter desktop --> one local SQLite file, photos included (no remote API)
 ```
 
 One domain contract with local SQLite and remote HTTP repository adapters. No client-to-remote-DB traffic. Webapp must use customer-hosted API; not a RePass Cloud-hosted service. React+Vite is proposed webapp stack, subject to an ADR, while Flutter remains mandated for desktop/mobile.

@@ -8,12 +8,12 @@ import 'package:image_picker/image_picker.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import '../data/session.dart';
+import '../data/uuid.dart';
 import 'asset_form.dart';
 import 'common.dart';
 import 'labels.dart';
 import 'maintenance_page.dart';
 import 'theme.dart';
-import 'uuid.dart';
 
 /// Opens an asset on its own page. Returns true if anything was changed.
 Future<bool> openAsset(BuildContext context, String id) async {
@@ -151,7 +151,7 @@ class _Detail extends StatelessWidget {
                   if (active && session.can('assets.assign')) ...[
                     if (row.custodianId == null) ...[
                       FilledButton(onPressed: () => _assign(context), child: const Text('Assign')),
-                      OutlinedButton(onPressed: () => _lend(context), child: const Text('Lend')),
+                      if (!session.isLocal) OutlinedButton(onPressed: () => _lend(context), child: const Text('Lend')),
                     ] else
                       FilledButton(
                         onPressed: () => _then(
@@ -194,7 +194,7 @@ class _Detail extends StatelessWidget {
                       ),
                       child: const Text('Change status'),
                     ),
-                  if (isDesktop && active && session.can('assets.write'))
+                  if (isDesktop && active && !session.isLocal && session.can('assets.write'))
                     OutlinedButton(onPressed: () => printLabels(context, [row]), child: const Text('Print label')),
                   if (session.can('assets.archive'))
                     OutlinedButton(
@@ -272,7 +272,8 @@ class _Detail extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 14),
-              AssetMaintenance(key: ValueKey('maintenance ${row.version}'), assetId: row.id, tag: row.tag, onChanged: refresh),
+              if (!session.isLocal)
+                AssetMaintenance(key: ValueKey('maintenance ${row.version}'), assetId: row.id, tag: row.tag, onChanged: refresh),
               const SizedBox(height: 14),
               AttachmentsPanel(assetId: row.id),
               const SizedBox(height: 14),
@@ -449,6 +450,10 @@ class _AttachmentsPanelState extends State<AttachmentsPanel> {
   }
 }
 
+ImageProvider _picture(Session session, String id, String size) => session.local != null
+    ? ResizeImage(MemoryImage(session.local!.picture(id)), width: size == 'thumbnail' ? 184 : 1600, policy: ResizeImagePolicy.fit)
+    : NetworkImage('${session.api.url('/api/attachments/$id/$size')}', headers: session.api.headers());
+
 class _Thumb extends StatelessWidget {
   const _Thumb(this.item, this.reload);
   final Attachment item;
@@ -474,9 +479,8 @@ class _Thumb extends StatelessWidget {
                   if (item.hasThumbnail)
                     Flexible(
                       child: InteractiveViewer(
-                        child: Image.network(
-                          '${api.url('/api/attachments/${item.id}/content')}',
-                          headers: api.headers(),
+                        child: Image(
+                          image: _picture(session, item.id, 'content'),
                           errorBuilder: (_, _, _) => const Empty('The photo could not be loaded.'),
                         ),
                       ),
@@ -527,9 +531,8 @@ class _Thumb extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(color: Palette.raised, borderRadius: BorderRadius.circular(5)),
           child: item.hasThumbnail
-              ? Image.network(
-                  '${api.url('/api/attachments/${item.id}/thumbnail')}',
-                  headers: api.headers(),
+              ? Image(
+                  image: _picture(session, item.id, 'thumbnail'),
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
                 )

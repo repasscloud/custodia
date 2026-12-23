@@ -22,7 +22,8 @@
 - Initial DB support PG and SQL Server; MySQL/MariaDB/Oracle/Db2 after tested.
 - Flutter single app with adaptive desktop/mobile features or separate Dart packages.
 - Whether mobile outside VPN requires customer-provided public ingress.
-- Standalone licensing experience, optional offline mode for mobile companion and conflict resolution.
+- Standalone licensing experience.
+- Offline phone edits: not in the first release ([ADR 0004](adr/0004-offline-mobile.md)).
 - SSO provider support, organisation/scoping model, custom field search representation.
 - Final naming, major-version rights, maintenance eligibility, final AUD prices.
 - Exact licence server protocol extension: must not break existing repass-v1 customers.

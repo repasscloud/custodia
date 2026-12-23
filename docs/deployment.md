@@ -1,10 +1,10 @@
 # Customer-hosted deployment and operations
 
 ## Supported patterns
-1. Standalone: Flutter desktop + SQLite + local attachment folder, backups managed by local user, no API required.
+1. [Standalone](standalone.md): Flutter desktop with one SQLite file, photos included. Backups are the user's job. No API required.
 2. Shared quick start: Docker Compose running Custodia API, PostgreSQL, customer-owned files volume and controlled migration job.
 3. Shared enterprise: Docker Custodia API with customer-hosted SQL Server or another tested provider, and mounted network storage or S3-compatible object store.
-4. Browser webapp: shipped as a separately deployable customer-hosted static app or reverse-proxied via the Custodia API, same TLS domain recommended.
+4. Browser webapp: included in the API image and served from the same address.
 5. Mobile app: points at customer's HTTPS API via configured instance URL or managed enrolment; no vendor proxy of customer data.
 
 ## Config (illustrative, no deployed implementation)

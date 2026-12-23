@@ -121,6 +121,15 @@ class _ConnectPageState extends State<ConnectPage> {
     ],
     action: 'Connect',
     submit: () => context.session.connect(_address.text),
+    footer: isDesktop
+        ? Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: TextButton(
+              onPressed: () => attempt(context, context.session.openLocal),
+              child: const Text('Use on this computer only, without a server'),
+            ),
+          )
+        : null,
   );
 }
 

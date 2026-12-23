@@ -71,8 +71,8 @@ class ScanMatch {
   final List<AssetRow> assets;
 }
 
-/// The asset register, wherever it lives. Shared mode uses the customer's API; a standalone version will keep a local
-/// database behind this same interface, so screens never know which one they are using.
+/// The asset register. The requests go to the customer's API, or to the register on this computer (see LocalServer),
+/// so screens never know which one they are using.
 abstract interface class AssetRepository {
   Future<Paged<AssetRow>> search(AssetFilter filter, {int page = 1, int pageSize = 100});
   Future<AssetFull> get(String id);
