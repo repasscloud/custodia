@@ -1,0 +1,30 @@
+name: web
+on:
+  pull_request:
+    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', '.github/workflows/web.yml']
+  push:
+    branches: [dev, main]
+    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', '.github/workflows/web.yml']
+permissions:
+  contents: read
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: node:26
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
+      - run: npm audit --audit-level=high
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -f deploy/Dockerfile -t custodia:ci .

@@ -16,11 +16,12 @@
 - No depreciation or general-ledger accounting in initial release.
 
 - Settled in [ADR 0001](adr/0001-foundation-decisions.md), [0002 seats](adr/0002-concurrent-seats.md) and [0003 reports](adr/0003-custom-reports.md): API built first, one seat per person, React/Vite webapp, customer-authored reports without raw SQL.
+- The API image contains the web app and serves it at `/` from the same address, with a strict content security policy. A web sign-in lasts for one browser tab.
 
 ## Proposed / open
 - Initial DB support PG and SQL Server; MySQL/MariaDB/Oracle/Db2 after tested.
 - Flutter single app with adaptive desktop/mobile features or separate Dart packages.
-- Webapp serving model and whether mobile outside VPN requires customer-provided public ingress.
+- Whether mobile outside VPN requires customer-provided public ingress.
 - Standalone licensing experience, optional offline mode for mobile companion and conflict resolution.
 - SSO provider support, organisation/scoping model, custom field search representation.
 - Final naming, major-version rights, maintenance eligibility, final AUD prices.

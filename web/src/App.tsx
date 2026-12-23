@@ -1,0 +1,125 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ApiError, api, heartbeat, isSignedIn, loadLookups, seat, setOnSignedOut, setToken, touched, type Lookups, type User } from './api';
+import { AssetPage } from './AssetPage';
+import { AssetsPage } from './AssetsPage';
+import { ReportsPage } from './ReportsPage';
+
+export type Go = (path: string) => void;
+export const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Reload the page and try again.');
+
+/** A link that keeps the page loaded, but still opens in a new tab when asked. */
+export function Link({ to, go, children, className, current }: { to: string; go: Go; children: ReactNode; className?: string; current?: boolean }) {
+  return (
+    <a href={to} className={className} aria-current={current ? 'page' : undefined}
+      onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(to); } }}>{children}</a>
+  );
+}
+
+/** Loads when the key changes, and ignores answers that arrive after a newer question. */
+export function useLoad<T>(key: string, load: () => Promise<T>) {
+  const [state, setState] = useState<{ data?: T; error?: string; key?: string }>({});
+  const latest = useRef(load);
+  latest.current = load;
+  const run = useRef(0);
+  const reload = useCallback(async () => {
+    const mine = ++run.current;
+    try {
+      const data = await latest.current();
+      if (mine === run.current) setState({ data, key });
+    } catch (e) {
+      if (mine === run.current) setState((old) => ({ data: old.key === key ? old.data : undefined, error: messageOf(e), key }));
+    }
+  }, [key]);
+  useEffect(() => { void reload(); return () => { run.current++; }; }, [reload]);
+  return { ...state, reload, loading: state.key !== key };
+}
+
+export function App() {
+  const [path, setPath] = useState(location.pathname);
+  const [user, setUser] = useState<User>();
+  const [lookups, setLookups] = useState<Lookups>();
+  const [stage, setStage] = useState<'starting' | 'signedOut' | 'ready'>(isSignedIn() ? 'starting' : 'signedOut');
+  const [notice, setNotice] = useState('');
+  const [seatProblem, setSeatProblem] = useState(seat.problem);
+
+  const go: Go = (to) => { history.pushState(null, '', to); setPath(new URL(to, location.href).pathname); scrollTo?.(0, 0); };
+  const enter = useCallback(async () => {
+    try {
+      setUser(await api<User>('/api/auth/me'));
+      setLookups(await loadLookups());
+      setNotice('');
+      setStage('ready');
+    } catch (e) {
+      setNotice(messageOf(e));
+      setStage('signedOut');
+    }
+  }, []);
+
+  useEffect(() => {
+    seat.onChange = () => setSeatProblem(seat.problem);
+    setOnSignedOut(() => { setNotice('Your session has ended. Sign in again.'); setStage('signedOut'); });
+    const moved = () => setPath(location.pathname);
+    addEventListener('popstate', moved);
+    addEventListener('pointerdown', touched);
+    addEventListener('keydown', touched);
+    if (isSignedIn()) void enter();
+    return () => { removeEventListener('popstate', moved); removeEventListener('pointerdown', touched); removeEventListener('keydown', touched); };
+  }, [enter]);
+  useEffect(() => {
+    if (stage !== 'ready') return;
+    const timer = setInterval(() => void heartbeat(), 60_000);
+    return () => clearInterval(timer);
+  }, [stage]);
+
+  if (stage === 'starting') return <p className="centre">Loading…</p>;
+  if (stage === 'signedOut' || !user || !lookups) return <SignIn notice={notice} enter={enter} />;
+  const can = (permission: string) => user.permissions.includes(permission);
+  const asset = /^\/a\/([0-9a-f-]+)$/i.exec(path)?.[1];
+  const report = /^\/reports(?:\/([a-z0-9-]+))?$/.exec(path);
+  return (
+    <>
+      <header>
+        <Link to="/" go={go} className="tag large">Custodia</Link>
+        <nav>
+          <Link to="/" go={go} current={!report}>Assets</Link>
+          {can('reports.run') && <Link to="/reports" go={go} current={!!report}>Reports</Link>}
+        </nav>
+        <span className="quiet">{user.displayName}</span>
+        <button onClick={async () => { await api('/api/auth/sign-out', { method: 'POST' }).catch(() => {}); setToken(null); setNotice(''); setStage('signedOut'); }}>Sign out</button>
+      </header>
+      {seatProblem && <p role="status" className="banner">{seatProblem}</p>}
+      <main>
+        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} go={go} />
+          : report ? <ReportsPage slug={report[1]} go={go} />
+          : <AssetsPage lookups={lookups} go={go} />}
+      </main>
+    </>
+  );
+}
+
+function SignIn({ notice, enter }: { notice: string; enter: () => Promise<void> }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const reply = await api<{ token: string }>('/api/auth/sign-in', { method: 'POST', body: { userName: form.get('user'), password: form.get('password'), deviceName: 'Web browser' } });
+      setToken(reply.token);
+      await enter();
+    } catch (e) { setError(messageOf(e)); }
+    setBusy(false);
+  }
+  return (
+    <form className="sign-in" onSubmit={submit}>
+      <span className="tag large">Custodia</span>
+      <h1>Sign in</h1>
+      <label>User name<input name="user" autoComplete="username" autoCapitalize="none" required autoFocus /></label>
+      <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+      {(error || notice) && <p role="alert" className="bad">{error || notice}</p>}
+      <button className="main" disabled={busy}>Sign in</button>
+    </form>
+  );
+}
