@@ -35,11 +35,11 @@ class DashboardPage extends StatelessWidget {
                     spacing: 36,
                     runSpacing: 16,
                     children: [
-                      _Figure('Assets', board['totalAssets']),
-                      _Figure('With people', board['assigned']),
-                      _Figure('Out of service', board['outOfService'], Palette.wait),
-                      _Figure('Missing', board['missing'], Palette.bad),
-                      _Figure('Warranties ending in 90 days', board['warrantyExpiring90Days'], Palette.wait),
+                      Figure('Assets', board['totalAssets']),
+                      Figure('With people', board['assigned']),
+                      Figure('Out of service', board['outOfService'], Palette.wait),
+                      Figure('Missing', board['missing'], Palette.bad),
+                      Figure('Warranties ending in 90 days', board['warrantyExpiring90Days'], Palette.wait),
                     ],
                   ),
                 ),
@@ -73,24 +73,6 @@ class DashboardPage extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Figure extends StatelessWidget {
-  const _Figure(this.label, this.value, [this.alert]);
-  final String label;
-  final int value;
-  final Color? alert;
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        '$value',
-        style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600, color: value > 0 ? alert : null),
-      ),
-      Text(label, style: const TextStyle(color: Palette.quiet)),
-    ],
-  );
 }
 
 class _Bars extends StatelessWidget {

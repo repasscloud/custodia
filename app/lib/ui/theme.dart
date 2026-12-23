@@ -74,6 +74,7 @@ ThemeData buildTheme() {
       backgroundColor: Palette.panel,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
     ),
+    appBarTheme: const AppBarTheme(backgroundColor: Palette.base, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0),
     dividerTheme: const DividerThemeData(color: Palette.line, space: 1, thickness: 1),
     cardTheme: const CardThemeData(
       color: Palette.panel,

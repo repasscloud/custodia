@@ -10,6 +10,8 @@ import '../data/models.dart';
 import '../data/session.dart';
 import 'asset_form.dart';
 import 'common.dart';
+import 'labels.dart';
+import 'maintenance_page.dart';
 import 'theme.dart';
 import 'uuid.dart';
 
@@ -192,6 +194,8 @@ class _Detail extends StatelessWidget {
                       ),
                       child: const Text('Change status'),
                     ),
+                  if (isDesktop && active && session.can('assets.write'))
+                    OutlinedButton(onPressed: () => printLabels(context, [row]), child: const Text('Print label')),
                   if (session.can('assets.archive'))
                     OutlinedButton(
                       onPressed: () async {
@@ -267,6 +271,8 @@ class _Detail extends StatelessWidget {
                   ),
                 ),
               ],
+              const SizedBox(height: 14),
+              AssetMaintenance(key: ValueKey('maintenance ${row.version}'), assetId: row.id, tag: row.tag, onChanged: refresh),
               const SizedBox(height: 14),
               AttachmentsPanel(assetId: row.id),
               const SizedBox(height: 14),

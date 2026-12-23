@@ -1,0 +1,200 @@
+import 'dart:convert';
+
+import 'package:custodia/ui/common.dart';
+import 'package:custodia/ui/import_page.dart';
+import 'package:custodia/ui/scan.dart';
+import 'package:custodia/ui/stocktakes_page.dart';
+import 'package:custodia/ui/custody_page.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes.dart';
+
+/// Shows one screen on its own, on a desktop unless told otherwise.
+void screenTest(String name, Widget screen, FakeServer server, Future<void> Function(WidgetTester) body) =>
+    testWidgets(name, (tester) async {
+      tester.view
+        ..physicalSize = const Size(1100, 1400)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final session = sessionFor(server, signedIn);
+      await session.start();
+      await tester.pumpWidget(
+        SessionScope(
+          session: session,
+          child: MaterialApp(home: Scaffold(body: screen)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await body(tester);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+Map<String, Object?> sent(FakeServer server, String path) => jsonDecode(server.requests.lastWhere((r) => r.url.path == path).body);
+
+void main() {
+  final importing = FakeServer()..permissions = const ['assets.read', 'structure.read', 'assets.import'];
+  Map<String, Object?> result(String status, int invalid) => {
+    'id': 'i1',
+    'status': status,
+    'created': 2,
+    'updated': 0,
+    'unchanged': 0,
+    'invalid': invalid,
+    'errors': [
+      if (invalid > 0) {'row': 4, 'tag': 'IT-3', 'column': 'Bought', 'message': "'31/31/2026' is not a date."},
+    ],
+    'sample': [
+      {'row': 2, 'tag': 'IT-1', 'name': 'Laptop', 'action': 'Create'},
+    ],
+    'willCreate': ['Location: Darwin'],
+  };
+  importing.replies.addAll({
+    'POST /api/imports': (_) => {
+      'id': 'i1',
+      'fileName': 'assets.csv',
+      'rows': 3,
+      'columns': ['Tag', 'Name', 'Bought'],
+      'sample': [
+        ['IT-1', 'Laptop', '2026-01-01'],
+      ],
+      'suggestedMapping': {'Tag': 'tag', 'Name': 'name'},
+      'targets': [
+        {'target': 'tag', 'label': 'Asset tag', 'required': true},
+        {'target': 'name', 'label': 'Name', 'required': true},
+        {'target': 'purchaseDate', 'label': 'Purchase date', 'required': false},
+      ],
+    },
+    'POST /api/imports/i1/preview': (_) => result('Uploaded', 1),
+    'POST /api/imports/i1/commit': (_) => result('Committed', 1),
+  });
+  screenTest(
+    'an import shows problems and saves only after the user accepts leaving rows out',
+    ImportPage(
+      pickFile: () async => XFile.fromData(Uint8List.fromList(utf8.encode('Tag,Name')), name: 'assets.csv', path: 'assets.csv'),
+    ),
+    importing,
+    (tester) async {
+      await tester.tap(find.text('Choose file'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ChoiceField).at(2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Purchase date'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check the file'));
+      await tester.pumpAndSettle();
+      expect(sent(importing, '/api/imports/i1/preview')['mapping'], {'Tag': 'tag', 'Name': 'name', 'Bought': 'purchaseDate'});
+      expect(find.textContaining('Row 4 (IT-3)'), findsOneWidget);
+      final import = find.widgetWithText(FilledButton, 'Import 2 assets');
+      expect(tester.widget<FilledButton>(import).onPressed, isNull);
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(import);
+      await tester.pumpAndSettle();
+      expect(sent(importing, '/api/imports/i1/commit')['skipInvalidRows'], true);
+      expect(find.text('2 assets added, 0 updated, 1 rows left out.'), findsOneWidget);
+    },
+  );
+
+  final counting = FakeServer()..permissions = const ['assets.read', 'structure.read', 'stocktake.run'];
+  final progress = {
+    'expected': 500,
+    'verified': 392,
+    'remaining': 108,
+    'locationDiscrepancies': 14,
+    'conditionChanges': 0,
+    'unexpected': 0,
+    'unknown': 0,
+    'percentComplete': 78.4,
+  };
+  Map<String, Object?> item(String outcome) => {
+    'id': 'x',
+    'assetId': 'asset-1',
+    'tag': 'IT-0001',
+    'name': 'Laptop 1',
+    'code': 'IT-0001',
+    'isExpected': true,
+    'outcome': outcome,
+    'expectedLocation': 'Reception',
+    'foundLocation': 'Warehouse',
+    'resolution': 'None',
+  };
+  counting.replies.addAll({
+    'GET /api/stocktakes/s1': (_) => {'id': 's1', 'version': 3, 'name': 'December count', 'status': 'InProgress', 'progress': progress},
+    'GET /api/stocktakes/s1/items': (_) => {
+      'items': [item('WrongLocation')],
+      'total': 1,
+    },
+    'POST /api/stocktakes/s1/counts': (_) => {'item': item('WrongLocation'), 'countedBefore': false, 'choices': [], 'progress': progress},
+  });
+  screenTest('a handheld scanner counts, says what is wrong and is ready for the next label', const StocktakeView('s1'), counting, (
+    tester,
+  ) async {
+    expect(find.text('78.4%'), findsOneWidget);
+    expect(find.text('14'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await tester.enterText(find.byType(TextField), 'IT-0001');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pumpAndSettle();
+      expect(find.text('IT-0001 belongs in Reception. Recorded here.'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
+      expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, true);
+    }
+    expect(counting.requests.where((r) => r.url.path.endsWith('/counts')).length, 2);
+    expect(find.text('Approve'), findsNothing);
+  });
+
+  final scanning = FakeServer();
+  scanning.replies['POST /api/assets/scan'] = (r) => switch (jsonDecode(r.body)['code']) {
+    'SHARED' => {
+      'matchedBy': 'SerialNumber',
+      'assets': [scanning.asset(1), scanning.asset(2)],
+    },
+    _ => {'matchedBy': null, 'assets': <Object>[]},
+  };
+  screenTest('an unknown label is explained, and a shared serial number asks which asset', const ScanPage(), scanning, (tester) async {
+    await tester.enterText(find.byType(TextField), 'NOPE');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No asset matches "NOPE"'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'SHARED');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    // The progress ring behind the question never settles.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Which asset?'), findsOneWidget);
+    expect(find.text('IT-0002: Laptop 2'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+  });
+
+  final starting = FakeServer()..permissions = const ['assets.read', 'assets.assign', 'structure.read'];
+  Map<String, Object?> entry(int i, bool done) => {'id': 'e$i', 'position': i, 'description': 'Item $i', 'isDone': done};
+  var done = 4;
+  starting.replies.addAll({
+    'GET /api/checklists': (_) => [
+      {
+        'id': 'k1',
+        'version': 1,
+        'kind': 'Onboarding',
+        'status': 'Open',
+        'person': 'Sam',
+        'title': 'Onboarding: Sam',
+        'done': done,
+        'total': 8,
+        'items': [for (var i = 0; i < 8; i++) entry(i, i < done)],
+      },
+    ],
+    'POST /api/checklists/k1/items/e4/complete': (_) => {'ok': done = 5},
+  });
+  screenTest('a checklist shows progress and ticks an untracked item', const ChecklistsPage(), starting, (tester) async {
+    expect(find.text('4 / 8'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Finish')).onPressed, isNull);
+    await tester.tap(find.text('Item 4'));
+    await tester.pumpAndSettle();
+    expect(find.text('5 / 8'), findsOneWidget);
+  });
+}
