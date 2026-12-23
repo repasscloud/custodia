@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using Custodia.Contracts;
+using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
 using Xunit;
 
@@ -234,6 +235,20 @@ public sealed class AttachmentTests(ApiFixture api) : IClassFixture<ApiFixture>,
         Assert.Equal(first.Id, await MainPhoto());
         var history = await _admin.GetFromJsonAsync<List<HistoryEntry>>($"/api/assets/{_asset}/history", Ct);
         Assert.Equal(2, history!.Count(h => h.Action == "main_photo_chosen"));
+    }
+
+    [Fact]
+    public async Task People_choosing_main_photos_at_once_leave_exactly_one()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            _asset = await NewAsset(null);
+            var photos = new List<AttachmentDto>();
+            for (var i = 0; i < 4; i++) photos.Add(await Uploaded(Photo()));
+            Assert.All(await Task.WhenAll(photos.Select(p => MakeMain(_admin, p.Id, 1))), s => Assert.Equal(HttpStatusCode.OK, s));
+            await using var db = api.Database.Open();
+            Assert.Equal(await MainPhoto(), (await db.Attachments.SingleAsync(a => a.AssetId == _asset && a.IsMain, Ct)).Id);
+        }
     }
 
     [Fact]
