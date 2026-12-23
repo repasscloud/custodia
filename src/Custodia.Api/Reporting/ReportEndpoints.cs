@@ -66,7 +66,7 @@ public static class ReportEndpoints
         if (report is null || !IsEnabled(report, setting)) throw ApiException.NotFound("Report");
         var format = request.Format.ToLowerInvariant();
         if (format is not ("json" or "html" or "csv" or "xlsx" or "pdf")) throw new DomainException("Format must be json, html, csv, xlsx or pdf.", "Format");
-        if (format == "pdf" && !pdf.IsConfigured) throw new ApiException(501, "pdf_not_configured", "PDF output is not set up on this server. Print the HTML version instead.");
+        if (format == "pdf") pdf.RequireConfigured();
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(limits.Timeout);
@@ -161,7 +161,10 @@ public static class ReportEndpoints
 public sealed class PdfConverter(HttpClient http, IConfiguration configuration)
 {
     private readonly string? _url = configuration["Reports:PdfConverterUrl"];
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(_url);
+    public void RequireConfigured()
+    {
+        if (string.IsNullOrWhiteSpace(_url)) throw new ApiException(501, "pdf_not_configured", "PDF output is not set up on this server. Print the HTML version instead.");
+    }
 
     public async Task<byte[]> ConvertAsync(string html, CancellationToken ct)
     {

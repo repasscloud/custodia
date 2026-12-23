@@ -1,5 +1,6 @@
 using Custodia.Domain.Access;
 using Custodia.Domain.Assets;
+using Custodia.Domain.Labels;
 using Custodia.Domain.Organisation;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,6 +17,16 @@ public static class Seeder
         db.Add(organisation);
         db.AddRange(DefaultStatuses.All.Select((s, i) => new AssetStatus(organisation.Id, s.Name, s.Kind, i)));
         db.AddRange(DefaultRoles.All.Select(r => new Role(organisation.Id, r.Name, r.Permissions, isBuiltIn: true)));
+        LabelTemplate Label(string name, LabelCode code, params LabelLine[] lines)
+        {
+            var template = new LabelTemplate(organisation.Id, name);
+            template.Update(name, code, null, lines);
+            db.Add(template);
+            return template;
+        }
+        Label("Roll, QR, 50 x 25 mm", LabelCode.Qr, LabelLine.Name, LabelLine.SerialNumber).Layout(LabelPaper.Roll, 50, 25, 1, 1, 0, 0, 0, 0);
+        Label("Roll, barcode, 62 x 29 mm", LabelCode.Code128, LabelLine.Name).Layout(LabelPaper.Roll, 62, 29, 1, 1, 0, 0, 0, 0);
+        Label("A4 sheet, QR, 24 labels", LabelCode.Qr, LabelLine.Name, LabelLine.SerialNumber).Layout(LabelPaper.A4, 70, 37, 3, 8, 0, 0.5m, 0, 0);
         await db.SaveChangesAsync(ct);
         return organisation.Id;
     }
