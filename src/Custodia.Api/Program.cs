@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Custodia.Api.Access;
 using Custodia.Api.Assets;
+using Custodia.Api.Attachments;
 using Custodia.Api.Http;
 using Custodia.Api.Importing;
 using Custodia.Api.Licensing;
@@ -63,6 +64,7 @@ app.MapAccess();
 app.MapLicensing();
 app.MapStructure();
 app.MapAssets();
+app.MapAttachments();
 app.MapImports();
 app.MapReports();
 

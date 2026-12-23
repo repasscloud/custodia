@@ -1,0 +1,43 @@
+using Custodia.Domain.Common;
+
+namespace Custodia.Domain.Attachments;
+
+public enum AttachmentKind { Photo, SerialLabel, Damage, Condition, Document }
+
+/// <summary>A photo or document on an asset. The bytes live in the customer's file storage, not the database.</summary>
+public sealed class Attachment : MutableEntity
+{
+    private Attachment() { }
+
+    public Attachment(Guid organisationId, Guid assetId, Guid uploadId, string fileName, string contentType, long size, string sha256,
+        bool hasThumbnail, Guid? addedBy)
+    {
+        (OrganisationId, AssetId, UploadId, ContentType, Size, Sha256, HasThumbnail, AddedBy) =
+            (organisationId, assetId, uploadId, contentType, size, sha256, hasThumbnail, addedBy);
+        FileName = Guard.Required(fileName, "File name", 200);
+    }
+
+    public Guid AssetId { get; private set; }
+    /// <summary>Chosen by the client, so a phone that retries after losing its connection does not add the photo twice.</summary>
+    public Guid UploadId { get; private set; }
+    public AttachmentKind Kind { get; private set; }
+    public string? Caption { get; private set; }
+    /// <summary>For display only. Never used to build a storage path.</summary>
+    public string FileName { get; private set; } = "";
+    public string ContentType { get; private set; } = "";
+    public long Size { get; private set; }
+    public string Sha256 { get; private set; } = "";
+    public bool HasThumbnail { get; private set; }
+    public Guid? AddedBy { get; private set; }
+
+    public string StorageKey => $"attachments/{Id:N}";
+    public string ThumbnailKey => $"attachments/{Id:N}-thumbnail";
+
+    public void Describe(AttachmentKind kind, string? caption)
+    {
+        if (kind == AttachmentKind.Document == ContentType.StartsWith("image/", StringComparison.Ordinal))
+            throw new DomainException(kind == AttachmentKind.Document ? "Choose a photo type for an image." : "This file is a document, not a photo.", "Kind");
+        Kind = kind;
+        Caption = Guard.Optional(caption, "Caption", 500);
+    }
+}
