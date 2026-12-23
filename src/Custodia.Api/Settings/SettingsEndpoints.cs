@@ -64,7 +64,7 @@ public static class SettingsEndpoints
             else if (settings.UserName is not null || settings.Method == EmailMethod.Microsoft365)
                 throw new DomainException("Enter the password or secret again, because the server or account changed.", "Secret");
         }
-        await store.SaveAsync(current.OrganisationId, settings.Checked(), ct);
+        await store.SaveAsync(current.OrganisationId, settings.Checked(), old.Version, ct);
         return Results.NoContent();
     }
 
@@ -95,7 +95,7 @@ public static class SettingsEndpoints
         else if (input.Kind != "Folder") throw new DomainException("Storage must be Folder or S3.", "Kind");
         // Tried first: saving storage that does not work would stop every upload.
         await FileStorage.TestAsync(storage.Open(bucket), ct);
-        await store.SaveAsync(current.OrganisationId, new SavedStorage(bucket, [.. known.Where(k => k.Location != bucket?.Location)]), ct);
+        await store.SaveAsync(current.OrganisationId, new SavedStorage(bucket, [.. known.Where(k => k.Location != bucket?.Location)]), old.Version, ct);
         return Results.NoContent();
     }
 
