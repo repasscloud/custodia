@@ -4,6 +4,7 @@ using Custodia.Domain.Assets;
 using Custodia.Domain.Audit;
 using Custodia.Domain.Common;
 using Custodia.Domain.CustomFields;
+using Custodia.Domain.Importing;
 using Custodia.Domain.Licensing;
 using Custodia.Domain.Organisation;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +44,8 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
+    public DbSet<ImportPreset> ImportPresets => Set<ImportPreset>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -161,6 +164,19 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.HasIndex(s => s.TokenHash).IsUnique();
             e.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<ImportJob>(e =>
+        {
+            e.Property(j => j.FileName).HasMaxLength(200);
+            e.Property(j => j.Status).IsConcurrencyToken();
+            e.Ignore(j => j.StorageKey).Ignore(j => j.AuditSource);
+            e.HasIndex(j => new { j.OrganisationId, j.CreatedAt });
+            Reference<ImportJob, User>(e, nameof(ImportJob.CreatedBy));
+        });
+        model.Entity<ImportPreset>(e =>
+        {
+            e.Property(p => p.Name).HasMaxLength(100);
+            e.HasIndex(p => new { p.OrganisationId, p.Name }).IsUnique();
+        });
         model.Entity<Seat>(e =>
         {
             e.HasKey(s => s.UserId);
@@ -175,6 +191,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(a => a.Source).HasMaxLength(100);
             e.HasIndex(a => new { a.OrganisationId, a.At });
             e.HasIndex(a => new { a.RecordId, a.At });
+            e.HasIndex(a => a.Source);
         });
     }
 

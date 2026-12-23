@@ -45,12 +45,17 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
         return asset;
     }
 
-    public async Task UpdateAsync(Asset asset, AssetInput input, AssetScope scope, CancellationToken ct)
+    /// <summary>Call after adding categories, because the tree is read once and kept.</summary>
+    public void ForgetCategories() => _categories = null;
+
+    /// <param name="values">The asset's custom values, if already loaded; import loads them in batches.</param>
+    public async Task UpdateAsync(Asset asset, AssetInput input, AssetScope scope, CancellationToken ct, List<CustomFieldValue>? values = null)
     {
         asset.Retag(input.Tag);
         asset.Rename(input.Name);
         asset.CategoryId = input.CategoryId;
-        await ApplyAsync(asset, input, await db.CustomFieldValues.Where(v => v.AssetId == asset.Id).ToListAsync(ct), scope, ct);
+        values ??= await db.CustomFieldValues.Where(v => v.AssetId == asset.Id).ToListAsync(ct);
+        await ApplyAsync(asset, input, values, scope, ct);
     }
 
     private async Task ApplyAsync(Asset asset, AssetInput input, List<CustomFieldValue> values, AssetScope scope, CancellationToken ct)
