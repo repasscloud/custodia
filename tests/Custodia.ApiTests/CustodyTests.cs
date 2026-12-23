@@ -107,6 +107,36 @@ public sealed class CustodyTests(ApiFixture api) : IClassFixture<ApiFixture>, IA
     }
 
     [Fact]
+    public async Task Loans_are_searched_filtered_sorted_and_paged()
+    {
+        var key = "Q" + Guid.NewGuid().ToString("N")[..6];
+        var mine = await Node("departments");
+        async Task<Guid> Holder(string name, string? email = null, string? number = null) =>
+            (await Read<PersonDto>(await _admin.PostAsJsonAsync("/api/people", new PersonInput($"{key} {name}", email, number), Ct))).Id;
+        async Task<Guid> Thing(string tag, string serial, Guid? department = null) => (await Read<RecordVersion>(await _admin.PostAsJsonAsync("/api/assets",
+            new AssetInput($"{key}-{tag}", "Projector", _laptops, _statuses["Available"], SerialNumber: serial, DepartmentId: department), Ct))).Id;
+        Guid ann = await Holder("Ann", $"{key}.ann@example.com", $"E{key}7"), bob = await Holder("Bob");
+        await Book(await Thing("1", $"SN{key}X", mine), ann, 0, 3, now: true);
+        await Book(await Thing("2", "other"), bob, 0, 30, now: true);
+        await Book(await Thing("3", "other"), bob, 2, 9);
+        var back = await Book(await Thing("4", "other"), bob, 0, 1, now: true);
+        await Read<LoanDto>(await Post($"/api/loans/{back.Id}/return", version: back.Version));
+
+        async Task<string> Tags(string query, HttpClient? client = null) =>
+            string.Join(",", (await (client ?? _admin).GetFromJsonAsync<Page<LoanDto>>($"/api/loans?{query}", Ct))!.Items.Select(l => l.AssetTag[(key.Length + 1)..]));
+        Assert.Equal("1,3,2", await Tags($"search={key}"));
+        foreach (var by in new[] { $"{key}-1", $"sn{key}x", $"{key} ann", $"{key}.ann@EXAMPLE", $"e{key}7", $"projector {key} ann" }) Assert.Equal("1", await Tags("search=" + Uri.EscapeDataString(by.ToLowerInvariant())));
+        Assert.Equal("1,2", await Tags($"search={key}&show=onloan"));
+        Assert.Equal("1", await Tags($"search={key}&show=duesoon"));
+        Assert.Equal("3", await Tags($"search={key}&show=reserved"));
+        Assert.Equal("4", await Tags($"search={key}&show=returned"));
+        Assert.Equal("4,3,2,1", await Tags($"search={key}&show=all&sort=tag&descending=true"));
+        Assert.Equal("3", await Tags($"search={key}&show=all&sort=tag&page=2&pageSize=2").ContinueWith(t => t.Result.Split(',')[0], Ct));
+        Assert.Equal("1", await Tags($"search={key}&show=all", await api.As("Department Manager", mine)));
+        await Refused(await _admin.GetAsync("/api/loans?sort=password", Ct), "cannot be sorted");
+    }
+
+    [Fact]
     public async Task A_loan_cannot_be_bypassed_by_other_edits()
     {
         Guid asset = await Asset(), person = await Person(), other = await Person();

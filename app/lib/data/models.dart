@@ -187,7 +187,10 @@ extension type Loan(Json j) {
   String get person => j['person'];
   String get from => j['from'];
   String get due => j['due'];
+  String? get note => j['note'];
+  String? get lentAt => j['lentAt'];
   String? get confirmedAt => j['confirmedAt'];
+  String? get returnedAt => j['returnedAt'];
 }
 
 extension type ChecklistItem(Json j) {

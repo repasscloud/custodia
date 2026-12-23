@@ -9,7 +9,10 @@ using Xunit;
 
 namespace Custodia.ApiTests;
 
-/// <summary>One database server for the whole run. CUSTODIA_TEST_PROVIDER=SqlServer switches engine.</summary>
+/// <summary>
+/// One database server for the whole run. CUSTODIA_TEST_PROVIDER=SqlServer switches engine.
+/// CUSTODIA_TEST_CONNECTION uses a server that is already running, which saves starting one each time. Each run leaves its databases there.
+/// </summary>
 public sealed class DatabaseServer : IAsyncLifetime
 {
     private IContainer? _container;
@@ -19,7 +22,8 @@ public sealed class DatabaseServer : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        if (Provider == DatabaseSetup.SqlServer)
+        if (Environment.GetEnvironmentVariable("CUSTODIA_TEST_CONNECTION") is { Length: > 0 } running) _connection = running;
+        else if (Provider == DatabaseSetup.SqlServer)
         {
             var sql = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
             _container = sql;

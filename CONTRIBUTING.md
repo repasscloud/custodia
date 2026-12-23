@@ -4,4 +4,6 @@ Private commercial repository. Start with README, requirements, architecture, de
 
 Expected validation once scaffolds exist: `flutter analyze`, `flutter test`, `dotnet test`, web lint/tests, provider integration tests, and container image build. Do not claim these commands already work in this bootstrap repository.
 
+`dotnet test` starts a database in Docker each time. To save that wait, start one yourself and set `CUSTODIA_TEST_PROVIDER` and `CUSTODIA_TEST_CONNECTION`. Test runs leave their databases there, so use a throwaway server.
+
 Use clean design boundaries: domain/application/infrastructure/API, shared Flutter services with local and remote adapters, customer-operated storage, and server-verified licensing. No vendor asset-data hosting.

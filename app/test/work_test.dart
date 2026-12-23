@@ -4,7 +4,8 @@ import 'package:custodia/ui/common.dart';
 import 'package:custodia/ui/import_page.dart';
 import 'package:custodia/ui/scan.dart';
 import 'package:custodia/ui/stocktakes_page.dart';
-import 'package:custodia/ui/custody_page.dart';
+import 'package:custodia/ui/checklists_page.dart';
+import 'package:custodia/ui/loans_page.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -196,5 +197,77 @@ void main() {
     await tester.tap(find.text('Item 4'));
     await tester.pumpAndSettle();
     expect(find.text('5 / 8'), findsOneWidget);
+  });
+
+  final lending = FakeServer()..assetCount = 0;
+  Map<String, Object?> loan(int i, String status, {bool overdue = false}) => {
+    'id': 'l$i',
+    'version': 3,
+    'status': status,
+    'isOverdue': overdue,
+    'assetId': 'asset-$i',
+    'assetTag': 'IT-$i',
+    'assetName': 'Camera $i',
+    'person': 'Person $i',
+    'from': '2026-12-01',
+    'due': '2026-12-20',
+  };
+  lending.replies.addAll({
+    'GET /api/loans': (r) => {
+      'items': r.url.queryParameters['assetId'] == 'asset-2'
+          ? <Object>[]
+          : [loan(1, 'OnLoan', overdue: true), if (r.url.queryParameters['assetId'] == null) loan(2, 'Reserved')],
+      'total': r.url.queryParameters['assetId'] == 'asset-2'
+          ? 0
+          : r.url.queryParameters['assetId'] == null
+          ? 2
+          : 1,
+    },
+    'GET /api/loans/l1': (_) => loan(1, 'OnLoan', overdue: true),
+    'POST /api/assets/scan': (r) {
+      final code = jsonDecode(r.body)['code'];
+      final hit = {'IT-1': 1, 'IT-2': 2}[code];
+      return {
+        'matchedBy': 'Tag',
+        'assets': [
+          if (hit != null) {...lending.asset(hit), 'tag': code},
+        ],
+      };
+    },
+  });
+  Map<String, String> asked() => lending.requests.lastWhere((r) => r.url.path == '/api/loans').url.queryParameters;
+  Future<void> scan(WidgetTester tester, String code) async {
+    await tester.enterText(find.byType(TextField), code);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  screenTest('loans are rows; scanning one opens it ready to return, without returning it', const LoansPage(), lending, (tester) async {
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, true);
+    expect(find.widgetWithText(TextButton, 'Return'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Hand over'), findsOneWidget);
+    await tester.tap(find.text('Overdue').first);
+    await tester.pumpAndSettle();
+    expect(asked()['show'], 'overdue');
+    await scan(tester, 'IT-1');
+    expect(find.widgetWithText(FilledButton, 'Return'), findsOneWidget);
+    expect(lending.requests.where((r) => r.url.path.endsWith('/return')), isEmpty);
+  });
+
+  screenTest('an asset that is not on loan says so, and a name is searched for', const LoansPage(), lending, (tester) async {
+    await scan(tester, 'IT-2');
+    expect(find.text('IT-2 is not on loan.'), findsOneWidget);
+    expect(asked()['search'], 'IT-2');
+    await scan(tester, 'person 1');
+    expect(asked()['search'], 'person 1');
+  });
+
+  lending.replies['POST /api/loans/l1/return'] = (_) => loan(1, 'Returned');
+  screenTest('a loan is returned from its row', const LoansPage(), lending, (tester) async {
+    await tester.tap(find.widgetWithText(TextButton, 'Return'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Return')));
+    await tester.pumpAndSettle();
+    expect(lending.requests.singleWhere((r) => r.url.path == '/api/loans/l1/return').headers['if-match'], '"3"');
   });
 }
