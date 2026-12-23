@@ -40,7 +40,7 @@ public static class LabelPrinter
             .label { position: absolute; width: {{Mm(t.Width)}}; height: {{Mm(t.Height)}}; padding: 1mm; display: flex; gap: 1mm; overflow: hidden }
             .label.tall { flex-direction: column } .qr { flex: none; height: 100%; max-width: 50%; aspect-ratio: 1 } .tall .qr { height: auto; width: 100%; max-width: none; max-height: 60% }
             .text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; font-size: {{Mm(Math.Clamp(t.Height / 10, 1.6m, 4))}}; line-height: 1.2 }
-            .text div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .tag { font-weight: 700; font-size: 1.35em } .bars { width: 100%; height: 40%; min-height: 4mm }
+            .text div { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere } .tag { font-weight: 700; font-size: 1.35em } .bars { width: 100%; height: 40%; min-height: 4mm }
             </style></head><body>
             """);
         for (var i = 0; i < assets.Count; i++)

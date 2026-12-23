@@ -34,7 +34,8 @@ public sealed class ReportRunner(CustodiaDbContext db, ReportLibrary library, Re
             var field = Field(dataset, f.Field);
             var values = f.Parameter is { } p ? parameters[p] is { } text ? [text] : [] : f.Values ?? (f.Value is null ? [] : [f.Value]);
             if (values.Count == 0 && f.Op is not ("empty" or "notEmpty")) continue; // optional parameter left blank
-            filters.Add(new(field, f.Op, values.Select(v => ReportValues.Parse(v, field.Type, f.Field, today)).ToList()));
+            filters.Add(new(field, f.Op, values.Select(v => ReportValues.Parse(v, field.Type, f.Field, today))
+                .Select(v => v is DateTimeOffset t ? calendar.StartOf(DateOnly.FromDateTime(t.DateTime)) : v).ToList()));
         }
         // Grouping sorts by the group first, so each group appears once.
         List<ReportSort> sort = [.. definition.GroupBy is { } g ? [new ReportSort { Field = g }] : Array.Empty<ReportSort>(), .. definition.Sort];
@@ -42,6 +43,9 @@ public sealed class ReportRunner(CustodiaDbContext db, ReportLibrary library, Re
 
         // One extra row reveals that the limit cut something off.
         var rows = await dataset.LoadAsync(db, viewer, filters, sort, limits.MaxRows + 1, ct);
+        // Times are shown on the customer's clock, not in UTC.
+        foreach (var row in rows)
+            foreach (var (key, value) in row) if (value is DateTimeOffset time) row[key] = calendar.ToLocal(time);
         var truncated = rows.Count > limits.MaxRows;
         if (truncated) rows.RemoveAt(rows.Count - 1);
 
@@ -50,7 +54,7 @@ public sealed class ReportRunner(CustodiaDbContext db, ReportLibrary library, Re
             definition.GroupBy is { } by ? Display(r[by]) ?? "(none)" : null,
             columns.Select(c => r.GetValueOrDefault(Key(c.Field))).ToArray()));
         var organisation = await db.Organisations.Where(o => o.Id == viewer.Scope.OrganisationId).Select(o => o.Name).SingleAsync(ct);
-        return new(definition, organisation, clock.GetUtcNow(), columns, output, truncated, parameters);
+        return new(definition, organisation, calendar.ToLocal(clock.GetUtcNow()), columns, output, truncated, parameters);
     }
 
     private static Dictionary<string, string?> Resolve(ReportDefinition definition, IReadOnlyDictionary<string, string?> supplied, DateOnly today)
@@ -85,7 +89,7 @@ public sealed class ReportRunner(CustodiaDbContext db, ReportLibrary library, Re
     {
         null => null,
         DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        DateTimeOffset t => t.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture),
+        DateTimeOffset t => t.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
         decimal m => m.ToString("0.00##", CultureInfo.InvariantCulture),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture),
     };
@@ -118,7 +122,7 @@ public static class ReportRenderer
                 {
                     case null: break;
                     case DateOnly d: cell.SetValue(d.ToDateTime(TimeOnly.MinValue)).Style.DateFormat.SetFormat("yyyy-mm-dd"); break;
-                    case DateTimeOffset t: cell.SetValue(t.UtcDateTime).Style.DateFormat.SetFormat("yyyy-mm-dd hh:mm"); break;
+                    case DateTimeOffset t: cell.SetValue(t.DateTime).Style.DateFormat.SetFormat("yyyy-mm-dd hh:mm"); break;
                     case decimal m: cell.SetValue(m); break;
                     case int i: cell.SetValue(i); break;
                     case var other: cell.SetValue(ReportRunner.Display(other)); break;
