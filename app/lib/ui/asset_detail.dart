@@ -78,21 +78,6 @@ class _Detail extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = context.session, l = session.lookups;
     final active = !row.isArchived;
-    Widget fact(String label, String? value) => value == null || value.isEmpty
-        ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 128,
-                  child: Text(label, style: const TextStyle(color: Palette.quiet)),
-                ),
-                Expanded(child: SelectableText(value)),
-              ],
-            ),
-          );
     return Column(
       children: [
         Padding(
@@ -208,29 +193,29 @@ class _Detail extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    fact('Held by', row.custodian),
-                    fact(
+                    Fact('Held by', row.custodian),
+                    Fact(
                       'Location',
                       Lookups.path(l.locations, row.locationId).isEmpty ? row.location : Lookups.path(l.locations, row.locationId),
                     ),
-                    fact('Department', row.department),
-                    fact('Category', row.category),
-                    fact('Serial number', row.serialNumber),
-                    fact('Manufacturer', row.manufacturer),
-                    fact('Model', row.model),
+                    Fact('Department', row.department),
+                    Fact('Category', row.category),
+                    Fact('Serial number', row.serialNumber),
+                    Fact('Manufacturer', row.manufacturer),
+                    Fact('Model', row.model),
                     for (final f in asset.fields)
-                      fact(f.name, switch (f.type) {
+                      Fact(f.name, switch (f.type) {
                         'Date' => showDate(f.value),
                         'DateTime' => showDate(f.value, time: true),
                         'Checkbox' => f.value == 'true' ? 'Yes' : 'No',
                         _ => f.value,
                       }),
-                    fact('Supplier', asset.supplier),
-                    fact('Purchased', showDate(asset.purchaseDate)),
-                    fact('Price', asset.purchasePrice == null ? null : '${asset.purchasePrice!.toStringAsFixed(2)} ${asset.currency}'),
-                    fact('Warranty ends', showDate(row.warrantyExpiry)),
-                    fact('Description', asset.description),
-                    fact('Notes', asset.notes),
+                    Fact('Supplier', asset.supplier),
+                    Fact('Purchased', showDate(asset.purchaseDate)),
+                    Fact('Price', asset.purchasePrice == null ? null : '${asset.purchasePrice!.toStringAsFixed(2)} ${asset.currency}'),
+                    Fact('Warranty ends', showDate(row.warrantyExpiry)),
+                    Fact('Description', asset.description),
+                    Fact('Notes', asset.notes),
                   ],
                 ),
               ),

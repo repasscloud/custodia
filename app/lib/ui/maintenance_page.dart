@@ -3,7 +3,7 @@ import 'package:flutter/material.dart' hide Page;
 import '../data/models.dart';
 import 'asset_detail.dart';
 import 'common.dart';
-import 'custody_page.dart';
+import 'loans_page.dart';
 import 'theme.dart';
 
 const _planKinds = [

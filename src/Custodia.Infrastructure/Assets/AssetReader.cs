@@ -67,10 +67,8 @@ public sealed class AssetReader(CustodiaDbContext db)
                 assets = assets.Where(a => db.CustomFieldValues.Any(v => v.AssetId == a.Id && v.FieldId == fieldId && v.Display == display));
             }
         }
-        // Every word must match somewhere, so "dell adelaide" narrows rather than widens.
-        foreach (var word in (query.Search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(8))
+        foreach (var w in SearchWords.Of(query.Search))
         {
-            var w = word.ToUpperInvariant();
             // ToUpper makes matching case-insensitive on every database, whatever its collation.
             assets = assets.Where(a =>
                 a.NormalisedTag.Contains(w) || a.Name.ToUpper().Contains(w) ||

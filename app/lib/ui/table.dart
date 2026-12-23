@@ -25,6 +25,7 @@ class RowList<T> extends ChangeNotifier {
   /// The row the keyboard is on, and the one shown in the side panel.
   int cursor = 0;
   String? openId;
+  int panelRun = 0;
   int _run = 0;
   bool _gone = false;
 
@@ -37,11 +38,14 @@ class RowList<T> extends ChangeNotifier {
   /// Starts again from the top, for a new search or filter.
   Future<void> restart() {
     cursor = 0;
-    return reload();
+    return reload(panel: false);
   }
 
-  Future<void> reload() {
+  /// Also refreshes the side panel, since a row's own buttons can change what it shows. Turn [panel] off
+  /// if the panel made the change, or if only the search or filter did.
+  Future<void> reload({bool panel = true}) {
     _run++;
+    if (panel) panelRun++;
     _rows.clear();
     _asked.clear();
     error = null;
@@ -172,6 +176,68 @@ Future<bool> openDetail(BuildContext context, String id, DetailBuilder detail) a
   return changed;
 }
 
+const _panelAt = 1240.0;
+
+/// Shows a row beside the list if there is room, otherwise on its own page.
+Future<void> openRow<T>(BuildContext context, RowList<T> list, String id, DetailBuilder detail) async {
+  if (MediaQuery.sizeOf(context).width >= _panelAt) return list.open(id);
+  if (await openDetail(context, id, detail) && context.mounted) await list.reload();
+}
+
+/// The heading and close button above a row's details.
+class DetailFrame extends StatelessWidget {
+  const DetailFrame({super.key, required this.heading, required this.onClose, required this.children, this.action});
+  final Widget heading;
+  final Widget? action;
+  final VoidCallback onClose;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Align(alignment: Alignment.centerLeft, child: heading),
+            ),
+            ?action,
+            IconButton(tooltip: 'Close', onPressed: onClose, icon: const Icon(Icons.close)),
+          ],
+        ),
+      ),
+      Expanded(
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: children),
+      ),
+    ],
+  );
+}
+
+/// A label and its value, or nothing if there is no value.
+class Fact extends StatelessWidget {
+  const Fact(this.label, this.value, {super.key});
+  final String label;
+  final String? value;
+
+  @override
+  Widget build(BuildContext context) => value == null || value!.isEmpty
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 128,
+                child: Text(label, style: const TextStyle(color: Palette.quiet)),
+              ),
+              Expanded(child: SelectableText(value!)),
+            ],
+          ),
+        );
+}
+
 /// A page that is one list: heading, search, filters, rows and a side panel.
 class TablePage<T> extends StatefulWidget {
   const TablePage({
@@ -229,7 +295,7 @@ class TablePage<T> extends StatefulWidget {
 }
 
 class _TablePageState<T> extends State<TablePage<T>> {
-  static const _rowHeight = 38.0, _panelAt = 1240.0;
+  static const _rowHeight = 38.0;
   final _searchFocus = FocusNode(), _gridFocus = FocusNode();
   final _scroll = ScrollController(), _across = ScrollController();
   Timer? _wait;
@@ -256,11 +322,7 @@ class _TablePageState<T> extends State<TablePage<T>> {
     widget.onSubmit!(text.trim());
   }
 
-  Future<void> _open(T row) async {
-    final id = _list.idOf(row);
-    if (MediaQuery.sizeOf(context).width >= _panelAt) return _list.open(id);
-    if (await openDetail(context, id, widget.detail) && mounted) await _list.reload();
-  }
+  Future<void> _open(T row) => openRow(context, _list, _list.idOf(row), widget.detail);
 
   void _move(int by) {
     final total = _list.total ?? 0;
@@ -339,8 +401,8 @@ class _TablePageState<T> extends State<TablePage<T>> {
             SizedBox(
               width: 430,
               child: KeyedSubtree(
-                key: ValueKey(_list.openId),
-                child: widget.detail(context, _list.openId!, _list.reload, () => _list.open(null)),
+                key: ValueKey((_list.openId, _list.panelRun)),
+                child: widget.detail(context, _list.openId!, () => _list.reload(panel: false), () => _list.open(null)),
               ),
             ),
           ],
@@ -576,6 +638,33 @@ class PickFilter extends StatelessWidget {
             ),
         ],
       ),
+    ),
+  );
+}
+
+/// Chips of which exactly one is chosen, such as open, overdue or all.
+List<Widget> oneOf(List<(String, String)> choices, String value, ValueChanged<String> onChanged) => [
+  for (final (id, label) in choices) ChoiceChip(label: Text(label), selected: id == value, onSelected: (_) => onChanged(id)),
+];
+
+/// A button small enough for a table row.
+class RowButton extends StatelessWidget {
+  const RowButton(this.label, this.onPressed, {super.key});
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(0, 30),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: Palette.raised,
+      ),
+      onPressed: onPressed,
+      child: Text(label),
     ),
   );
 }

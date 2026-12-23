@@ -6,6 +6,7 @@ using Custodia.Domain.Access;
 using Custodia.Domain.Assets;
 using Custodia.Domain.Common;
 using Custodia.Domain.Custody;
+using Custodia.Domain.Organisation;
 using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Custody;
 using Custodia.Infrastructure.Persistence;
@@ -49,37 +50,60 @@ public static class LoanEndpoints
     private static async Task<Loan> LoadAsync(Guid id, AssetContext x, CancellationToken ct) =>
         await (await VisibleAsync(x, ct)).SingleOrDefaultAsync(l => l.Id == id, ct) ?? throw ApiException.NotFound("Loan");
 
-    private static IQueryable<LoanDto> Project(AssetContext x, IQueryable<Loan> loans, DateOnly today) =>
-        from l in loans
-        join a in x.Db.Assets on l.AssetId equals a.Id
-        join p in x.Db.People on l.PersonId equals p.Id
-        orderby l.Due, l.Id
-        select new LoanDto(l.Id, l.Version, l.Status.ToString(), l.Status == LoanStatus.OnLoan && l.Due < today, a.Id, a.Tag, a.Name, p.Id, p.Name,
-            l.From, l.Due, l.Note, l.LentAt, l.ConfirmedAt, l.ReturnedAt);
+    private sealed class Row { public required Loan Loan { get; init; } public required Asset Asset { get; init; } public required Person Person { get; init; } }
 
-    /// <param name="show">open (default), overdue, reserved or all.</param>
-    private static async Task<Page<LoanDto>> List(AssetContext x, OrganisationCalendar calendar, CancellationToken ct, string show = "open", Guid? assetId = null,
-        Guid? personId = null, int page = 1, int pageSize = 50)
+    private static IQueryable<Row> Rows(AssetContext x, IQueryable<Loan> loans) =>
+        from l in loans join a in x.Db.Assets on l.AssetId equals a.Id join p in x.Db.People on l.PersonId equals p.Id
+        select new Row { Loan = l, Asset = a, Person = p };
+
+    private static IQueryable<LoanDto> Project(IQueryable<Row> rows, DateOnly today) => rows.Select(r => new LoanDto(
+        r.Loan.Id, r.Loan.Version, r.Loan.Status.ToString(), r.Loan.Status == LoanStatus.OnLoan && r.Loan.Due < today, r.Asset.Id, r.Asset.Tag, r.Asset.Name, r.Person.Id, r.Person.Name,
+        r.Loan.From, r.Loan.Due, r.Loan.Note, r.Loan.LentAt, r.Loan.ConfirmedAt, r.Loan.ReturnedAt));
+
+    private static IQueryable<Row> Sort(IQueryable<Row> rows, string sort, bool descending) => (sort.ToLowerInvariant() switch
+    {
+        "due" => rows.By(r => r.Loan.Due, descending),
+        "from" => rows.By(r => r.Loan.From, descending),
+        "tag" => rows.By(r => r.Asset.NormalisedTag, descending),
+        "name" => rows.By(r => r.Asset.Name, descending),
+        "person" => rows.By(r => r.Person.Name, descending),
+        _ => throw new DomainException("Loans cannot be sorted by that column.", "sort"),
+    }).ThenBy(r => r.Loan.Id);
+
+    /// <param name="show">open (default: reserved or on loan), onloan, overdue, duesoon (the next 7 days), reserved, returned or all.</param>
+    /// <param name="search">Every word must match the asset's tag, serial number or name, or the person's name, email or employee number.</param>
+    private static async Task<Page<LoanDto>> List(AssetContext x, OrganisationCalendar calendar, CancellationToken ct, string show = "open", string? search = null, Guid? assetId = null,
+        Guid? personId = null, string sort = "due", bool descending = false, int page = 1, int pageSize = 50)
     {
         var (loans, today) = (await VisibleAsync(x, ct), calendar.Today);
+        var week = today.AddDays(7);
         loans = show.ToLowerInvariant() switch
         {
             "open" => loans.Where(l => l.Status == LoanStatus.Reserved || l.Status == LoanStatus.OnLoan),
+            "onloan" => loans.Where(l => l.Status == LoanStatus.OnLoan),
             "overdue" => loans.Where(l => l.Status == LoanStatus.OnLoan && l.Due < today),
+            "duesoon" => loans.Where(l => l.Status == LoanStatus.OnLoan && l.Due >= today && l.Due <= week),
             "reserved" => loans.Where(l => l.Status == LoanStatus.Reserved),
+            "returned" => loans.Where(l => l.Status == LoanStatus.Returned),
             "all" => loans,
-            _ => throw new DomainException("Show must be open, overdue, reserved or all.", "show"),
+            _ => throw new DomainException("Show must be open, onloan, overdue, duesoon, reserved, returned or all.", "show"),
         };
         if (assetId is { } asset) loans = loans.Where(l => l.AssetId == asset);
         if (personId is { } person) loans = loans.Where(l => l.PersonId == person);
+        var rows = Rows(x, loans.AsNoTracking());
+        foreach (var w in SearchWords.Of(search))
+            rows = rows.Where(r =>
+                r.Asset.NormalisedTag.Contains(w) || r.Asset.Name.ToUpper().Contains(w) || (r.Asset.SerialNumber != null && r.Asset.SerialNumber.ToUpper().Contains(w)) ||
+                r.Person.Name.ToUpper().Contains(w) || (r.Person.Email != null && r.Person.Email.ToUpper().Contains(w)) ||
+                (r.Person.ExternalId != null && r.Person.ExternalId.ToUpper().Contains(w)));
         (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 200));
-        return new(await Project(x, loans.AsNoTracking(), today).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct), await loans.CountAsync(ct), page, pageSize);
+        return new(await Project(Sort(rows, sort, descending).Skip((page - 1) * pageSize).Take(pageSize), today).ToListAsync(ct), await rows.CountAsync(ct), page, pageSize);
     }
 
     private static async Task<IResult> Show(Loan loan, HttpResponse response, OrganisationCalendar calendar, AssetContext x, CancellationToken ct)
     {
         response.Headers.ETag = ETags.For(loan.Version);
-        return Results.Ok(await Project(x, x.Db.Loans.AsNoTracking().Where(l => l.Id == loan.Id), calendar.Today).SingleAsync(ct));
+        return Results.Ok(await Project(Rows(x, x.Db.Loans.AsNoTracking().Where(l => l.Id == loan.Id)), calendar.Today).SingleAsync(ct));
     }
 
     private static async Task<IResult> Create(LoanInput input, HttpResponse response, CustodyService custody, OrganisationCalendar calendar, AssetContext x, CancellationToken ct)
