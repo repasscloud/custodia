@@ -18,3 +18,13 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: 'Npgsql.EntityFrameworkCore*'
         update-types: ['version-update:semver-major']
+  - package-ecosystem: npm
+    directory: /web
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: pub
+    directory: /app
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

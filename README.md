@@ -4,7 +4,7 @@
 
 Custodia is a privacy-first, commercial asset and equipment management platform developed by RePass Cloud Pty Ltd for offices, universities, construction, government, schools and other organisations.
 
-> **Early development, not yet for sale.** Built and tested against a [demo](docs/deployment.md): the API on PostgreSQL and SQL Server, the desktop and mobile app, the web app, and [standalone mode](docs/standalone.md). Still missing: production licences, signed installers, and testing on real phones. See the open issues for the rest.
+> **Early development, not yet for sale.** Built and tested against a [demo](docs/deployment.md): the API on PostgreSQL and SQL Server, the desktop and mobile app, the web app, and [standalone mode](docs/standalone.md). Still missing: production licences, signed installers, and testing on real phones. See [status](docs/status.md) for what works, what was tested and what is missing.
 
 ## Product components
 
@@ -40,6 +40,7 @@ Asset register with categories/custom fields and relationships; people and custo
 
 ## Start here
 
+- [Status and demo](docs/status.md)
 - [Product requirements](docs/product-requirements.md)
 - [Architecture](docs/architecture.md)
 - [Licensing integration](docs/licensing.md)
