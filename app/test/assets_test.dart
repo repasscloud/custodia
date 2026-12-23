@@ -163,6 +163,16 @@ void main() {
     await tester.tap(find.text('Add photo'));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Chosen photo'), findsOneWidget);
+    // The photo's buttons stay in view on the narrowest phone with large text.
+    final size = tester.view.physicalSize;
+    tester.view.physicalSize = const Size(320, 700);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.widgetWithText(TextButton, 'Remove')).right, lessThanOrEqualTo(320));
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    tester.view.physicalSize = size;
+    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, 'Asset tag'), 'IT-1');
     await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Spare laptop');
     await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.widgetWithText(InputDecorator, 'Category')));
