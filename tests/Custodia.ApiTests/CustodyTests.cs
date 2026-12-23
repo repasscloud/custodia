@@ -189,6 +189,40 @@ public sealed class CustodyTests(ApiFixture api) : IClassFixture<ApiFixture>, IA
     }
 
     [Fact]
+    public async Task Checklists_are_searched_filtered_and_sorted()
+    {
+        var key = "C" + Guid.NewGuid().ToString("N")[..6];
+        var mine = await Node("departments");
+        var kit = await Read<KitDto>(await Post("/api/kits", new KitInput(key, [new("Pass"), new("Key")])));
+        async Task<ChecklistDto> Start(string name, int? due, Guid? department = null, string kind = "Onboarding")
+        {
+            var person = await Read<PersonDto>(await _admin.PostAsJsonAsync("/api/people", new PersonInput($"{key} {name}", ExternalId: $"{key}{name}", DepartmentId: department), Ct));
+            if (kind == "Return") await Asset("Assigned", holder: person.Id);
+            return await Read<ChecklistDto>(await Post("/api/checklists", new ChecklistInput(kind, person.Id, kind == "Return" ? null : kit.Id, due is { } d ? Today.AddDays(d) : null)));
+        }
+        await Start("Late", -3, mine);
+        var ann = await Start("Ann", 5);
+        await Start("Never", null);
+        await Start("Leaver", 9, kind: "Return");
+        await Read<ChecklistDto>(await Post($"/api/checklists/{(await Start("Gone", 1)).Id}/cancel"));
+        await Read<ChecklistDto>(await Post($"/api/checklists/{ann.Id}/items/{ann.Items[0].Id}/skip", new SkipItemRequest("Has one")));
+
+        async Task<List<ChecklistSummary>> Find(string query, HttpClient? client = null) =>
+            [.. (await (client ?? _admin).GetFromJsonAsync<Page<ChecklistSummary>>($"/api/checklists/search?{query}", Ct))!.Items];
+        async Task<string> Names(string query, HttpClient? client = null) => string.Join(",", (await Find(query, client)).Select(c => c.Person[(key.Length + 1)..]));
+        Assert.Equal("Late,Ann,Leaver,Never", await Names($"search={key}"));
+        Assert.Equal("Leaver,Ann,Late,Never", await Names($"search={key}&descending=true"));
+        Assert.Equal("Late", await Names($"search={key}&show=overdue"));
+        Assert.Equal("Gone", await Names($"search={key}&show=finished"));
+        Assert.Equal("Leaver", await Names($"search={key}&kind=Return"));
+        Assert.Equal("Ann", await Names($"search={key}ann"));
+        Assert.Equal((1, 2, false), (await Find($"search={key}%20ann")) is [var a] ? (a.Done, a.Total, a.IsOverdue) : default);
+        Assert.Equal("Late", await Names($"search={key}&show=all", await api.As("Department Manager", mine)));
+        await Refused(await _admin.GetAsync("/api/checklists/search?show=nope", Ct), "Show must be");
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await api.As("Read-only User")).GetAsync("/api/checklists/search", Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Return_checklist_covers_everything_the_person_holds()
     {
         Guid person = await Person(), store = await Node("locations");

@@ -211,6 +211,9 @@ extension type Checklist(Json j) {
   String get person => j['person'];
   String get title => j['title'];
   String? get due => j['due'];
+
+  /// Only lists say this.
+  bool get isOverdue => j['isOverdue'] ?? false;
   int get done => j['done'];
   int get total => j['total'];
   List<ChecklistItem> get items => listOf(j['items'], ChecklistItem.new);

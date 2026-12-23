@@ -17,6 +17,9 @@ public sealed record ChecklistItemDto(Guid Id, int Position, string Description,
     string? SkipReason, DateTimeOffset? DoneAt, string? DoneBy);
 public sealed record ChecklistDto(Guid Id, int Version, string Kind, string Status, Guid PersonId, string Person, string Title, DateOnly? Due, int Done, int Total,
     IReadOnlyList<ChecklistItemDto> Items);
+/// <summary>A checklist without its items, for lists.</summary>
+public sealed record ChecklistSummary(Guid Id, int Version, string Kind, string Status, Guid PersonId, string Person, string Title, DateOnly? Due, bool IsOverdue, int Done, int Total,
+    DateTimeOffset CreatedAt);
 /// <summary>Onboarding: AssetId is what was handed over. Return: LocationId and Condition describe what came back.</summary>
 public sealed record CompleteItemRequest(Guid? AssetId = null, Guid? LocationId = null, string? Condition = null);
 public sealed record SkipItemRequest(string Reason);

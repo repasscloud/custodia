@@ -8,6 +8,7 @@ using Custodia.Domain.Custody;
 using Custodia.Domain.Organisation;
 using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Custody;
+using Custodia.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Custodia.Api.Custody;
@@ -36,6 +37,7 @@ public static class ChecklistEndpoints
 
         var lists = app.MapGroup("/api/checklists").WithTags("Checklists").Requires(Permissions.AssetsAssign);
         lists.MapGet("/", List);
+        lists.MapGet("/search", Search);
         lists.MapGet("/{id:guid}", async (Guid id, AssetContext x, CancellationToken ct) => await ShowAsync((await LoadAsync(id, x, ct)).Id, x, ct));
         lists.MapPost("/", Create);
         lists.MapPost("/{id:guid}/items/{itemId:guid}/complete", CompleteItem);
@@ -112,6 +114,48 @@ public static class ChecklistEndpoints
         var lists = x.Db.Checklists.Where(c => c.Status == ChecklistStatus.Open != closed && people.Any(p => p.Id == c.PersonId));
         if (personId is { } person) lists = lists.Where(c => c.PersonId == person);
         return await DtosAsync(lists.OrderByDescending(c => c.CreatedAt).Take(200), x, ct);
+    }
+
+    private sealed class Row { public required Checklist List { get; init; } public required Person Person { get; init; } }
+
+    /// <param name="show">open (default), overdue, finished (completed or cancelled) or all.</param>
+    /// <param name="kind">Onboarding or Return.</param>
+    /// <param name="search">Every word must match the title, or the person's name, email or employee number.</param>
+    private static async Task<Page<ChecklistSummary>> Search(AssetContext x, OrganisationCalendar calendar, CancellationToken ct, string show = "open", string? kind = null, string? search = null,
+        string sort = "due", bool descending = false, int page = 1, int pageSize = 50)
+    {
+        var today = calendar.Today;
+        var rows = from c in x.Db.Checklists.AsNoTracking() join p in await PeopleAsync(x, ct) on c.PersonId equals p.Id select new Row { List = c, Person = p };
+        rows = show.ToLowerInvariant() switch
+        {
+            "open" => rows.Where(r => r.List.Status == ChecklistStatus.Open),
+            "overdue" => rows.Where(r => r.List.Status == ChecklistStatus.Open && r.List.Due < today),
+            "finished" => rows.Where(r => r.List.Status != ChecklistStatus.Open),
+            "all" => rows,
+            _ => throw new DomainException("Show must be open, overdue, finished or all.", "show"),
+        };
+        if (kind is not null)
+        {
+            var wanted = AssetWriter.ParseEnum<ChecklistKind>(kind, "kind");
+            rows = rows.Where(r => r.List.Kind == wanted);
+        }
+        foreach (var w in SearchWords.Of(search))
+            rows = rows.Where(r => r.List.Title.ToUpper().Contains(w) || r.Person.Name.ToUpper().Contains(w) || (r.Person.Email != null && r.Person.Email.ToUpper().Contains(w)) ||
+                (r.Person.ExternalId != null && r.Person.ExternalId.ToUpper().Contains(w)));
+        var ordered = sort.ToLowerInvariant() switch
+        {
+            // Checklists without a date go last either way. Databases disagree about where nulls belong.
+            "due" => descending ? rows.OrderBy(r => r.List.Due == null).ThenByDescending(r => r.List.Due) : rows.OrderBy(r => r.List.Due == null).ThenBy(r => r.List.Due),
+            "person" => rows.By(r => r.Person.Name, descending),
+            "title" => rows.By(r => r.List.Title, descending),
+            "started" => rows.By(r => r.List.CreatedAt, descending),
+            _ => throw new DomainException("Checklists cannot be sorted by that column.", "sort"),
+        };
+        (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 200));
+        var found = await ordered.ThenBy(r => r.List.Id).Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(r => new ChecklistSummary(r.List.Id, r.List.Version, r.List.Kind.ToString(), r.List.Status.ToString(), r.Person.Id, r.Person.Name, r.List.Title, r.List.Due,
+                r.List.Status == ChecklistStatus.Open && r.List.Due < today, r.List.Items.Count(i => i.DoneAt != null || i.SkipReason != null), r.List.Items.Count, r.List.CreatedAt)).ToListAsync(ct);
+        return new(found, await rows.CountAsync(ct), page, pageSize);
     }
 
     private static async Task<IResult> Create(ChecklistInput input, AssetContext x, CancellationToken ct)
