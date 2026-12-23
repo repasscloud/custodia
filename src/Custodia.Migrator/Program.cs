@@ -1,10 +1,13 @@
+using Custodia.Domain.Common;
+using Custodia.Infrastructure.Access;
 using Custodia.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-// Usage: Custodia.Migrator [status]
+// Usage: Custodia.Migrator [status | create-admin <user name>]
+// create-admin reads the password from CUSTODIA_ADMIN_PASSWORD so it never appears in the process list.
 // Run once per upgrade, after a backup. The API itself never changes the schema.
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddCustodiaDatabase(builder.Configuration);
@@ -15,6 +18,13 @@ try
 {
     using var scope = host.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<CustodiaDbContext>();
+
+    if (args is ["create-admin", var userName])
+    {
+        await FirstAdministrator.CreateAsync(db, userName, Environment.GetEnvironmentVariable("CUSTODIA_ADMIN_PASSWORD"), default);
+        log.LogInformation("Administrator {UserName} created.", userName);
+        return 0;
+    }
 
     // A database from a newer release must not be touched by an older migrator.
     var known = db.Database.GetMigrations().ToHashSet();
@@ -34,6 +44,11 @@ try
     await Seeder.SeedAsync(db, builder.Configuration["Organisation:Name"] ?? "My organisation", default);
     log.LogInformation("Database is up to date.");
     return 0;
+}
+catch (DomainException error)
+{
+    log.LogError("{Message}", error.Message);
+    return 1;
 }
 catch (Exception error)
 {

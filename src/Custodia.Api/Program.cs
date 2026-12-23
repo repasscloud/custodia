@@ -1,21 +1,52 @@
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Custodia.Api.Access;
+using Custodia.Api.Http;
+using Custodia.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddCustodiaAccess();
+builder.Services.AddCustodiaDatabase(builder.Configuration);
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddRateLimiter(o =>
+{
+    // Per address, on top of the per-account lock, to slow down guessing across many accounts.
+    o.AddPolicy("sign-in", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = context.RequestServices.GetRequiredService<IConfiguration>().GetValue("Sessions:SignInsPerMinute", 20),
+            Window = TimeSpan.FromMinutes(1),
+        }));
+    o.OnRejected = (context, ct) => new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
+        ApiExceptionHandler.Problem(429, "rate_limited", "Too many attempts. Wait a minute and try again."), options: null,
+        contentType: "application/problem+json", cancellationToken: ct));
+    o.RejectionStatusCode = 429;
+});
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
 // Gives empty error responses (404, 405...) a problem+json body.
 app.UseStatusCodePages();
+app.UseApiVersioning();
+app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
-app.MapOpenApi();
+app.MapOpenApi().AllowAnonymous();
 // Liveness deliberately runs no dependency checks: a database outage must not restart the container.
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
-app.MapHealthChecks("/health/ready");
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
+app.MapCapabilities();
+app.MapAccess();
 
 app.Run();
 
