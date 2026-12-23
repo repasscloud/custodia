@@ -1,0 +1,54 @@
+# Status
+
+As of 2026-12-23, on the `dev` branch. Not ready for sale: see [Before the first customer](#before-the-first-customer).
+
+## Try it
+Needs only Docker.
+
+```sh
+docker compose -f deploy/demo/compose.yaml up --build --wait
+docker compose -f deploy/demo/compose.yaml logs seed   # shows the user names and password
+```
+
+Open <http://localhost:8080>, or run the desktop app and connect to `http://localhost:8080`. The app is in `app/`: `flutter run -d macos`.
+
+## What works
+
+| Area | State |
+| --- | --- |
+| Asset register, statuses, custom fields, people, locations, history, bulk edit | API, desktop and mobile; search, view and edit on the web |
+| Sign-in, roles, department limits, concurrent seats | API; managed in the desktop app |
+| CSV and Excel import with preview, errors and undo | API and app |
+| Customer-written reports, 9 included; Excel, CSV, PDF | API, app and web |
+| Photos, PDFs, scanning, QR and barcode labels | API and app |
+| Stocktakes, loans, kits, checklists, maintenance, reminders, daily email | API and app |
+| [Standalone register](standalone.md) with backup | Windows and macOS app |
+| Docker deployment, separate database upgrades | PostgreSQL and SQL Server |
+
+## How it was tested
+
+| Check | Where |
+| --- | --- |
+| 191 server tests | Every change, on real PostgreSQL and SQL Server |
+| App tests | Every change on Linux; standalone file tests also on Windows |
+| Every app screen used against the demo server | macOS, iPhone simulator, Android emulator |
+| Standalone: add, photo, backup, restore, move to a server | macOS |
+| Web app: sign in, search, edit, report, phone width | Chrome |
+| Demo from a clean clone, 27 checks | Docker on macOS |
+
+## Not tested
+- The Windows app is built on every change, but nobody has used it.
+- Camera scanning and taking photos on a real phone. Simulators have no usable camera.
+- Labels on a real printer. A barcode reader read them from the PDF.
+- Email through a real mail server; only a local test server was used.
+- Safari, Firefox and screen readers.
+- Restoring a server backup from start to finish, and long-running load.
+
+## Before the first customer
+1. **Licences.** The server checks signed licences offline, but only with test keys. The licence server must be able to issue Custodia licences ([contract](licensing-contract.md)). Standalone has no licence check.
+2. **Signed releases** for Windows, macOS, App Store and Google Play. This needs your accounts and certificates.
+3. **A pilot** covering the untested items above.
+4. **Prices and editions** ([commercial model](commercial.md)).
+
+## Not built
+Single sign-on; S3 storage; MySQL, MariaDB, Oracle and Db2; offline phone edits; saved import mappings; ready-made field sets per industry; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.
