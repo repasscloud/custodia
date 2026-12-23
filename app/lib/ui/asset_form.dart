@@ -126,9 +126,12 @@ class _AssetFormState extends State<AssetForm> {
 
   Widget _photoInput() => Padding(
     padding: const EdgeInsets.only(bottom: 22),
-    child: Row(
+    child: Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (_photo case final photo?) ...[
+        if (_photo case final photo?)
           ClipRRect(
             borderRadius: BorderRadius.circular(5),
             child: Image.memory(
@@ -141,8 +144,6 @@ class _AssetFormState extends State<AssetForm> {
               errorBuilder: (_, _, _) => const SizedBox.square(dimension: 72, child: Icon(Icons.broken_image_outlined)),
             ),
           ),
-          const SizedBox(width: 12),
-        ],
         OutlinedButton.icon(
           onPressed: _saving ? null : _pick,
           icon: const Icon(Icons.add_a_photo_outlined, size: 18),
@@ -317,18 +318,25 @@ class _AssetFormState extends State<AssetForm> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 16, 16, 12),
-            child: Row(
+            // The buttons move below the heading if a phone or large text leaves no room beside it.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: Text(
-                    widget.asset == null ? 'Add asset' : 'Edit ${widget.asset!.row.tag}',
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
+                Text(
+                  widget.asset == null ? 'Add asset' : 'Edit ${widget.asset!.row.tag}',
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                TextButton(onPressed: _saving ? null : _close, child: const Text('Cancel')),
-                const SizedBox(width: 8),
-                FilledButton(onPressed: _saving ? null : _save, child: Text(widget.asset == null ? 'Add asset' : 'Save changes')),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    TextButton(onPressed: _saving ? null : _close, child: const Text('Cancel')),
+                    FilledButton(onPressed: _saving ? null : _save, child: Text(widget.asset == null ? 'Add asset' : 'Save changes')),
+                  ],
+                ),
               ],
             ),
           ),

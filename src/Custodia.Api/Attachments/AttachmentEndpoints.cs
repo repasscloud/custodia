@@ -121,10 +121,13 @@ public static class AttachmentEndpoints
     private static async Task<IResult> MakeMain(Guid id, HttpRequest http, AssetContext x, CancellationToken ct)
     {
         var attachment = await LoadAsync(id, x, ct);
-        http.RequireMatch(attachment);
         await using var transaction = await x.Db.Database.BeginTransactionAsync(ct);
         // Changes nothing, but holds the asset's row, so people choosing at the same moment take turns and one main photo is left.
         await x.Db.Assets.Where(a => a.Id == attachment.AssetId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Version, a => a.Version), ct);
+        // Read again now that it is this request's turn: the photo may have changed or gone while it waited.
+        await x.Db.Entry(attachment).ReloadAsync(ct);
+        if (x.Db.Entry(attachment).State == EntityState.Detached) throw ApiException.NotFound("Attachment");
+        http.RequireMatch(attachment);
         foreach (var other in await x.Db.Attachments.Where(a => a.AssetId == attachment.AssetId && a.IsMain && a.Id != id).ToListAsync(ct))
             other.SetMain(false);
         attachment.SetMain(true);

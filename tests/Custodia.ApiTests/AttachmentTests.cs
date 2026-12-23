@@ -252,6 +252,28 @@ public sealed class AttachmentTests(ApiFixture api) : IClassFixture<ApiFixture>,
     }
 
     [Fact]
+    public async Task Choosing_the_current_main_photo_again_cannot_undo_a_choice_made_meanwhile()
+    {
+        _asset = await NewAsset(null);
+        var (chosen, current) = (await Uploaded(Photo()), await Uploaded(Photo()));
+        Assert.Equal(HttpStatusCode.OK, await MakeMain(_admin, current.Id, 1));
+
+        // Someone else is part-way through choosing the other photo, so this request has to wait for them.
+        await using var db = api.Database.Open();
+        await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+        await db.Assets.Where(a => a.Id == _asset).ExecuteUpdateAsync(s => s.SetProperty(a => a.Version, a => a.Version), Ct);
+        var again = MakeMain(_admin, current.Id, 2);
+        await Task.Delay(1500, Ct);
+        Assert.False(again.IsCompleted);
+        foreach (var photo in await db.Attachments.Where(a => a.AssetId == _asset).ToListAsync(Ct)) photo.SetMain(photo.Id == chosen.Id);
+        await db.SaveChangesAsync(Ct);
+        await transaction.CommitAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, await again);
+        Assert.Equal(chosen.Id, (await db.Attachments.AsNoTracking().SingleAsync(a => a.AssetId == _asset && a.IsMain, Ct)).Id);
+    }
+
+    [Fact]
     public async Task Choosing_the_main_photo_needs_permission_and_the_department()
     {
         var saved = await Uploaded(Photo());
