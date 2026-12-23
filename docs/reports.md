@@ -40,7 +40,7 @@ sort:
 
 - **Datasets:** `assets`, `stocktakes` and `audit`. `GET /api/reports/datasets` lists every field.
 - **Operators:** text fields use `eq`, `ne`, `contains`, `in` (with `values: [A, B]`), `empty`, `notEmpty`. Numbers and dates use `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `empty`, `notEmpty`. Text ignores case. All filters must match.
-- **Dates:** `2026-12-31`, `today`, `today+90` or `today-30`. "Today" is the current date in UTC.
+- **Dates:** `2026-12-31`, `today`, `today+90` or `today-30`. "Today" is the date in your `Organisation__TimeZone` (UTC if not set).
 - A filter whose optional parameter is left blank is skipped.
 - Custom fields can be columns and filters, but not `sort` or `groupBy`.
 - There is no SQL. Reports always respect the viewer's permissions and department.
