@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' hide Page;
 
 import '../data/api.dart';
 import 'common.dart';
+import 'sso_panel.dart';
 import 'table.dart';
 import 'theme.dart';
 
@@ -45,6 +46,8 @@ class ServerPage extends StatelessWidget {
           _Email(settings['email'], reload),
           const SizedBox(height: 14),
           _Storage(settings['storage'], reload),
+          const SizedBox(height: 14),
+          SsoPanel(settings['singleSignOn'], reload),
         ],
       ),
     ),
@@ -56,21 +59,13 @@ const _managed = Padding(
   child: Text("Set in the server's own configuration, so it cannot be changed here.", style: TextStyle(color: Palette.quiet)),
 );
 
-Future<T?> _pick<T>(BuildContext context, String title, List<(T, String)> choices) => showDialog<T>(
-  context: context,
-  builder: (dialog) => SimpleDialog(
-    title: Text(title),
-    children: [for (final (value, name) in choices) SimpleDialogOption(onPressed: () => Navigator.pop(dialog, value), child: Text(name))],
-  ),
-);
-
 class _Email extends StatelessWidget {
   const _Email(this.now, this.reload);
   final Json now;
   final Future<void> Function() reload;
 
   Future<void> _change(BuildContext context) async {
-    final choice = await _pick(context, 'How should Custodia send email?', [
+    final choice = await pickOne(context, 'How should Custodia send email?', [
       for (final s in _services) (s.name, s.name),
       ('Microsoft365', 'Microsoft 365'),
       ('Off', 'Do not send email'),
@@ -194,7 +189,7 @@ class _Storage extends StatelessWidget {
   final Future<void> Function() reload;
 
   Future<void> _change(BuildContext context) async {
-    final kind = await _pick(context, 'Where should new files go?', const [
+    final kind = await pickOne(context, 'Where should new files go?', const [
       ('Folder', "The server's folder, or a network share mounted there"),
       ('Amazon', 'Amazon S3'),
       ('Other', 'Another S3-compatible service'),

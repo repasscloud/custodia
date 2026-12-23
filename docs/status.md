@@ -23,6 +23,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |
 | Stocktakes, reminders, daily email | API and app |
 | Loans, checklists, kits and maintenance as searchable, filtered tables | API and app |
+| Single sign-on with OpenID Connect, with groups mapped to roles | API, desktop, mobile and web |
 | Email and storage set up in the app, with encrypted passwords | API and app |
 | Files in a server folder, a mounted network share, or S3-compatible storage | API |
 | [Standalone register](standalone.md) with backup | Windows and macOS app |
@@ -43,6 +44,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - The Windows app is built on every change, but nobody has used it.
 - Camera scanning and taking photos on a real phone. Simulators have no usable camera.
 - Labels on a real printer. A barcode reader read them from the PDF.
+- Single sign-on with a real Entra ID or Okta account. It was tested with Dex, a real OpenID Connect provider, on macOS, Android and the web. On iPhone the code builds, but the sign-in sheet has not been used. On Windows it is covered by unit tests only.
 - Email through a real mail service. SMTP was tested with a local server, and Microsoft 365 with imitated replies only.
 - Files on Amazon S3 itself or on an SMB share. S3 storage was tested against RustFS, a compatible server, in every test run.
 - Safari, Firefox and screen readers.
@@ -55,4 +57,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Single sign-on; MySQL, MariaDB, Oracle and Db2; offline phone edits; saved import mappings; ready-made field sets per industry; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.
+MySQL, MariaDB, Oracle and Db2; offline phone edits; saved import mappings; ready-made field sets per industry; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.

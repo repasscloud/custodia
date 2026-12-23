@@ -108,6 +108,29 @@ Granting `Mail.Send` as an application permission in Entra ID also works, but le
 
 **From the environment.** SMTP only: `Reminders__Host`, `Reminders__From` and `Reminders__To` (comma separated). Optional: `Reminders__Port` (587), `Reminders__Security` (`StartTls`, `SslOnConnect` or `None`), `Reminders__UserName`, `Reminders__Password`, `Reminders__Hour` (7, in your time zone) and `Reminders__Days` (14).
 
+## Single sign-on (optional)
+People can sign in to the desktop, mobile and web apps with their work account from Entra ID (Azure AD), Okta or another OpenID Connect provider. Set it up in the app under **Server settings**. It needs the encryption key folder described above, and an `https` address for your server.
+
+**Who gets in.** You list groups, each with a role and, if you like, one department. Anyone in a listed group can sign in, and their account is created the first time. Nobody else gets in.
+- If someone is in several groups, the first in your list decides their role.
+- Groups are checked at each sign-in. People sign in again after 12 hours, which you can change. To end access sooner, turn off the account under **Users and seats**.
+- Accounts are not limited and do not use a licence. A seat is used only while someone is active, exactly as with a password.
+- Accounts follow the provider's permanent ID. An existing Custodia account with the same name or email stays separate, so turn off the old one when it is no longer needed.
+- At least one administrator with a Custodia password must remain, in case the provider is unavailable.
+
+**Entra ID.**
+1. Register an app for this directory only. Add the redirect address `https://your-server/sign-in/callback` as type **Web**.
+2. Create a client secret and note its expiry date. Single sign-on stops when it expires.
+3. Under **Token configuration**, add a groups claim. Choose **Groups assigned to the application**, then assign your groups to the enterprise application. Without this, Microsoft leaves out the groups of people who are in more than 200.
+4. In Custodia, enter the directory ID, application ID and secret. Then add each group by its **object ID**.
+
+**Okta.**
+1. Create an OIDC **Web Application** with the authorization code grant and the same redirect address.
+2. Add a `groups` claim that sends the groups you want, and assign the app to people.
+3. In Custodia, enter your Okta address, client ID and secret. Then add each group by its **name**.
+
+If someone is refused, the audit history has an `sso_refused` entry that shows which groups the provider sent.
+
 ## Time zone
 Set `Organisation__TimeZone` to your own zone, such as `Australia/Adelaide`. Due dates, reminders and report times use it. The default is UTC. An unknown name stops the server at startup.
 

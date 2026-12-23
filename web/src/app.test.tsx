@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { setToken } from './api';
+import { setToken, startSingleSignOn } from './api';
 import { App } from './App';
 
 type Reply = { status?: number; body?: unknown };
@@ -137,4 +137,34 @@ test('an asset with a photo shows its thumbnail in the list, fetched with the si
   const { container } = render(<App />);
   await waitFor(() => expect(container.querySelectorAll('td.photo img').length).toBe(1));
   expect(last('/api/attachments/p9/thumbnail').headers.Authorization).toBe('Bearer secret');
+});
+
+test('single sign-on returns to the page it started from and keeps its secret out of the address', async () => {
+  setToken(null);
+  history.replaceState(null, '', '/a/a1');
+  let left = '';
+  await startSingleSignOn((to) => { left = to; });
+  const { verifier } = JSON.parse(sessionStorage.getItem('custodia-sign-in')!);
+  expect(left).toMatch(/^\/sign-in\/start\?return=web&challenge=[0-9a-f]{64}$/);
+  expect(left).not.toContain(verifier);
+
+  history.replaceState(null, '', `/#sign-in=${'A'.repeat(64)}`);
+  replies['POST /api/auth/sso/finish'] = () => ({ body: { token: 'from-sso', user: user() } });
+  render(<App />);
+  await screen.findByRole('heading', { name: /Laptop/ });
+  expect(location.pathname + location.hash).toBe('/a/a1');
+  expect(calls.filter((c) => c.path === '/api/auth/sso/finish')).toHaveLength(1);
+  expect(last('/api/auth/sso/finish').body).toMatchObject({ code: 'A'.repeat(64), verifier });
+  expect(last('/api/auth/me').headers.Authorization).toBe('Bearer from-sso');
+});
+
+test('the single sign-on button shows only when offered, and a refusal is explained', async () => {
+  setToken(null);
+  replies['GET /api/auth/options'] = () => ({ body: { singleSignOn: 'Microsoft' } });
+  replies['POST /api/auth/sso/finish'] = () => ({ status: 401, body: { code: 'sign_in_failed', title: 'You are not in a group that may use Custodia.' } });
+  sessionStorage.setItem('custodia-sign-in', JSON.stringify({ verifier: 'v', path: '/' }));
+  history.replaceState(null, '', `/#sign-in=${'B'.repeat(64)}`);
+  render(<App />);
+  expect((await screen.findByRole('alert')).textContent).toContain('not in a group');
+  await screen.findByRole('button', { name: 'Sign in with Microsoft' });
 });

@@ -9,6 +9,8 @@
     <PackageReference Include="CsvHelper" />
     <PackageReference Include="Fluid.Core" />
     <PackageReference Include="MailKit" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
     <PackageReference Include="QRCoder" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />

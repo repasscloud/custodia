@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide Page;
 
 import '../data/api.dart';
@@ -13,11 +15,12 @@ class _Entry extends StatefulWidget {
     required this.action,
     required this.submit,
     this.footer,
+    this.top,
   });
   final String heading, help, action;
   final List<({String label, bool secret, TextEditingController text, Iterable<String> hints})> fields;
   final Future<void> Function() submit;
-  final Widget? footer;
+  final Widget? footer, top;
   @override
   State<_Entry> createState() => _EntryState();
 }
@@ -61,6 +64,7 @@ class _EntryState extends State<_Entry> {
                     const SizedBox(height: 6),
                     Text(widget.help, style: const TextStyle(color: Palette.quiet)),
                     const SizedBox(height: 20),
+                    ?widget.top,
                     for (final (i, f) in widget.fields.indexed)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
@@ -141,6 +145,21 @@ class SignInPage extends StatefulWidget {
 
 class _SignInPageState extends State<SignInPage> {
   final _name = TextEditingController(), _password = TextEditingController();
+  String? _provider, _problem;
+  bool _waiting = false, _asked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_asked) return;
+    _asked = true;
+    unawaited(
+      context.session.singleSignOn().then((name) {
+        if (mounted) setState(() => _provider = name);
+      }),
+    );
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -148,11 +167,49 @@ class _SignInPageState extends State<SignInPage> {
     super.dispose();
   }
 
+  Future<void> _useBrowser() async {
+    setState(() {
+      _waiting = true;
+      _problem = null;
+    });
+    try {
+      await context.session.signInWithBrowser();
+    } on ApiError catch (e) {
+      _problem = e.message;
+    } finally {
+      if (mounted) setState(() => _waiting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => _Entry(
     key: const ValueKey('sign-in'),
     heading: 'Sign in',
     help: context.session.server?.host ?? '',
+    top: _provider == null
+        ? null
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_waiting) ...[
+                const Text('Finish signing in in your browser.'),
+                TextButton(onPressed: context.session.browser.cancel, child: const Text('Cancel')),
+              ] else
+                FilledButton(
+                  onPressed: _useBrowser,
+                  child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('Sign in with $_provider')),
+                ),
+              if (_problem != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(_problem!, style: const TextStyle(color: Palette.bad)),
+                ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Text('Or use a Custodia password', style: TextStyle(color: Palette.quiet)),
+              ),
+            ],
+          ),
     fields: [
       (label: 'User name', secret: false, text: _name, hints: const [AutofillHints.username]),
       (label: 'Password', secret: true, text: _password, hints: const [AutofillHints.password]),

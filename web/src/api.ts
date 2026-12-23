@@ -21,6 +21,35 @@ export function setToken(value: string | null) {
   if (value) sessionStorage.setItem(tokenKey, value); else sessionStorage.removeItem(tokenKey);
 }
 
+const attemptKey = 'custodia-sign-in';
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Leaves for the sign-in provider. The secret stays in this tab, so a copied link is no use to anyone else. */
+export async function startSingleSignOn(leave = (to: string) => location.assign(to)) {
+  if (!crypto.subtle) throw new ApiError(0, 'insecure', 'Single sign-on needs a secure (https) address.');
+  const verifier = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  sessionStorage.setItem(attemptKey, JSON.stringify({ verifier, path: location.pathname }));
+  leave(`/sign-in/start?return=web&challenge=${challenge}`);
+}
+
+/** The code the provider's visit came back with, taken out of the address so it is not kept in history. */
+export function takeSignInCode(): string | null {
+  const code = /^#sign-in=([0-9A-F]{64})$/.exec(location.hash)?.[1] ?? null;
+  if (code) {
+    const { path } = JSON.parse(sessionStorage.getItem(attemptKey) ?? '{}') as { path?: string };
+    history.replaceState(null, '', path?.startsWith('/') && !path.startsWith('//') ? path : '/');
+  }
+  return code;
+}
+
+export async function finishSingleSignOn(code: string) {
+  const { verifier } = JSON.parse(sessionStorage.getItem(attemptKey) ?? '{}') as { verifier?: string };
+  sessionStorage.removeItem(attemptKey);
+  if (!verifier) throw new ApiError(0, 'sign_in_failed', 'This sign-in was started somewhere else. Start again.');
+  setToken((await api<{ token: string }>('/api/auth/sso/finish', { method: 'POST', body: { code, verifier, deviceName: 'Web browser' } })).token);
+}
+
 function setSeat(problem: string | null) {
   if (seat.problem === problem) return;
   seat.problem = problem;

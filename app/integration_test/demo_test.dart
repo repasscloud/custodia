@@ -220,6 +220,11 @@ void main() {
     await settle(2000);
     expect(find.textContaining('Storage works'), findsOneWidget);
     await picture('server');
+    await tester.drag(find.text('File storage'), const Offset(0, -600));
+    await settle();
+    await picture('sso');
+    await tester.drag(find.text('Single sign-on'), const Offset(0, 900));
+    await settle();
     await tester.tap(find.text('Set up email'));
     await settle();
     await tester.tap(find.text('Mailgun'));

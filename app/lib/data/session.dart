@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -9,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
 import 'assets.dart';
+import 'browser_sign_in.dart';
 import 'local.dart';
 import 'models.dart';
 
@@ -78,10 +81,13 @@ class Session extends ChangeNotifier {
     http.Client Function()? newClient,
     this.beat = const Duration(seconds: 60),
     Future<Directory> Function()? localFolder,
-  }) : _newClient = newClient ?? http.Client.new,
+    BrowserSignIn? browser,
+  }) : browser = browser ?? BrowserSignIn.forThisDevice(),
+       _newClient = newClient ?? http.Client.new,
        _localFolder = localFolder ?? getApplicationSupportDirectory;
 
   final Vault _vault;
+  final BrowserSignIn browser;
   final http.Client Function() _newClient;
   final Duration beat;
   final Future<Directory> Function() _localFolder;
@@ -189,10 +195,36 @@ class Session extends ChangeNotifier {
 
   Future<void> signIn(String userName, String password) async {
     final reply = await api.post('/api/auth/sign-in', {'userName': userName, 'password': password, 'deviceName': _deviceName}) as Json;
+    await _accept(reply);
+  }
+
+  Future<void> _accept(Json reply) async {
     api.token = reply['token'];
     user = CurrentUser(reply['user']);
     await _vault.write('token', api.token);
     await _enter();
+  }
+
+  /// The provider's name when this server offers single sign-on. A server that cannot say does not offer it.
+  Future<String?> singleSignOn() async {
+    try {
+      return (await api.get('/api/auth/options') as Json)['singleSignOn'];
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Signs in with the organisation's own accounts, in the browser. Does nothing if the user gives up.
+  Future<void> signInWithBrowser() async {
+    final random = Random.secure();
+    // Never goes through the browser, so a copied link or code is no use to anyone else.
+    final verifier = [for (var i = 0; i < 32; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+    final challenge = '${sha256.convert(utf8.encode(verifier))}';
+    final code = await browser.run(
+      (returnTo) => server!.replace(path: '/sign-in/start', queryParameters: {'return': returnTo, 'challenge': challenge}),
+    );
+    if (code == null) return;
+    await _accept(await api.post('/api/auth/sso/finish', {'code': code, 'verifier': verifier, 'deviceName': _deviceName}) as Json);
   }
 
   Future<void> signOut() async {

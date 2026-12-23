@@ -17,6 +17,7 @@
 
 - Settled in [ADR 0001](adr/0001-foundation-decisions.md), [0002 seats](adr/0002-concurrent-seats.md) and [0003 reports](adr/0003-custom-reports.md): API built first, one seat per person, React/Vite webapp, customer-authored reports without raw SQL.
 - The API image contains the web app and serves it at `/` from the same address, with a strict content security policy. A web sign-in lasts for one browser tab.
+- Single sign-on uses OpenID Connect only. Access comes from the provider's groups, accounts link by the provider's permanent ID and never by email, and one administrator with a password must always remain.
 
 ## Proposed / open
 - Initial DB support PG and SQL Server; MySQL/MariaDB/Oracle/Db2 after tested.
@@ -24,6 +25,6 @@
 - Whether mobile outside VPN requires customer-provided public ingress.
 - Standalone licensing experience.
 - Offline phone edits: not in the first release ([ADR 0004](adr/0004-offline-mobile.md)).
-- SSO provider support, organisation/scoping model, custom field search representation.
+- Organisation/scoping model, custom field search representation.
 - Final naming, major-version rights, maintenance eligibility, final AUD prices.
 - Exact licence server protocol extension: must not break existing repass-v1 customers.

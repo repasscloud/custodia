@@ -16,10 +16,18 @@ public sealed class User : MutableEntity
         PasswordHash = passwordHash;
     }
 
+    /// <summary>An account from the sign-in provider. It has no password, and its role comes from the provider's groups.</summary>
+    public static User FromProvider(Guid organisationId, string userName, string displayName, string issuer, string id) =>
+        new(organisationId, userName, displayName, "") { ExternalIssuer = issuer, ExternalId = id };
+
     public string UserName { get; private set; } = "";
     public string NormalisedUserName { get; private set; } = "";
     public string DisplayName { get; private set; } = "";
     public string PasswordHash { get; private set; } = "";
+    public string? ExternalIssuer { get; private set; }
+    /// <summary>The provider's permanent ID. Accounts are never matched by name or email.</summary>
+    public string? ExternalId { get; private set; }
+    public bool IsExternal => ExternalId is not null;
     public Guid RoleId { get; set; }
     /// <summary>When set, the user only sees and changes this department and those below it.</summary>
     public Guid? DepartmentScopeId { get; set; }

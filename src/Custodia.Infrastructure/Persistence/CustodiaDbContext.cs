@@ -51,6 +51,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<SignInAttempt> SignInAttempts => Set<SignInAttempt>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<ImportPreset> ImportPresets => Set<ImportPreset>();
@@ -173,8 +174,20 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(u => u.DisplayName).HasMaxLength(200);
             e.Property(u => u.PasswordHash).HasMaxLength(500);
             e.HasIndex(u => new { u.OrganisationId, u.NormalisedUserName }).IsUnique();
+            e.Property(u => u.ExternalIssuer).HasMaxLength(250);
+            e.Property(u => u.ExternalId).HasMaxLength(150);
+            e.HasIndex(u => new { u.ExternalIssuer, u.ExternalId }).IsUnique();
             Reference<User, Role>(e, nameof(User.RoleId));
             Reference<User, Department>(e, nameof(User.DepartmentScopeId));
+        });
+        model.Entity<SignInAttempt>(e =>
+        {
+            foreach (var name in new[] { nameof(SignInAttempt.StateHash), nameof(SignInAttempt.Nonce), nameof(SignInAttempt.CodeVerifier), nameof(SignInAttempt.Challenge), nameof(SignInAttempt.CodeHash) })
+                e.Property(name).HasMaxLength(64);
+            e.Property(a => a.ReturnTo).HasMaxLength(10);
+            e.Property(a => a.Error).HasMaxLength(500);
+            e.HasIndex(a => a.StateHash).IsUnique();
+            e.HasIndex(a => a.CodeHash);
         });
         model.Entity<UserSession>(e =>
         {
