@@ -7,6 +7,8 @@ public sealed class Organisation : Entity
     private Organisation() { }
     public Organisation(string name) => Name = Guard.Required(name, "Organisation name", 200);
     public string Name { get; private set; } = "";
+    /// <summary>Has no meaning of its own. Updating it locks the row while a seat is allocated.</summary>
+    public int SeatLock { get; private set; }
 }
 
 /// <summary>Shared shape of records that are little more than a name, optionally in a tree.</summary>

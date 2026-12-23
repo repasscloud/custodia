@@ -515,6 +515,30 @@ namespace Custodia.Migrations.PostgreSql.Migrations
                     b.ToTable("CustomFieldValues");
                 });
 
+            modelBuilder.Entity("Custodia.Domain.Licensing.Seat", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("LastActivityAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("LastHeartbeatAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrganisationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("TakenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("OrganisationId");
+
+                    b.ToTable("Seats");
+                });
+
             modelBuilder.Entity("Custodia.Domain.Organisation.AssetCategory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -643,6 +667,9 @@ namespace Custodia.Migrations.PostgreSql.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SeatLock")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -863,6 +890,15 @@ namespace Custodia.Migrations.PostgreSql.Migrations
                         .WithMany()
                         .HasForeignKey("FieldId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Custodia.Domain.Licensing.Seat", b =>
+                {
+                    b.HasOne("Custodia.Domain.Access.User", null)
+                        .WithOne()
+                        .HasForeignKey("Custodia.Domain.Licensing.Seat", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

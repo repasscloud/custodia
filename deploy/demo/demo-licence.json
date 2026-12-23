@@ -1,0 +1,7 @@
+{
+  "format": "repass-seats-v1",
+  "payload": "eyJzY2hlbWFWZXJzaW9uIjoxLCJsaWNlbnNlSWQiOiJsaWNfZGVtbyIsImN1c3RvbWVySWQiOiJjdXNfZGVtbyIsInByb2R1Y3RJZCI6ImN1c3RvZGlhIiwibWFqb3JWZXJzaW9uIjoxLCJlZGl0aW9uIjoiYnVzaW5lc3MiLCJvcmdhbmlzYXRpb24iOiJDdXN0b2RpYSBEZW1vIiwiaXNzdWVkQXQiOiIyMDI2LTEyLTIzVDAwOjAwOjAwWiIsInBlcnBldHVhbCI6dHJ1ZSwibWF4Q29uY3VycmVudFVzZXJzIjoyNX0",
+  "signatures": [
+    { "signatureAlgorithm": "ECDSA-P256-SHA256", "keyId": "custodia-demo-2026", "signature": "Id8a_YDXDCbFuYAlp9m8t0U7fiHpkHRcthY0rrM76PwLdr99jpcZwJOwq4qM2NGWRqb45DjBeFB_2PnCHDcCIA" }
+  ]
+}

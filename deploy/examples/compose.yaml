@@ -1,0 +1,41 @@
+# Customer deployment. Copy this folder, copy .env.example to .env, fill it in, then:
+#   docker compose run --rm migrate
+#   docker compose run --rm -e CUSTODIA_ADMIN_PASSWORD migrate migrator/Custodia.Migrator.dll create-admin <name>
+#   docker compose up -d
+# Put your own HTTPS reverse proxy in front: the API is published on this host's loopback address only.
+name: custodia
+x-custodia: &custodia
+  image: ${CUSTODIA_IMAGE:?set CUSTODIA_IMAGE to a release tag}
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  # Database credentials come only from .env; none are written in this file.
+  env_file: [.env]
+  environment: &environment
+    Database__Provider: PostgreSQL
+    Database__ConnectionString: Host=db;Database=custodia;Username=custodia
+    Organisation__Name: ${ORGANISATION_NAME:?set ORGANISATION_NAME}
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    env_file: [.env]
+    environment: { POSTGRES_DB: custodia, POSTGRES_USER: custodia }
+    volumes: ['./data/database:/var/lib/postgresql']
+    healthcheck: { test: ['CMD-SHELL', 'pg_isready -U custodia -d custodia'], interval: 5s, timeout: 3s, retries: 20 }
+  migrate:
+    <<: *custodia
+    # Runs only when asked: upgrades happen when you choose, after a backup.
+    profiles: [tools]
+    restart: 'no'
+    command: ['migrator/Custodia.Migrator.dll']
+    healthcheck: { disable: true }
+    depends_on: { db: { condition: service_healthy } }
+  api:
+    <<: *custodia
+    ports: ['127.0.0.1:8080:8080']
+    # The container runs as user 1654, which must be able to write to ./data/files and ./data/reports.
+    volumes: ['./config:/config:ro', './data/files:/data/files', './data/reports:/data/reports']
+    depends_on: { db: { condition: service_healthy } }

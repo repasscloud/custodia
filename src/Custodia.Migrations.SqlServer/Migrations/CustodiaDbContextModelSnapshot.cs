@@ -516,6 +516,30 @@ namespace Custodia.Migrations.SqlServer.Migrations
                     b.ToTable("CustomFieldValues");
                 });
 
+            modelBuilder.Entity("Custodia.Domain.Licensing.Seat", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("LastActivityAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("LastHeartbeatAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("OrganisationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("TakenAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("OrganisationId");
+
+                    b.ToTable("Seats");
+                });
+
             modelBuilder.Entity("Custodia.Domain.Organisation.AssetCategory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -644,6 +668,9 @@ namespace Custodia.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("SeatLock")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -864,6 +891,15 @@ namespace Custodia.Migrations.SqlServer.Migrations
                         .WithMany()
                         .HasForeignKey("FieldId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Custodia.Domain.Licensing.Seat", b =>
+                {
+                    b.HasOne("Custodia.Domain.Access.User", null)
+                        .WithOne()
+                        .HasForeignKey("Custodia.Domain.Licensing.Seat", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

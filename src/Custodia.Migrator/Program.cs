@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 // Usage: Custodia.Migrator [status | create-admin <user name>]
 // create-admin reads the password from CUSTODIA_ADMIN_PASSWORD so it never appears in the process list.
 // Run once per upgrade, after a backup. The API itself never changes the schema.
-var builder = Host.CreateApplicationBuilder(args);
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Services.AddCustodiaDatabase(builder.Configuration);
 using var host = builder.Build();
 var log = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Custodia.Migrator");
@@ -25,6 +25,16 @@ try
         log.LogInformation("Administrator {UserName} created.", userName);
         return 0;
     }
+
+#if CUSTODIA_DEMO
+    // Exists only in demo builds, so sample accounts can never reach a customer's database.
+    if (args is ["seed-demo"])
+    {
+        if (await Custodia.Migrator.DemoData.SeedAsync(db) is { } password)
+            Console.WriteLine($"DEMO READY. Sign in as admin, manager, stocktake or viewer with password: {password}");
+        return 0;
+    }
+#endif
 
     // A database from a newer release must not be touched by an older migrator.
     var known = db.Database.GetMigrations().ToHashSet();
