@@ -34,5 +34,6 @@
 - `POST /api/checklists` starts an onboarding list from a kit, or a return list of everything a person holds. Completing an item moves the asset too. A checklist closes only when every item is done or skipped with a reason.
 - `GET /api/checklists/search` lists checklists in pages, without their items. It takes `search`, `show` (`open`, `overdue`, `finished` or `all`), `kind`, `sort` and `descending`.
 - `POST /api/assets/{id}/maintenance-plans` sets up recurring work; `/api/maintenance/jobs` records it. A job can take the asset out of service and puts it back when finished, unless the outcome is `Failed`.
+- `GET /api/maintenance/plans` and `/api/maintenance/jobs` take `search`, `kind`, `supplierId`, `sort` and `descending`. Plans also take `overdue`, and jobs `status`.
 - `GET /api/reminders?days=30` lists maintenance, warranties, loans and checklists that are overdue or coming up.
 - Dates follow `Organisation__TimeZone`, for example `Australia/Adelaide` (UTC if not set).

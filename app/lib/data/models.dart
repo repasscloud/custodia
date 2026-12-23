@@ -237,6 +237,8 @@ extension type Plan(Json j) {
   String get nextDue => j['nextDue'];
   bool get isOverdue => j['isOverdue'];
   int? get intervalMonths => j['intervalMonths'];
+  String? get supplier => j['supplier'];
+  bool get isActive => j['isActive'] ?? true;
 }
 
 extension type Job(Json j) {
@@ -248,6 +250,11 @@ extension type Job(Json j) {
   String get kind => j['kind'];
   String get status => j['status'];
   String get title => j['title'];
+  String? get supplier => j['supplier'];
+  String? get notes => j['notes'];
+  String? get openedAt => j['openedAt'];
+  String? get reference => j['reference'];
+  String? get validUntil => j['validUntil'];
   String? get completedOn => j['completedOn'];
   String? get outcome => j['outcome'];
   num? get cost => j['cost'];
