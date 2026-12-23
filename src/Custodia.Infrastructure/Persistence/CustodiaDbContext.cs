@@ -9,6 +9,7 @@ using Custodia.Domain.CustomFields;
 using Custodia.Domain.Importing;
 using Custodia.Domain.Labels;
 using Custodia.Domain.Licensing;
+using Custodia.Domain.Maintenance;
 using Custodia.Domain.Organisation;
 using Custodia.Domain.Reporting;
 using Custodia.Domain.Stocktakes;
@@ -59,6 +60,9 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<Loan> Loans => Set<Loan>();
     public DbSet<Kit> Kits => Set<Kit>();
     public DbSet<Checklist> Checklists => Set<Checklist>();
+    public DbSet<MaintenancePlan> MaintenancePlans => Set<MaintenancePlan>();
+    public DbSet<MaintenanceJob> MaintenanceJobs => Set<MaintenanceJob>();
+    public DbSet<ReminderEmail> ReminderEmails => Set<ReminderEmail>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -268,6 +272,30 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             Reference<ChecklistItem, Asset>(e, nameof(ChecklistItem.AssetId));
             Reference<ChecklistItem, AssetCategory>(e, nameof(ChecklistItem.CategoryId));
             Reference<ChecklistItem, User>(e, nameof(ChecklistItem.DoneBy));
+        });
+        model.Entity<MaintenancePlan>(e =>
+        {
+            e.Property(p => p.Name).HasMaxLength(200);
+            e.HasIndex(p => new { p.OrganisationId, p.IsActive, p.NextDue });
+            Reference<MaintenancePlan, Asset>(e, nameof(MaintenancePlan.AssetId));
+            Reference<MaintenancePlan, Supplier>(e, nameof(MaintenancePlan.SupplierId));
+        });
+        model.Entity<MaintenanceJob>(e =>
+        {
+            e.Property(j => j.Title).HasMaxLength(200);
+            e.Property(j => j.Notes).HasMaxLength(4000);
+            e.Property(j => j.Currency).HasMaxLength(3);
+            e.Property(j => j.Reference).HasMaxLength(200);
+            e.HasIndex(j => new { j.AssetId, j.Status });
+            Reference<MaintenanceJob, Asset>(e, nameof(MaintenanceJob.AssetId));
+            Reference<MaintenanceJob, MaintenancePlan>(e, nameof(MaintenanceJob.PlanId));
+            Reference<MaintenanceJob, Supplier>(e, nameof(MaintenanceJob.SupplierId));
+            Reference<MaintenanceJob, AssetStatus>(e, nameof(MaintenanceJob.StatusBeforeId));
+        });
+        model.Entity<ReminderEmail>(e =>
+        {
+            e.HasIndex(r => new { r.OrganisationId, r.Day }).IsUnique();
+            Reference<ReminderEmail, Organisation>(e, nameof(ReminderEmail.OrganisationId));
         });
         model.Entity<Seat>(e =>
         {

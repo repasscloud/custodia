@@ -1,0 +1,21 @@
+name: Overdue loans
+description: Everything that should have come back already.
+dataset: loans
+columns:
+  - field: due
+  - field: tag
+    label: Asset tag
+  - field: name
+  - field: person
+  - field: personEmail
+    label: Email
+  - field: note
+filters:
+  - field: status
+    op: eq
+    value: OnLoan
+  - field: due
+    op: lt
+    value: today
+sort:
+  - field: due

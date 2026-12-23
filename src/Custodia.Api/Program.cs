@@ -8,6 +8,7 @@ using Custodia.Api.Http;
 using Custodia.Api.Importing;
 using Custodia.Api.Labels;
 using Custodia.Api.Licensing;
+using Custodia.Api.Maintenance;
 using Custodia.Api.Reporting;
 using Custodia.Api.Stocktakes;
 using Custodia.Api.Structure;
@@ -15,6 +16,7 @@ using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Custody;
 using Custodia.Infrastructure.Importing;
 using Custodia.Infrastructure.Persistence;
+using Custodia.Infrastructure.Reminders;
 using Custodia.Infrastructure.Storage;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
@@ -30,6 +32,8 @@ builder.Services.AddCustodiaReports(builder.Configuration);
 builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<ScanLookup>().AddScoped<CustodyService>().AddScoped<AssetContext>().AddScoped<AssetImporter>();
 builder.Services.AddSingleton<IFileStore>(FileSystemStore.From(builder.Configuration));
 builder.Services.AddSingleton(s => OrganisationCalendar.From(s.GetRequiredService<TimeProvider>(), builder.Configuration));
+builder.Services.AddSingleton(SmtpSettings.Read(builder.Configuration)).AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddScoped<ReminderService>().AddScoped<ReminderDigest>().AddHostedService<ReminderWorker>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddRateLimiter(o =>
@@ -74,6 +78,7 @@ app.MapImports();
 app.MapLabels();
 app.MapLoans();
 app.MapChecklists();
+app.MapMaintenance();
 app.MapReports();
 app.MapStocktakes();
 

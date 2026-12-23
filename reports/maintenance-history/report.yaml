@@ -1,0 +1,32 @@
+name: Maintenance history
+description: Completed work, certificates and costs since a chosen date.
+dataset: maintenance
+columns:
+  - field: completedOn
+  - field: tag
+    label: Asset tag
+  - field: name
+  - field: kind
+  - field: title
+  - field: supplier
+  - field: outcome
+  - field: cost
+  - field: currency
+  - field: reference
+  - field: validUntil
+parameters:
+  - name: from
+    label: Since
+    type: date
+    default: today-365
+    required: true
+filters:
+  - field: status
+    op: eq
+    value: Completed
+  - field: completedOn
+    op: gte
+    parameter: from
+sort:
+  - field: completedOn
+    descending: true

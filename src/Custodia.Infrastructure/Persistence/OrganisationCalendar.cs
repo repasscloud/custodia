@@ -7,7 +7,8 @@ namespace Custodia.Infrastructure.Persistence;
 /// </summary>
 public sealed class OrganisationCalendar(TimeProvider clock, TimeZoneInfo zone)
 {
-    public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+    public DateTime Now => TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime;
+    public DateOnly Today => DateOnly.FromDateTime(Now);
 
     /// <summary>Reads Organisation:TimeZone, such as Australia/Adelaide. An unknown name stops startup rather than giving wrong dates.</summary>
     public static OrganisationCalendar From(TimeProvider clock, IConfiguration configuration) =>
