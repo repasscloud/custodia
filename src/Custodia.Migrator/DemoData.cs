@@ -1,8 +1,11 @@
 #if CUSTODIA_DEMO
 using Custodia.Domain.Access;
 using Custodia.Domain.Assets;
+using Custodia.Domain.Custody;
 using Custodia.Domain.CustomFields;
+using Custodia.Domain.Maintenance;
 using Custodia.Domain.Organisation;
+using Custodia.Domain.Stocktakes;
 using Custodia.Infrastructure.Access;
 using Custodia.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -66,6 +69,7 @@ internal static class DemoData
             ("VH", vehicle, 10, 48000, [("Adventure Works", "Cargo van"), ("Adventure Works", "Utility")]),
             ("PT", tool, 30, 320, [("Proseware", "Cordless drill"), ("Proseware", "Angle grinder")]),
         ];
+        var made = new List<(Asset Asset, string State)>();
         string[] other = ["Under repair", "In transit", "Missing", "Retired", "Ordered"];
         foreach (var kind in kinds)
             for (var i = 1; i <= kind.Count; i++)
@@ -82,6 +86,7 @@ internal static class DemoData
                 asset.DepartmentId = holder?.DepartmentId ?? departments[random.Next(departments.Length)].Id;
                 asset.CustodianId = holder?.Id;
                 asset.Condition = (AssetCondition)random.Next(0, 4);
+                made.Add((asset, state));
                 if (kind.Category == laptop)
                 {
                     Add(new CustomFieldValue(asset.Id, ram, new[] { "16", "32", "64" }[random.Next(3)]));
@@ -90,6 +95,36 @@ internal static class DemoData
                 if (kind.Category == vehicle) Add(new CustomFieldValue(asset.Id, rego, $"S{100 + i}DEM"));
                 if (kind.Category == tool) Add(new CustomFieldValue(asset.Id, tested, today.AddDays(random.Next(-30, 180)).ToString("yyyy-MM-dd")));
             }
+
+        Add(new Kit(org)).Update("New office employee", [new("Laptop", laptop.Id), new("Monitor", monitor.Id), new("Desk", furniture.Id), new("Building access card", null), new("Email account", null),
+            new("Phone number", null), new("Payroll details", null), new("Welcome tour", null)]);
+        var starting = Add(new Checklist(org, ChecklistKind.Onboarding, people[7].Id, $"Onboarding: {people[7].Name}", today.AddDays(4)));
+        foreach (var item in new[] { "Building access card", "Email account", "Phone number", "Payroll details", "Welcome tour", "Desk key", "Parking permit", "Locker" }) starting.Add(item, null, null);
+        foreach (var item in starting.Items.Take(4)) item.Done(null, null, now);
+
+        var free = made.Where(m => m.State == "Available").Select(m => m.Asset).ToList();
+        for (var i = 0; i < 8; i++)
+        {
+            // Two overdue, four current, two reserved.
+            var (asset, person) = (free[i * 3], people[i * 4]);
+            var from = i < 6 ? today.AddDays(-10) : today.AddDays(7);
+            var loan = Add(new Loan(org, asset.Id, person.Id, from, i < 2 ? today.AddDays(-2 - i) : from.AddDays(20), null));
+            if (i >= 6) continue;
+            loan.Lend(from, now.AddDays(-10));
+            asset.CustodianId = person.Id;
+            asset.ChangeStatus(status["On loan"], null, "Loan", now);
+        }
+        foreach (var (asset, _) in made.Where(m => m.Asset.CategoryId == vehicle.Id || m.Asset.CategoryId == tool.Id))
+            Add(new MaintenancePlan(org, asset.Id)).Update(asset.CategoryId == vehicle.Id ? MaintenanceKind.Service : MaintenanceKind.Inspection,
+                asset.CategoryId == vehicle.Id ? "Scheduled service" : "Test and tag", asset.CategoryId == vehicle.Id ? 6 : 12, today.AddDays(random.Next(-20, 200)), suppliers[2].Id, true);
+
+        var count = Add(new Stocktake(org, "Quarterly count", null, null, null, null));
+        var expected = made.Where(m => m.State is not ("Missing" or "Retired" or "Ordered")).Select(m => m.Asset).ToList();
+        for (var i = 0; i < expected.Count; i++)
+        {
+            var item = Add(StocktakeItem.Expected(count.Id, expected[i].Id, expected[i].LocationId, expected[i].Condition));
+            if (i < expected.Count * 0.784) item.Count(i % 17 == 0 ? rooms[4].Id : expected[i].LocationId, expected[i].Condition, null, null, now);
+        }
 
         // Different for every installation, so there is no well-known demo password.
         var password = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));

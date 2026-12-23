@@ -8,6 +8,12 @@ namespace Custodia.Infrastructure.Persistence;
 public sealed class OrganisationCalendar(TimeProvider clock, TimeZoneInfo zone)
 {
     public DateTime Now => TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime;
+    public DateTimeOffset ToLocal(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone);
+    public DateTimeOffset StartOf(DateOnly day)
+    {
+        var midnight = day.ToDateTime(TimeOnly.MinValue);
+        return new(midnight, zone.GetUtcOffset(midnight));
+    }
     public DateOnly Today => DateOnly.FromDateTime(Now);
 
     /// <summary>Reads Organisation:TimeZone, such as Australia/Adelaide. An unknown name stops startup rather than giving wrong dates.</summary>

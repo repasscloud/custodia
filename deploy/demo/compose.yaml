@@ -2,6 +2,8 @@
 #   docker compose -f deploy/demo/compose.yaml up --build --wait
 # Then show the generated password for the sample accounts:
 #   docker compose -f deploy/demo/compose.yaml logs seed
+# Add PDF output (a further download of about 1 GB):
+#   CUSTODIA_PDF_URL=http://pdf:3000 docker compose -f deploy/demo/compose.yaml --profile pdf up --build --wait
 # Start again from scratch:
 #   docker compose -f deploy/demo/compose.yaml down --volumes
 name: custodia-demo
@@ -11,6 +13,8 @@ x-custodia: &custodia
     Database__Provider: PostgreSQL
     Database__ConnectionString: Host=db;Database=custodia;Username=custodia
     Organisation__Name: Custodia Demo
+    Organisation__TimeZone: Australia/Adelaide
+    Reports__PdfConverterUrl: ${CUSTODIA_PDF_URL:-}
 services:
   # No database password: it is reachable only by the other containers in this demo.
   db:
@@ -34,4 +38,10 @@ services:
     ports: ['127.0.0.1:${CUSTODIA_PORT:-8080}:8080']
     volumes: ['./demo-licence.json:/config/licence.json:ro', 'files:/data']
     depends_on: { seed: { condition: service_completed_successfully } }
+  pdf:
+    image: gotenberg/gotenberg:8
+    profiles: [pdf]
+    # Reports never need outside files, so the converter may not fetch any.
+    command: ['gotenberg', '--chromium-deny-list=^https?://.*', '--chromium-disable-javascript=true']
+    cap_drop: [ALL]
 volumes: { db: {}, files: {} }
