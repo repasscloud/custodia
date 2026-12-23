@@ -148,6 +148,18 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     }
 
     [Fact]
+    public async Task Only_one_of_several_changes_made_at_once_is_kept()
+    {
+        for (var version = 0; version < 6; version++)
+        {
+            var results = await Task.WhenAll(Enumerable.Range(1, 6).Select(day => Put("email", Mailgun with { Days = version * 10 + day }, version)));
+            Assert.Equal([204, 409, 409, 409, 409, 409], results.Select(r => r.Status).Order());
+            var kept = Array.FindIndex(results, r => r.Status == 204) + 1;
+            Assert.Equal((version + 1, version * 10 + kept), ((await Get()).Email.Version, (await Get()).Email.Days));
+        }
+    }
+
+    [Fact]
     public async Task A_server_without_a_key_folder_refuses_passwords()
     {
         await Restart(new() { ["Secrets:KeyPath"] = "" });

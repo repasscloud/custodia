@@ -25,6 +25,7 @@ class RowList<T> extends ChangeNotifier {
   /// The row the keyboard is on, and the one shown in the side panel.
   int cursor = 0;
   String? openId;
+  int panelRun = 0;
   int _run = 0;
   bool _gone = false;
 
@@ -37,11 +38,14 @@ class RowList<T> extends ChangeNotifier {
   /// Starts again from the top, for a new search or filter.
   Future<void> restart() {
     cursor = 0;
-    return reload();
+    return reload(panel: false);
   }
 
-  Future<void> reload() {
+  /// Also refreshes the side panel, since a row's own buttons can change what it shows. Turn [panel] off
+  /// if the panel made the change, or if only the search or filter did.
+  Future<void> reload({bool panel = true}) {
     _run++;
+    if (panel) panelRun++;
     _rows.clear();
     _asked.clear();
     error = null;
@@ -410,8 +414,8 @@ class _TablePageState<T> extends State<TablePage<T>> {
             SizedBox(
               width: 430,
               child: KeyedSubtree(
-                key: ValueKey(_list.openId),
-                child: widget.detail(context, _list.openId!, _list.reload, () => _list.open(null)),
+                key: ValueKey((_list.openId, _list.panelRun)),
+                child: widget.detail(context, _list.openId!, () => _list.reload(panel: false), () => _list.open(null)),
               ),
             ),
           ],
