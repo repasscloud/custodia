@@ -29,7 +29,9 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
     private const string Email = "email", Storage = "storage", Sso = "sso";
 
     public bool EmailIsManaged => serverEmail.Host is not null;
-    public async Task<EmailSettings> EmailAsync(CancellationToken ct) => EmailIsManaged ? serverEmail : (await SavedEmailAsync(ct)).Value ?? new();
+    public async Task<EmailSettings> EmailAsync(CancellationToken ct) => InUse(await SavedEmailAsync(ct));
+    /// <summary>What the server really uses, given what is saved.</summary>
+    public EmailSettings InUse(Saved<EmailSettings> saved) => EmailIsManaged ? serverEmail : saved.Value ?? new();
 
     public async Task<Saved<EmailSettings>> SavedEmailAsync(CancellationToken ct)
     {

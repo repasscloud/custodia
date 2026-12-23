@@ -36,14 +36,16 @@ public static class SettingsEndpoints
 
     private static async Task<ServerSettingsDto> Get(SettingsStore store, StorageSettings server, ISecretProtector secrets, CancellationToken ct)
     {
-        var (email, emailVersion) = (await store.EmailAsync(ct), (await store.SavedEmailAsync(ct)).Version);
+        // Read once, so the version always belongs to the values shown with it.
+        var savedEmail = await store.SavedEmailAsync(ct);
+        var email = store.InUse(savedEmail);
         var saved = await store.SavedStorageAsync(ct);
         var bucket = server.IsManaged ? server.S3 : saved.Value?.Current;
         var sso = await store.SavedSsoAsync(ct);
         var on = sso.Value ?? new SsoSettings();
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,
-            new(emailVersion, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
+            new(savedEmail.Version, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
                 email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days),
             new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
                 bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older),
