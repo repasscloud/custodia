@@ -5,6 +5,7 @@ using Custodia.Api.Assets;
 using Custodia.Api.Http;
 using Custodia.Api.Importing;
 using Custodia.Api.Licensing;
+using Custodia.Api.Reporting;
 using Custodia.Api.Structure;
 using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Importing;
@@ -20,6 +21,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddCustodiaAccess();
 builder.Services.AddCustodiaDatabase(builder.Configuration);
 builder.Services.AddCustodiaLicensing(builder.Configuration);
+builder.Services.AddCustodiaReports(builder.Configuration);
 builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<AssetContext>().AddScoped<AssetImporter>();
 builder.Services.AddSingleton<IFileStore>(FileSystemStore.From(builder.Configuration));
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
@@ -62,6 +64,7 @@ app.MapLicensing();
 app.MapStructure();
 app.MapAssets();
 app.MapImports();
+app.MapReports();
 
 app.Run();
 

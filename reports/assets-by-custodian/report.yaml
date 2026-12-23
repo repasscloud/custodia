@@ -1,0 +1,22 @@
+name: Assets by person
+description: Everything each person currently holds.
+dataset: assets
+groupBy: custodian
+columns:
+  - field: tag
+    label: Asset tag
+  - field: name
+  - field: serialNumber
+  - field: status
+  - field: condition
+parameters:
+  - name: person
+    label: Person (blank for everyone)
+filters:
+  - field: custodian
+    op: notEmpty
+  - field: custodian
+    op: contains
+    parameter: person
+sort:
+  - field: tag

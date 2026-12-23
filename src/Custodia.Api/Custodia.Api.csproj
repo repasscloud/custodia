@@ -5,4 +5,8 @@
     <ProjectReference Include="../../src/Custodia.Migrations.SqlServer/Custodia.Migrations.SqlServer.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Built-in reports double as examples for customers to copy. -->
+    <Content Include="../../reports/**" LinkBase="reports" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

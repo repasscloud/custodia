@@ -1,0 +1,25 @@
+name: Audit trail
+description: Who changed what in a period. Needs permission to read the audit history.
+dataset: audit
+columns:
+  - field: at
+    label: When
+  - field: user
+  - field: action
+  - field: recordType
+    label: Record
+  - field: assetTag
+  - field: changes
+parameters:
+  - name: from
+    label: From
+    type: date
+    default: today-7
+    required: true
+filters:
+  - field: at
+    op: gte
+    parameter: from
+sort:
+  - field: at
+    descending: true

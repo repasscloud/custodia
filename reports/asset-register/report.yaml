@@ -1,0 +1,16 @@
+name: Asset register
+description: Every current asset with its status, place and holder.
+dataset: assets
+columns:
+  - field: tag
+    label: Asset tag
+  - field: name
+  - field: category
+  - field: serialNumber
+  - field: status
+  - field: condition
+  - field: location
+  - field: department
+  - field: custodian
+sort:
+  - field: tag

@@ -6,5 +6,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="ClosedXML" />
     <PackageReference Include="CsvHelper" />
+    <PackageReference Include="Fluid.Core" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 </Project>

@@ -3,6 +3,7 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
+COPY reports/ reports/
 # Demo images accept the sample licence and sample accounts. Never set this for a customer release.
 ARG DEMO=false
 RUN dotnet publish src/Custodia.Api -c Release -o /out/api -p:CustodiaDemo=$DEMO \
