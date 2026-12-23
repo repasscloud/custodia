@@ -58,7 +58,7 @@ class _AssetsPageState extends State<AssetsPage> {
 
   Future<void> _add() async {
     final id = await editAsset(context);
-    if (id == null) return;
+    if (id == null || !mounted) return; // a resize can replace this page while the form is open
     await _list.reload();
     if (mounted && isWide(context)) _list.open(id);
   }
