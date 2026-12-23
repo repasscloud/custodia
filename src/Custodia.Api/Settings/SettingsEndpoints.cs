@@ -156,7 +156,7 @@ public static class SettingsEndpoints
                 : throw new DomainException("Enter the client secret again, because the directory or application changed.", "Secret") };
         settings.Checked();
         if (typed) await graph.GroupsAsync(settings.App(), null, ct); // proves the details and the permission before they are saved
-        await store.SaveAsync(current.OrganisationId, settings, ct);
+        await store.SaveAsync(current.OrganisationId, settings, old.Version, ct);
         return Results.NoContent();
     }
 

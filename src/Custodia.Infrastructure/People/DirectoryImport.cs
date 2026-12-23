@@ -101,7 +101,7 @@ public sealed class DirectoryImport(CustodiaDbContext db, MicrosoftGraph graph, 
     private static string TokenFor(IEnumerable<DirectoryChange> changes)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var c in changes) hash.AppendData(Encoding.UTF8.GetBytes($"{c.Action}\0{c.Person?.Id}\0{c.Person?.Version}\0{c.From}\0{c.DepartmentId}\n"));
+        foreach (var c in changes) hash.AppendData(Encoding.UTF8.GetBytes($"{c.Action}\0{c.Person?.Id}\0{c.Person?.Version}\0{c.From}\0{c.DepartmentId}\0{c.AssetsHeld}\n"));
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 

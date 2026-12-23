@@ -191,6 +191,17 @@ public sealed class DirectoryTests(ApiFixture api, DirectoryServer directory) : 
             await db.SaveChangesAsync(Ct);
         }
         Assert.Equal(HttpStatusCode.Conflict, (await Import(token)).StatusCode);
+
+        // So does an asset handed to someone who is leaving, because the preview warned only about what they held then.
+        await PreviewAndImport();
+        directory.Groups[Group].RemoveAt(1);
+        var preview = await Preview();
+        Assert.Equal((1, 0), (preview.Leave, preview.LeaversWithAssets));
+        var (asset, bob) = (await StorageTests.NewAsset(_admin), (await People())["Bob"]);
+        await using (var db = api.Database.Open()) await db.Assets.Where(a => a.Id == asset).ExecuteUpdateAsync(s => s.SetProperty(a => a.CustodianId, bob.Id), Ct);
+        Assert.Equal(HttpStatusCode.Conflict, (await Import(preview.Token)).StatusCode);
+        Assert.True((await People())["Bob"].IsActive);
+        Assert.Equal(1, (await Preview()).LeaversWithAssets);
     }
 
     [Fact]
