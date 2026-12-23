@@ -175,28 +175,63 @@ void main() {
   final starting = FakeServer()..permissions = const ['assets.read', 'assets.assign', 'structure.read'];
   Map<String, Object?> entry(int i, bool done) => {'id': 'e$i', 'position': i, 'description': 'Item $i', 'isDone': done};
   var done = 4;
+  Map<String, Object?> checklist() => {
+    'id': 'k1',
+    'version': 1,
+    'kind': 'Onboarding',
+    'status': 'Open',
+    'person': 'Sam',
+    'title': 'Onboarding: Sam',
+    'due': '2026-12-01',
+    'isOverdue': true,
+    'done': done,
+    'total': 8,
+  };
   starting.replies.addAll({
-    'GET /api/checklists': (_) => [
+    'GET /api/checklists/search': (_) => {
+      'items': [checklist()],
+      'total': 1,
+    },
+    'GET /api/checklists/k1': (_) => {
+      ...checklist(),
+      'items': [for (var i = 0; i < 8; i++) entry(i, i < done)],
+    },
+    'POST /api/checklists/k1/items/e4/complete': (_) => {'ok': done = 5},
+    'GET /api/kits': (_) => [
       {
-        'id': 'k1',
-        'version': 1,
-        'kind': 'Onboarding',
-        'status': 'Open',
-        'person': 'Sam',
-        'title': 'Onboarding: Sam',
-        'done': done,
-        'total': 8,
-        'items': [for (var i = 0; i < 8; i++) entry(i, i < done)],
+        'id': 'kit1',
+        'version': 2,
+        'name': 'Office',
+        'items': [
+          {'description': 'Laptop'},
+          {'description': 'Pass'},
+        ],
       },
     ],
-    'POST /api/checklists/k1/items/e4/complete': (_) => {'ok': done = 5},
   });
-  screenTest('a checklist shows progress and ticks an untracked item', const ChecklistsPage(), starting, (tester) async {
+  screenTest('a checklist is a row that opens its items, and ticks one', const ChecklistsPage(), starting, (tester) async {
     expect(find.text('4 / 8'), findsOneWidget);
+    expect(find.text('Item 4'), findsNothing);
+    await tester.tap(find.text('Onboarding: Sam'));
+    await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Finish')).onPressed, isNull);
     await tester.tap(find.text('Item 4'));
     await tester.pumpAndSettle();
     expect(find.text('5 / 8'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('5 / 8'), findsOneWidget);
+  });
+
+  screenTest('checklists are filtered by type, and kits are one click away', const ChecklistsPage(), starting, (tester) async {
+    await tester.tap(find.widgetWithText(InputChip, 'Type'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Return'));
+    await tester.pumpAndSettle();
+    expect(starting.requests.lastWhere((r) => r.url.path == '/api/checklists/search').url.queryParameters['kind'], 'Return');
+    await tester.tap(find.text('Kits'));
+    await tester.pumpAndSettle();
+    expect(find.text('Laptop, Pass'), findsOneWidget);
   });
 
   final lending = FakeServer()..assetCount = 0;

@@ -32,6 +32,7 @@
 - `POST /api/loans` reserves an asset, or lends it at once with `lendNow`. Overlapping dates are refused. While an asset is on loan, its holder can only change through a return, and returning it anywhere closes the loan.
 - `GET /api/loans` takes `search` (tag, serial number, asset name, person, email or employee ID), `show` (`open`, `onloan`, `overdue`, `duesoon`, `reserved`, `returned` or `all`), `sort` (`due`, `from`, `tag`, `name` or `person`) and `descending`.
 - `POST /api/checklists` starts an onboarding list from a kit, or a return list of everything a person holds. Completing an item moves the asset too. A checklist closes only when every item is done or skipped with a reason.
+- `GET /api/checklists/search` lists checklists in pages, without their items. It takes `search`, `show` (`open`, `overdue`, `finished` or `all`), `kind`, `sort` and `descending`.
 - `POST /api/assets/{id}/maintenance-plans` sets up recurring work; `/api/maintenance/jobs` records it. A job can take the asset out of service and puts it back when finished, unless the outcome is `Failed`.
 - `GET /api/reminders?days=30` lists maintenance, warranties, loans and checklists that are overdue or coming up.
 - Dates follow `Organisation__TimeZone`, for example `Australia/Adelaide` (UTC if not set).

@@ -234,11 +234,36 @@ class Fact extends StatelessWidget {
         );
 }
 
+/// A page of several lists, one per tab. Give each [TablePage] inside no title.
+class TabbedPage extends StatelessWidget {
+  const TabbedPage({super.key, required this.title, required this.tabs});
+  final String title;
+  final List<(String, Widget)> tabs;
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+    length: tabs.length,
+    child: Page(
+      title: title,
+      child: Column(
+        children: [
+          TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [for (final (name, _) in tabs) Tab(text: name)],
+          ),
+          Expanded(child: TabBarView(children: [for (final (_, view) in tabs) view])),
+        ],
+      ),
+    ),
+  );
+}
+
 /// A page that is one list: heading, search, filters, rows and a side panel.
 class TablePage<T> extends StatefulWidget {
   const TablePage({
     super.key,
-    required this.title,
+    this.title,
     required this.list,
     required this.columns,
     required this.compact,
@@ -260,7 +285,10 @@ class TablePage<T> extends StatefulWidget {
     this.onAdd,
     this.searchFirst = false,
   });
-  final String title, searchHint, empty;
+
+  /// Null inside a [TabbedPage], which has its own heading.
+  final String? title;
+  final String searchHint, empty;
   final RowList<T> list;
   final List<TableColumn<T>> columns;
   final Widget Function(T) compact;
@@ -372,25 +400,9 @@ class _TablePageState<T> extends State<TablePage<T>> {
         children: [
           if (widget.leading != null) ...[SizedBox(width: 226, child: widget.leading), const VerticalDivider()],
           Expanded(
-            child: Page(
-              title: widget.title,
-              actions: [
-                if (_list.total != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text('${_list.total} found', style: const TextStyle(color: Palette.quiet)),
-                  ),
-                ...widget.actions,
-              ],
-              child: Column(
-                children: [
-                  Container(alignment: Alignment.centerLeft, padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: _filters()),
-                  ?widget.bar,
-                  const Divider(),
-                  Expanded(child: _body()),
-                ],
-              ),
-            ),
+            child: widget.title == null
+                ? Padding(padding: const EdgeInsets.only(top: 14), child: _content(_actions()))
+                : Page(title: widget.title!, actions: _actions(), child: _content(const [])),
           ),
           if (_list.openId != null && MediaQuery.sizeOf(context).width >= _panelAt) ...[
             const VerticalDivider(),
@@ -407,7 +419,26 @@ class _TablePageState<T> extends State<TablePage<T>> {
     ),
   );
 
-  Widget _filters() {
+  List<Widget> _actions() => [
+    if (_list.total != null)
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Text('${_list.total} found', style: const TextStyle(color: Palette.quiet)),
+      ),
+    ...widget.actions,
+  ];
+
+  /// [extra] goes after the filters when there is no heading to hold it.
+  Widget _content(List<Widget> extra) => Column(
+    children: [
+      Container(alignment: Alignment.centerLeft, padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: _filters(extra)),
+      ?widget.bar,
+      const Divider(),
+      Expanded(child: _body()),
+    ],
+  );
+
+  Widget _filters(List<Widget> extra) {
     final search = TextField(
       controller: widget.search,
       focusNode: _searchFocus,
@@ -424,6 +455,7 @@ class _TablePageState<T> extends State<TablePage<T>> {
         children: [
           SizedBox(width: 340, child: search),
           ...widget.filters,
+          ...extra,
         ],
       );
     }
@@ -434,7 +466,7 @@ class _TablePageState<T> extends State<TablePage<T>> {
         const SizedBox(height: 8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: Row(spacing: 8, children: widget.filters),
+          child: Row(spacing: 8, children: [...widget.filters, ...extra]),
         ),
       ],
     );

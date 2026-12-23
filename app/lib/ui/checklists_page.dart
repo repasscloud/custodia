@@ -3,21 +3,69 @@ import 'package:flutter/material.dart' hide Page;
 import '../data/models.dart';
 import 'common.dart';
 import 'loans_page.dart';
+import 'table.dart';
 import 'theme.dart';
 
-class ChecklistsPage extends StatefulWidget {
+class ChecklistsPage extends StatelessWidget {
   const ChecklistsPage({super.key});
   @override
-  State<ChecklistsPage> createState() => _ChecklistsPageState();
+  Widget build(BuildContext context) =>
+      const TabbedPage(title: 'Checklists', tabs: [('Checklists', _ChecklistsTab()), ('Kits', _KitsTab())]);
 }
 
-class _ChecklistsPageState extends State<ChecklistsPage> {
-  bool _closed = false;
+const _kinds = [('Onboarding', 'Onboarding'), ('Return', 'Return')];
 
-  Future<bool> _start(BuildContext context, List<Kit> kits, {required bool returning}) async {
+class _ChecklistsTab extends StatefulWidget {
+  const _ChecklistsTab();
+  @override
+  State<_ChecklistsTab> createState() => _ChecklistsTabState();
+}
+
+class _ChecklistsTabState extends State<_ChecklistsTab> {
+  static const _shows = [('open', 'Open'), ('overdue', 'Overdue'), ('finished', 'Finished'), ('all', 'All')];
+  String _show = 'open', _text = '', _sort = 'due';
+  String? _kind;
+  bool _descending = false;
+  final _search = TextEditingController();
+  late final RowList<Checklist> _list = RowList(
+    fetch: (page, size) async => Paged.of(
+      await context.session.api.get('/api/checklists/search', {
+        'show': _show,
+        'kind': _kind,
+        'search': _text,
+        'sort': _sort,
+        'descending': _descending,
+        'page': page,
+        'pageSize': size,
+      }),
+      Checklist.new,
+    ),
+    idOf: (c) => c.id,
+  )..reload();
+
+  @override
+  void dispose() {
+    _list.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _change(VoidCallback change) {
+    setState(change);
+    _list.restart();
+  }
+
+  Future<void> _start({required bool returning}) async {
+    final api = context.session.api;
+    var kits = <Kit>[];
+    if (!returning) {
+      if (!await attempt(context, () async => kits = listOf(await api.get('/api/kits'), Kit.new)) || !mounted) return;
+      if (kits.isEmpty) return say(context, 'Add a kit first, on the Kits tab. It lists what a new starter receives.');
+    }
     final person = await pickPerson(context);
-    if (person == null || !context.mounted) return false;
-    return askAndSave(
+    if (person == null || !mounted) return;
+    String? id;
+    final saved = await askAndSave(
       context,
       title: returning ? 'Collect everything from ${person.name}' : 'Onboard ${person.name}',
       action: 'Start checklist',
@@ -25,11 +73,88 @@ class _ChecklistsPageState extends State<ChecklistsPage> {
         if (!returning) Ask.choice('kitId', 'Kit', [for (final k in kits) (k.id, k.name)], required: true),
         const Ask.date('due', 'Due'),
       ],
-      save: (v) => context.session.api.post('/api/checklists', {...v, 'kind': returning ? 'Return' : 'Onboarding', 'personId': person.id}),
+      save: (v) async =>
+          id = (await api.post('/api/checklists', {...v, 'kind': returning ? 'Return' : 'Onboarding', 'personId': person.id}))['id'],
     );
+    if (!saved || !mounted) return;
+    await _list.reload();
+    // Straight into the new checklist, ready to tick.
+    if (mounted) await openRow(context, _list, id!, checklistDetail);
   }
 
-  Future<bool> _editKit(BuildContext context, [Kit? kit]) {
+  @override
+  Widget build(BuildContext context) => TablePage<Checklist>(
+    list: _list,
+    columns: [
+      (title: 'Person', sort: 'person', width: 190, grow: false, cell: (c) => plainCell(c.person)),
+      (title: 'Checklist', sort: 'title', width: 200, grow: true, cell: (c) => plainCell(c.title)),
+      (title: 'Type', sort: null, width: 110, grow: false, cell: (c) => plainCell(words(c.kind))),
+      (title: 'Progress', sort: null, width: 170, grow: false, cell: _Progress.new),
+      (
+        title: 'Due',
+        sort: 'due',
+        width: 110,
+        grow: false,
+        cell: (c) => plainCell(showDate(c.due), color: c.isOverdue ? Palette.bad : null),
+      ),
+      (title: 'Status', sort: null, width: 100, grow: false, cell: _ChecklistState.new),
+    ],
+    compact: (c) => CompactRow(
+      title: c.title,
+      details: [
+        _ChecklistState(c),
+        Text([if (c.due != null) 'due ${showDate(c.due)}', '${c.done} / ${c.total}'].join(', '), overflow: TextOverflow.ellipsis),
+      ],
+    ),
+    nameOf: (c) => c.title,
+    detail: checklistDetail,
+    search: _search,
+    searchHint: 'Person, email, ID or title',
+    onSearch: (text) => _change(() => _text = text),
+    empty: 'No checklists match. Clear the search, or choose All.',
+    sort: _sort,
+    descending: _descending,
+    onSort: (sort, descending) => _change(() {
+      _sort = sort;
+      _descending = descending;
+    }),
+    onAdd: () => _start(returning: false),
+    filters: [
+      ...oneOf(_shows, _show, (v) => _change(() => _show = v)),
+      PickFilter(label: 'Type', choices: _kinds, value: _kind, onChanged: (v) => _change(() => _kind = v)),
+    ],
+    actions: [
+      OutlinedButton(onPressed: () => _start(returning: true), child: const Text('Collect equipment')),
+      FilledButton(onPressed: () => _start(returning: false), child: const Text('Onboard someone')),
+    ],
+  );
+}
+
+class _ChecklistState extends StatelessWidget {
+  const _ChecklistState(this.list);
+  final Checklist list;
+  @override
+  Widget build(BuildContext context) =>
+      plainCell(list.isOverdue ? 'Overdue' : words(list.status), color: list.isOverdue ? Palette.bad : null);
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress(this.list);
+  final Checklist list;
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: ProgressBar(list.total == 0 ? 1 : list.done / list.total, Palette.good)),
+      const SizedBox(width: 10),
+      Text('${list.done} / ${list.total}'),
+    ],
+  );
+}
+
+class _KitsTab extends StatelessWidget {
+  const _KitsTab();
+
+  Future<bool> _edit(BuildContext context, [Kit? kit]) {
     final api = context.session.api, categories = nodeChoices(context.session.lookups.categories);
     return askAndSave(
       context,
@@ -57,66 +182,75 @@ class _ChecklistsPageState extends State<ChecklistsPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final session = context.session, api = session.api;
-    return Loader(
-      key: ValueKey(_closed),
-      load: () async =>
-          (listOf(await api.get('/api/checklists', {'closed': _closed}), Checklist.new), listOf(await api.get('/api/kits'), Kit.new)),
-      builder: (context, data, reload) {
-        final (lists, kits) = data;
-        Future<void> then(Future<bool> done) async {
-          if (await done) await reload();
-        }
+  Future<bool> _delete(BuildContext context, Kit kit) async =>
+      await confirm(context, 'Delete ${kit.name}?', 'Checklists already started from it stay as they are.', 'Delete') &&
+      context.mounted &&
+      await attempt(context, () => context.session.api.delete('/api/kits/${kit.id}', kit.version), done: 'Deleted ${kit.name}');
 
-        return Page(
-          title: 'Checklists',
-          actions: [
-            FilterChip(label: const Text('Finished'), selected: _closed, onSelected: (v) => setState(() => _closed = v)),
-            OutlinedButton(onPressed: () => then(_start(context, kits, returning: true)), child: const Text('Collect equipment')),
-            FilledButton(onPressed: () => then(_start(context, kits, returning: false)), child: const Text('Onboard someone')),
-          ],
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-            children: [
-              if (lists.isEmpty) Empty(_closed ? 'No finished checklists.' : 'No open checklists.'),
-              for (final list in lists) Padding(padding: const EdgeInsets.only(bottom: 14), child: ChecklistCard(list, reload)),
-              Panel(
-                title: 'Kits',
-                action: session.can('structure.write')
-                    ? TextButton(onPressed: () => then(_editKit(context)), child: const Text('Add kit'))
-                    : null,
-                child: kits.isEmpty
-                    ? const Text(
-                        'A kit lists what a new starter receives. Add one to onboard people.',
-                        style: TextStyle(color: Palette.quiet),
-                      )
-                    : Column(
-                        children: [
-                          for (final k in kits)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              title: Text(k.name),
-                              subtitle: Text(k.items.map((i) => i['description']).join(', ')),
-                              onTap: session.can('structure.write') ? () => then(_editKit(context, k)) : null,
-                            ),
-                        ],
-                      ),
+  @override
+  Widget build(BuildContext context) => Loader(
+    load: () async => listOf(await context.session.api.get('/api/kits'), Kit.new),
+    builder: (context, kits, reload) {
+      final write = context.session.can('structure.write');
+      Future<void> then(Future<bool> done) async {
+        if (await done) await reload();
+      }
+
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          if (write)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                onPressed: () => then(_edit(context)),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add kit'),
               ),
-            ],
-          ),
-        );
-      },
-    );
-  }
+            ),
+          const SizedBox(height: 12),
+          if (kits.isEmpty)
+            const Empty('A kit lists what a new starter receives. Add one to onboard people.')
+          else
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final k in kits)
+                    ListTile(
+                      title: Text(k.name),
+                      subtitle: Text(k.items.map((i) => i['description']).join(', '), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      onTap: write ? () => then(_edit(context, k)) : null,
+                      trailing: write
+                          ? IconButton(
+                              tooltip: 'Delete ${k.name}',
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              onPressed: () => then(_delete(context, k)),
+                            )
+                          : null,
+                    ),
+                ],
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
-class ChecklistCard extends StatelessWidget {
-  const ChecklistCard(this.list, this.reload, {super.key});
+Widget checklistDetail(BuildContext context, String id, Future<void> Function() onChanged, VoidCallback onClose) => Loader(
+  load: () async => Checklist(await context.session.api.get('/api/checklists/$id')),
+  builder: (context, list, reload) => _ChecklistDetail(list, () async {
+    await reload();
+    await onChanged();
+  }, onClose),
+);
+
+class _ChecklistDetail extends StatelessWidget {
+  const _ChecklistDetail(this.list, this.reload, this.onClose);
   final Checklist list;
   final Future<void> Function() reload;
+  final VoidCallback onClose;
 
   bool get _open => list.status == 'Open';
 
@@ -129,13 +263,7 @@ class ChecklistCard extends StatelessWidget {
         action: 'Return',
         asks: [
           Ask.choice('locationId', 'Location', nodeChoices(context.session.lookups.locations)),
-          const Ask.choice('condition', 'Condition', [
-            ('New', 'New'),
-            ('Good', 'Good'),
-            ('Fair', 'Fair'),
-            ('Poor', 'Poor'),
-            ('Broken', 'Broken'),
-          ]),
+          const Ask.choice('condition', 'Condition', conditions),
         ],
         save: (v) => api.post(path, v),
       );
@@ -154,86 +282,84 @@ class ChecklistCard extends StatelessWidget {
       if (await done) await reload();
     }
 
-    return Panel(
-      title: list.title,
+    return DetailFrame(
+      heading: Text(list.title, style: Theme.of(context).textTheme.titleLarge),
       action: Text('${list.done} / ${list.total}', style: Theme.of(context).textTheme.titleMedium),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            [if (list.due != null) 'Due ${showDate(list.due)}', if (!_open) words(list.status)].join(', '),
-            style: const TextStyle(color: Palette.quiet),
-          ),
-          const SizedBox(height: 8),
-          ProgressBar(list.total == 0 ? 1 : list.done / list.total, Palette.good),
-          const SizedBox(height: 6),
-          for (final i in list.items)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              leading: Icon(
-                i.skipReason != null
-                    ? Icons.remove_circle_outline
-                    : i.isDone
-                    ? Icons.check_circle
-                    : Icons.circle_outlined,
-                color: i.isDone && i.skipReason == null ? Palette.good : Palette.done,
-              ),
-              title: Text([i.description, ?i.assetTag].join(': ')),
-              subtitle: i.skipReason != null
-                  ? Text('Skipped: ${i.skipReason}')
-                  : i.doneBy != null
-                  ? Text('Done by ${i.doneBy}')
-                  : null,
-              onTap: _open && !i.isDone && i.skipReason == null ? () => then(_complete(context, i)) : null,
-              trailing: _open && !i.isDone && i.skipReason == null
-                  ? TextButton(
-                      onPressed: () => then(
-                        askAndSave(
-                          context,
-                          title: 'Skip ${i.description}',
-                          action: 'Skip',
-                          asks: const [Ask.text('reason', 'Reason', required: true)],
-                          save: (v) => api.post('/api/checklists/${list.id}/items/${i.id}/skip', v),
-                        ),
+      onClose: onClose,
+      children: [
+        Text(
+          [if (list.due != null) 'Due ${showDate(list.due)}', if (!_open) words(list.status)].join(', '),
+          style: const TextStyle(color: Palette.quiet),
+        ),
+        const SizedBox(height: 8),
+        ProgressBar(list.total == 0 ? 1 : list.done / list.total, Palette.good),
+        const SizedBox(height: 6),
+        for (final i in list.items)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            leading: Icon(
+              i.skipReason != null
+                  ? Icons.remove_circle_outline
+                  : i.isDone
+                  ? Icons.check_circle
+                  : Icons.circle_outlined,
+              color: i.isDone && i.skipReason == null ? Palette.good : Palette.done,
+            ),
+            title: Text([i.description, ?i.assetTag].join(': ')),
+            subtitle: i.skipReason != null
+                ? Text('Skipped: ${i.skipReason}')
+                : i.doneBy != null
+                ? Text('Done by ${i.doneBy}')
+                : null,
+            onTap: _open && !i.isDone && i.skipReason == null ? () => then(_complete(context, i)) : null,
+            trailing: _open && !i.isDone && i.skipReason == null
+                ? TextButton(
+                    onPressed: () => then(
+                      askAndSave(
+                        context,
+                        title: 'Skip ${i.description}',
+                        action: 'Skip',
+                        asks: const [Ask.text('reason', 'Reason', required: true)],
+                        save: (v) => api.post('/api/checklists/${list.id}/items/${i.id}/skip', v),
                       ),
-                      child: const Text('Skip'),
-                    )
-                  : null,
-            ),
-          if (_open)
-            Wrap(
-              spacing: 8,
-              children: [
-                FilledButton(
-                  onPressed: list.done < list.total
-                      ? null
-                      : () => then(attempt(context, () => api.post('/api/checklists/${list.id}/complete'), done: 'Checklist finished')),
-                  child: const Text('Finish'),
-                ),
-                if (list.kind == 'Return')
-                  TextButton(
-                    onPressed: () => then(attempt(context, () => api.post('/api/checklists/${list.id}/refresh'))),
-                    child: const Text('Check for newer items'),
-                  ),
+                    ),
+                    child: const Text('Skip'),
+                  )
+                : null,
+          ),
+        if (_open)
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton(
+                onPressed: list.done < list.total
+                    ? null
+                    : () => then(attempt(context, () => api.post('/api/checklists/${list.id}/complete'), done: 'Checklist finished')),
+                child: const Text('Finish'),
+              ),
+              if (list.kind == 'Return')
                 TextButton(
-                  onPressed: () async {
-                    if (await confirm(
-                          context,
-                          'Cancel this checklist?',
-                          'Items already handed over or returned stay as they are.',
-                          'Cancel checklist',
-                        ) &&
-                        context.mounted) {
-                      await then(attempt(context, () => api.post('/api/checklists/${list.id}/cancel')));
-                    }
-                  },
-                  child: const Text('Cancel checklist'),
+                  onPressed: () => then(attempt(context, () => api.post('/api/checklists/${list.id}/refresh'))),
+                  child: const Text('Check for newer items'),
                 ),
-              ],
-            ),
-        ],
-      ),
+              TextButton(
+                onPressed: () async {
+                  if (await confirm(
+                        context,
+                        'Cancel this checklist?',
+                        'Items already handed over or returned stay as they are.',
+                        'Cancel checklist',
+                      ) &&
+                      context.mounted) {
+                    await then(attempt(context, () => api.post('/api/checklists/${list.id}/cancel')));
+                  }
+                },
+                child: const Text('Cancel checklist'),
+              ),
+            ],
+          ),
+      ],
     );
   }
 }
