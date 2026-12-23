@@ -21,3 +21,9 @@
 - `POST /api/assets/bulk` changes up to 1,000 assets and succeeds or fails as a whole.
 - On an asset update, leaving out `fields` keeps custom values; sending a blank value clears one.
 - Deleting a record that is in use returns 409 `in_use`. Mark it inactive instead.
+
+## Scanning, labels, attachments and stocktakes
+- `POST /api/assets/scan` takes whatever a scanner read (a Custodia label, asset tag or serial number) and returns the matching assets the user may see. The address inside a scanned label is never opened.
+- `POST /api/labels/print` returns printable HTML, or PDF when a converter is configured. Set `PublicUrl` to your web address to make labels open the web app from an ordinary phone camera; without it, labels hold only an ID.
+- `POST /api/assets/{id}/attachments` accepts JPEG, PNG and WebP photos and PDF documents up to 20 MB. Photos are re-encoded as JPEG, which removes GPS and other hidden metadata, and reduced to 4096 pixels. Send a new `uploadId` per photo and reuse it when retrying, so a photo is never added twice. HEIC is refused: convert it on the phone first.
+- Stocktakes go `InProgress`, `Review`, `Completed`. The expected list is fixed at the start. Nothing in the register changes until someone with approval permission completes it, and assets moved since the count are skipped and reported.

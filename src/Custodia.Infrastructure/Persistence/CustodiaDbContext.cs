@@ -10,6 +10,7 @@ using Custodia.Domain.Labels;
 using Custodia.Domain.Licensing;
 using Custodia.Domain.Organisation;
 using Custodia.Domain.Reporting;
+using Custodia.Domain.Stocktakes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -52,6 +53,8 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<ImportPreset> ImportPresets => Set<ImportPreset>();
     public DbSet<ReportSetting> ReportSettings => Set<ReportSetting>();
     public DbSet<LabelTemplate> LabelTemplates => Set<LabelTemplate>();
+    public DbSet<Stocktake> Stocktakes => Set<Stocktake>();
+    public DbSet<StocktakeItem> StocktakeItems => Set<StocktakeItem>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -207,6 +210,29 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.HasIndex(t => new { t.OrganisationId, t.Name }).IsUnique();
             e.Ignore(t => t.PageSize).Ignore(t => t.PerPage);
             StringList(e.Property(t => t.Lines));
+        });
+        model.Entity<Stocktake>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(200);
+            e.HasIndex(s => new { s.OrganisationId, s.Status });
+            Reference<Stocktake, Location>(e, nameof(Stocktake.LocationId));
+            Reference<Stocktake, Department>(e, nameof(Stocktake.DepartmentId));
+            Reference<Stocktake, AssetCategory>(e, nameof(Stocktake.CategoryId));
+            Reference<Stocktake, User>(e, nameof(Stocktake.CreatedBy));
+            Reference<Stocktake, User>(e, nameof(Stocktake.CompletedBy));
+        });
+        model.Entity<StocktakeItem>(e =>
+        {
+            e.Property(i => i.Code).HasMaxLength(200);
+            e.Property(i => i.Note).HasMaxLength(500);
+            // Each asset and each unknown code appears once, however many people scan it.
+            e.HasIndex(i => new { i.StocktakeId, i.AssetId }).IsUnique();
+            e.HasIndex(i => new { i.StocktakeId, i.Code }).IsUnique();
+            Reference<StocktakeItem, Stocktake>(e, nameof(StocktakeItem.StocktakeId));
+            Reference<StocktakeItem, Asset>(e, nameof(StocktakeItem.AssetId));
+            Reference<StocktakeItem, Location>(e, nameof(StocktakeItem.ExpectedLocationId));
+            Reference<StocktakeItem, Location>(e, nameof(StocktakeItem.FoundLocationId));
+            Reference<StocktakeItem, User>(e, nameof(StocktakeItem.CountedBy));
         });
         model.Entity<Seat>(e =>
         {

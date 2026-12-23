@@ -271,3 +271,52 @@ public sealed class AuditDataset : ReportDataset<AuditReportRow>
             AssetTag = db.Assets.Where(a => a.Id == e.RecordId).Select(a => a.Tag).FirstOrDefault(),
         });
 }
+
+public sealed class StocktakeReportRow
+{
+    public string Stocktake { get; init; } = "";
+    public string StocktakeStatus { get; init; } = "";
+    public DateTimeOffset StartedAt { get; init; }
+    public string? Tag { get; init; }
+    public string? Name { get; init; }
+    public string? SerialNumber { get; init; }
+    public string? Code { get; init; }
+    public string Outcome { get; init; } = "";
+    public string? ExpectedLocation { get; init; }
+    public string? FoundLocation { get; init; }
+    public string? ExpectedCondition { get; init; }
+    public string? FoundCondition { get; init; }
+    public string? Note { get; init; }
+    public string? CountedBy { get; init; }
+    public DateTimeOffset? CountedAt { get; init; }
+    public string Resolution { get; init; } = "";
+}
+
+public sealed class StocktakeDataset : ReportDataset<StocktakeReportRow>
+{
+    public override string Name => "stocktakes";
+    public override string Permission => Permissions.StocktakeRun;
+
+    protected override IQueryable<StocktakeReportRow> Query(CustodiaDbContext db, ReportViewer viewer)
+    {
+        var visible = viewer.Scope.Apply(db.Assets);
+        var items = db.StocktakeItems.AsNoTracking();
+        // Department users see only their own assets, which also leaves out unknown codes.
+        if (viewer.Scope.DepartmentIds is not null) items = items.Where(i => visible.Any(a => a.Id == i.AssetId));
+        return from i in items
+               join s in db.Stocktakes on i.StocktakeId equals s.Id
+               where s.OrganisationId == viewer.Scope.OrganisationId
+               select new StocktakeReportRow
+               {
+                   Stocktake = s.Name, StocktakeStatus = (string)(object)s.Status, StartedAt = s.CreatedAt, Code = i.Code, Outcome = (string)(object)i.Outcome,
+                   Tag = db.Assets.Where(a => a.Id == i.AssetId).Select(a => a.Tag).FirstOrDefault(),
+                   Name = db.Assets.Where(a => a.Id == i.AssetId).Select(a => a.Name).FirstOrDefault(),
+                   SerialNumber = db.Assets.Where(a => a.Id == i.AssetId).Select(a => a.SerialNumber).FirstOrDefault(),
+                   ExpectedLocation = db.Locations.Where(l => l.Id == i.ExpectedLocationId).Select(l => l.Name).FirstOrDefault(),
+                   FoundLocation = db.Locations.Where(l => l.Id == i.FoundLocationId).Select(l => l.Name).FirstOrDefault(),
+                   ExpectedCondition = (string?)(object?)i.ExpectedCondition, FoundCondition = (string?)(object?)i.FoundCondition, Note = i.Note,
+                   CountedBy = db.Users.Where(u => u.Id == i.CountedBy).Select(u => u.DisplayName).FirstOrDefault(), CountedAt = i.CountedAt,
+                   Resolution = (string)(object)i.Resolution,
+               };
+    }
+}

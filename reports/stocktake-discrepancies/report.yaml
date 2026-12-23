@@ -1,0 +1,29 @@
+name: Stocktake discrepancies
+description: Everything in a stocktake that did not match the register.
+dataset: stocktakes
+groupBy: outcome
+columns:
+  - field: stocktake
+  - field: tag
+    label: Asset tag
+  - field: name
+  - field: code
+    label: Unknown code
+  - field: expectedLocation
+  - field: foundLocation
+  - field: foundCondition
+  - field: countedBy
+  - field: note
+  - field: resolution
+parameters:
+  - name: stocktake
+    label: Stocktake name (blank for all)
+filters:
+  - field: outcome
+    op: ne
+    value: Verified
+  - field: stocktake
+    op: contains
+    parameter: stocktake
+sort:
+  - field: tag
