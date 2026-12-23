@@ -14,16 +14,18 @@ namespace Custodia.Migrations.SqlServer.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "ExternalId",
                 table: "Users",
-                type: "nvarchar(150)",
-                maxLength: 150,
-                nullable: true);
+                type: "nvarchar(255)",
+                maxLength: 255,
+                nullable: true,
+                collation: "Latin1_General_100_BIN2");
 
             migrationBuilder.AddColumn<string>(
                 name: "ExternalIssuer",
                 table: "Users",
                 type: "nvarchar(250)",
                 maxLength: 250,
-                nullable: true);
+                nullable: true,
+                collation: "Latin1_General_100_BIN2");
 
             migrationBuilder.CreateTable(
                 name: "SignInAttempts",

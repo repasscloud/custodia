@@ -38,8 +38,8 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
         return saved with { Value = saved.Value is null ? null : saved.Value with { Secret = saved.Secret } };
     }
 
-    public Task SaveAsync(Guid organisationId, EmailSettings settings, CancellationToken ct) =>
-        Save(organisationId, Email, settings with { Secret = null }, settings.Secret, ct);
+    public Task SaveAsync(Guid organisationId, EmailSettings settings, int version, CancellationToken ct) =>
+        Save(organisationId, Email, settings with { Secret = null }, settings.Secret, version, ct);
 
     /// <summary>Null when it is not set up, or its secret can no longer be read.</summary>
     public async Task<SsoSettings?> SsoAsync(CancellationToken ct) => (await SavedSsoAsync(ct)).Value is { Secret: not null } sso ? sso : null;
@@ -50,7 +50,7 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
         return saved with { Value = saved.Value is null ? null : saved.Value with { Secret = saved.Secret } };
     }
 
-    public Task SaveAsync(Guid organisationId, SsoSettings settings, CancellationToken ct) => Save(organisationId, Sso, settings with { Secret = null }, settings.Secret, ct);
+    public Task SaveAsync(Guid organisationId, SsoSettings settings, int version, CancellationToken ct) => Save(organisationId, Sso, settings with { Secret = null }, settings.Secret, version, ct);
 
     public async Task<Saved<DirectorySettings>> SavedDirectoryAsync(CancellationToken ct)
     {
@@ -70,13 +70,13 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
         return saved with { Value = new(saved.Value.Current is { } current ? WithKey(current) : null, [.. saved.Value.Older.Select(WithKey)]) };
     }
 
-    public Task SaveAsync(Guid organisationId, SavedStorage storage, CancellationToken ct)
+    public Task SaveAsync(Guid organisationId, SavedStorage storage, int version, CancellationToken ct)
     {
         var all = storage.Older.Concat(storage.Current is null ? [] : [storage.Current]);
         var keys = all.Where(s => s.SecretKey is not null).DistinctBy(s => s.Location).ToDictionary(s => s.Location, s => s.SecretKey!);
         return Save(organisationId, Storage,
             new SavedStorage(storage.Current is null ? null : storage.Current with { SecretKey = null }, [.. storage.Older.Select(s => s with { SecretKey = null })]),
-            keys.Count == 0 ? null : JsonSerializer.Serialize(keys), ct);
+            keys.Count == 0 ? null : JsonSerializer.Serialize(keys), version, ct);
     }
 
     private async Task<Saved<T>> Load<T>(string name, CancellationToken ct) where T : class
@@ -85,9 +85,11 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
         return row is null ? new(null, null, 0) : new(JsonSerializer.Deserialize<T>(row.Values), row.Secret is null ? null : secrets.Unprotect(row.Secret), row.Version);
     }
 
-    private async Task Save<T>(Guid organisationId, string name, T value, string? secret, CancellationToken ct)
+    /// <param name="version">The version the change is based on. If the row has moved on since it was read, nothing is saved.</param>
+    private async Task Save<T>(Guid organisationId, string name, T value, string? secret, int version, CancellationToken ct)
     {
         var row = await db.ServerSettings.SingleOrDefaultAsync(s => s.Name == name, ct);
+        if ((row?.Version ?? 0) != version) throw new DbUpdateConcurrencyException();
         if (row is null) db.Add(row = new ServerSetting(organisationId, name));
         row.Values = JsonSerializer.Serialize(value);
         // Encrypting gives a new text each time, so an unchanged secret is left alone to keep the history honest.
