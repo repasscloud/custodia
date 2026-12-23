@@ -259,12 +259,12 @@ class _PlansTabState extends State<_PlansTab> {
       list: _list,
       columns: [
         (title: 'Tag', sort: 'tag', width: 118, grow: false, cell: (p) => tagCell(p.assetTag)),
-        (title: 'Asset', sort: 'asset', width: 160, grow: false, cell: (p) => plainCell(p.assetName)),
-        (title: 'Plan', sort: 'name', width: 180, grow: true, cell: (p) => plainCell(p.name)),
+        (title: 'Asset', sort: 'asset', width: 200, grow: false, cell: (p) => plainCell(p.assetName)),
+        (title: 'Plan', sort: 'name', width: 160, grow: true, cell: (p) => plainCell(p.name)),
         (title: 'Type', sort: null, width: 110, grow: false, cell: (p) => plainCell(words(p.kind))),
         (title: 'Supplier', sort: 'supplier', width: 140, grow: false, cell: (p) => plainCell(p.supplier)),
         (title: 'Next due', sort: 'due', width: 106, grow: false, cell: due),
-        (title: 'Repeats', sort: null, width: 126, grow: false, cell: (p) => plainCell(_repeats(p))),
+        (title: 'Repeats', sort: null, width: 142, grow: false, cell: (p) => plainCell(_repeats(p))),
         (title: '', sort: null, width: 116, grow: false, cell: (p) => _next(p) ?? const SizedBox.shrink()),
       ],
       compact: (p) => CompactRow(
