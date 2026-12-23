@@ -3,9 +3,12 @@ using System.Net.Http.Json;
 using Custodia.Contracts;
 using Custodia.Domain.Access;
 using Custodia.Infrastructure.Access;
+using Custodia.Infrastructure.Licensing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Custodia.ApiTests;
@@ -17,17 +20,25 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
     // Hashing is deliberately slow, so test users share one hash.
     private static readonly string PasswordHash = PasswordHasher.Hash(Password);
     private WebApplicationFactory<Program> _factory = null!;
+    private readonly string _licencePath = Path.Combine(Path.GetTempPath(), $"custodia-{Guid.NewGuid():N}.json");
+    /// <summary>Null means unlimited. Set before the fixture starts.</summary>
+    public int? Seats { get; init; }
+    public void InstallLicence(int? seats) => File.WriteAllBytes(_licencePath, TestLicences.Create(seats));
+    public void RemoveLicence() => File.Delete(_licencePath);
     public TestDatabase Database { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
     {
         Database = await server.CreateAsync();
+        InstallLicence(Seats);
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("Database:Provider", Database.Provider);
             b.UseSetting("Database:ConnectionString", Database.Connection);
             b.UseSetting("Sessions:SignInsPerMinute", "10000");
             b.UseSetting("Api:MinimumClientBuild", "3");
+            b.UseSetting("Licence:FilePath", _licencePath);
+            b.ConfigureTestServices(s => s.AddSingleton(new LicenceVerifier([TestLicences.Key])));
         });
     }
 
@@ -63,5 +74,9 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
 
     public async Task<HttpClient> As(string role, Guid? departmentScope = null) => await SignIn(await AddUser(role, departmentScope));
 
-    public async ValueTask DisposeAsync() => await _factory.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _factory.DisposeAsync();
+        RemoveLicence();
+    }
 }

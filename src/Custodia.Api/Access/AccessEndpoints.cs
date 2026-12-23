@@ -1,8 +1,10 @@
 using Custodia.Api.Http;
+using Custodia.Api.Licensing;
 using Custodia.Contracts;
 using Custodia.Domain.Access;
 using Custodia.Domain.Common;
 using Custodia.Infrastructure.Access;
+using Custodia.Infrastructure.Licensing;
 using Custodia.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,13 +17,13 @@ public static class AccessEndpoints
 
     public static void MapAccess(this IEndpointRouteBuilder app)
     {
-        var auth = app.MapGroup("/api/auth").WithTags("Sign-in");
+        var auth = app.MapGroup("/api/auth").WithTags("Sign-in").WithoutSeat();
         auth.MapPost("/sign-in", SignIn).AllowAnonymous().RequireRateLimiting("sign-in");
         auth.MapPost("/sign-out", SignOut);
         auth.MapGet("/me", (CurrentUserContext current) => Describe(current.Required, current.Role!));
         auth.MapPost("/change-password", ChangePassword);
 
-        var users = app.MapGroup("/api/users").WithTags("Users").Requires(Permissions.UsersManage);
+        var users = app.MapGroup("/api/users").WithTags("Users").Requires(Permissions.UsersManage).WithoutSeat();
         users.MapGet("/", ListUsers);
         users.MapPost("/", CreateUser);
         users.MapPut("/{id:guid}", UpdateUser);
@@ -29,7 +31,7 @@ public static class AccessEndpoints
         app.MapGet("/api/roles", async (CustodiaDbContext db, CancellationToken ct) =>
             (await db.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync(ct))
                 .Select(r => new RoleDto(r.Id, r.Version, r.Name, r.IsBuiltIn, r.Permissions)))
-            .WithTags("Users").Requires(Permissions.UsersManage);
+            .WithTags("Users").Requires(Permissions.UsersManage).WithoutSeat();
     }
 
     private static CurrentUser Describe(User user, Role role) =>
@@ -73,9 +75,10 @@ public static class AccessEndpoints
         return new SignInResponse(token, session.ExpiresAt, Describe(user, role));
     }
 
-    private static async Task<IResult> SignOut(CustodiaDbContext db, CurrentUserContext current, CancellationToken ct)
+    private static async Task<IResult> SignOut(CustodiaDbContext db, CurrentUserContext current, SeatService seats, CancellationToken ct)
     {
         await db.UserSessions.Where(s => s.Id == current.Session!.Id).ExecuteDeleteAsync(ct);
+        await seats.ReleaseIfLastDeviceAsync(current.Required.Id, ct);
         db.Audit(current.OrganisationId, "signed_out", nameof(User), current.Required.Id);
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
@@ -130,7 +133,11 @@ public static class AccessEndpoints
         var admins = roles.Where(r => r.Permissions.Contains(Permissions.UsersManage)).Select(r => r.Id).ToList();
         if (!await db.Users.AnyAsync(u => u.IsActive && admins.Contains(u.RoleId), ct))
             throw new DomainException("At least one active user must be able to manage users.");
-        if (!user.IsActive) await db.UserSessions.Where(s => s.UserId == id).ExecuteDeleteAsync(ct);
+        if (!user.IsActive)
+        {
+            await db.UserSessions.Where(s => s.UserId == id).ExecuteDeleteAsync(ct);
+            await db.Seats.Where(s => s.UserId == id).ExecuteDeleteAsync(ct);
+        }
         await transaction.CommitAsync(ct);
         return Results.Ok(new { user.Id, user.Version });
     }

@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Custodia.Api.Access;
 using Custodia.Api.Assets;
 using Custodia.Api.Http;
+using Custodia.Api.Licensing;
 using Custodia.Api.Structure;
 using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Persistence;
@@ -15,6 +16,7 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddOpenApi();
 builder.Services.AddCustodiaAccess();
 builder.Services.AddCustodiaDatabase(builder.Configuration);
+builder.Services.AddCustodiaLicensing(builder.Configuration);
 builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<AssetContext>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -44,6 +46,7 @@ app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseSeats();
 
 app.MapOpenApi().AllowAnonymous();
 // Liveness deliberately runs no dependency checks: a database outage must not restart the container.
@@ -51,6 +54,7 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapCapabilities();
 app.MapAccess();
+app.MapLicensing();
 app.MapStructure();
 app.MapAssets();
 

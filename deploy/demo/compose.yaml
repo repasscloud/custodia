@@ -1,0 +1,37 @@
+# Evaluation only: sample accounts, a sample licence and no TLS. Listens on this computer only.
+#   docker compose -f deploy/demo/compose.yaml up --build --wait
+# Then show the generated password for the sample accounts:
+#   docker compose -f deploy/demo/compose.yaml logs seed
+# Start again from scratch:
+#   docker compose -f deploy/demo/compose.yaml down --volumes
+name: custodia-demo
+x-custodia: &custodia
+  image: custodia-demo:local
+  environment: &environment
+    Database__Provider: PostgreSQL
+    Database__ConnectionString: Host=db;Database=custodia;Username=custodia
+    Organisation__Name: Custodia Demo
+services:
+  # No database password: it is reachable only by the other containers in this demo.
+  db:
+    image: postgres:18-alpine
+    environment: { POSTGRES_DB: custodia, POSTGRES_USER: custodia, POSTGRES_HOST_AUTH_METHOD: trust }
+    volumes: ['db:/var/lib/postgresql']
+    healthcheck: { test: ['CMD-SHELL', 'pg_isready -U custodia -d custodia'], interval: 2s, timeout: 3s, retries: 30 }
+  migrate:
+    <<: *custodia
+    build: { context: ../.., dockerfile: deploy/Dockerfile, args: { DEMO: 'true' } }
+    command: ['migrator/Custodia.Migrator.dll']
+    healthcheck: { disable: true }
+    depends_on: { db: { condition: service_healthy } }
+  seed:
+    <<: *custodia
+    command: ['migrator/Custodia.Migrator.dll', 'seed-demo']
+    healthcheck: { disable: true }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  api:
+    <<: *custodia
+    ports: ['127.0.0.1:${CUSTODIA_PORT:-8080}:8080']
+    volumes: ['./demo-licence.json:/config/licence.json:ro', 'files:/data']
+    depends_on: { seed: { condition: service_completed_successfully } }
+volumes: { db: {}, files: {} }

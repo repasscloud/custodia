@@ -4,7 +4,7 @@
 
 Custodia is a privacy-first, commercial asset and equipment management platform developed by RePass Cloud Pty Ltd for offices, universities, construction, government, schools and other organisations.
 
-> **Early development** — the API has sign-in, roles, assets, custom fields, locations, people and bulk edit on PostgreSQL and SQL Server. The Flutter apps, webapp, licensing, import, reports and Docker images do not exist yet. Everything else in this document describes intended work until its GitHub issue is closed.
+> **Early development** — the API has sign-in, roles, assets, custom fields, locations, people and bulk edit on PostgreSQL and SQL Server, concurrent seats, and a [Docker demo](docs/deployment.md). The Flutter apps, webapp, import and reports do not exist yet, and production licences cannot be issued yet. Everything else in this document describes intended work until its GitHub issue is closed.
 
 ## Product components
 
@@ -43,6 +43,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - [Product requirements](docs/product-requirements.md)
 - [Architecture](docs/architecture.md)
 - [Licensing integration](docs/licensing.md)
+- [Proposed licence contract](docs/licensing-contract.md)
 - [Data model](docs/data-model.md)
 - [API contract and compatibility](docs/api-contract.md)
 - [Deployment](docs/deployment.md)

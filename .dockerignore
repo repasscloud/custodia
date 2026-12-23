@@ -1,0 +1,15 @@
+**/bin
+**/obj
+**/node_modules
+**/build
+**/.dart_tool
+.git
+.github
+docs
+data
+backups
+.env
+.env.*
+*.pem
+*.key
+*.pfx

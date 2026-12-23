@@ -4,6 +4,7 @@ using Custodia.Domain.Assets;
 using Custodia.Domain.Audit;
 using Custodia.Domain.Common;
 using Custodia.Domain.CustomFields;
+using Custodia.Domain.Licensing;
 using Custodia.Domain.Organisation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -42,6 +43,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
@@ -158,6 +160,12 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(s => s.DeviceName).HasMaxLength(200);
             e.HasIndex(s => s.TokenHash).IsUnique();
             e.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<Seat>(e =>
+        {
+            e.HasKey(s => s.UserId);
+            e.HasOne<User>().WithOne().HasForeignKey<Seat>(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => s.OrganisationId);
         });
         model.Entity<AuditEvent>(e =>
         {
