@@ -1,0 +1,141 @@
+using System.Data;
+using System.Text;
+using System.Text.Json;
+using Custodia.Api.Access;
+using Custodia.Api.Assets;
+using Custodia.Api.Http;
+using Custodia.Contracts;
+using Custodia.Domain.Access;
+using Custodia.Domain.Common;
+using Custodia.Domain.Importing;
+using Custodia.Infrastructure.Importing;
+using Custodia.Infrastructure.Storage;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Custodia.Api.Importing;
+
+/// <summary>Upload, map, preview, commit. Only commit changes the register.</summary>
+public static class ImportEndpoints
+{
+    public static void MapImports(this IEndpointRouteBuilder app)
+    {
+        var imports = app.MapGroup("/api/imports").WithTags("Import").Requires(Permissions.AssetsImport);
+        // No cookies are used for sign-in, so cross-site request forgery does not apply to this form upload.
+        imports.MapPost("/", Upload).DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(SpreadsheetReader.MaxFileBytes + 64 * 1024));
+        imports.MapGet("/", List);
+        imports.MapPost("/{id:guid}/preview", Preview);
+        imports.MapPost("/{id:guid}/commit", Commit);
+        imports.MapPost("/{id:guid}/errors.csv", ErrorsCsv);
+        imports.MapPost("/{id:guid}/undo", Undo).Requires(Permissions.AssetsArchive);
+
+        var presets = app.MapGroup("/api/import-presets").WithTags("Import").Requires(Permissions.AssetsImport);
+        presets.MapGet("/", async (AssetContext x, CancellationToken ct) =>
+            (await x.Db.ImportPresets.AsNoTracking().OrderBy(p => p.Name).ToListAsync(ct)).Select(Map));
+        presets.MapPost("/", async (ImportPresetInput input, AssetContext x, CancellationToken ct) =>
+        {
+            var preset = new ImportPreset(x.Current.OrganisationId, input.Name, JsonSerializer.Serialize(input.Options));
+            x.Db.Add(preset);
+            await x.Db.SaveChangesAsync(ct);
+            return Results.Created($"/api/import-presets/{preset.Id}", Map(preset));
+        });
+        presets.MapDelete("/{id:guid}", async (Guid id, AssetContext x, CancellationToken ct) =>
+        {
+            x.Db.Remove(await x.Db.ImportPresets.SingleOrDefaultAsync(p => p.Id == id, ct) ?? throw ApiException.NotFound("Preset"));
+            await x.Db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+    }
+
+    private static ImportPresetDto Map(ImportPreset p) => new(p.Id, p.Version, p.Name, JsonSerializer.Deserialize<ImportOptions>(p.OptionsJson)!);
+
+    private static async Task<IResult> Upload(IFormFile file, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct)
+    {
+        if (file.Length > SpreadsheetReader.MaxFileBytes) throw new DomainException($"The file is larger than {SpreadsheetReader.MaxFileBytes / 1024 / 1024} MB.");
+        using var buffer = new MemoryStream();
+        await file.CopyToAsync(buffer, ct);
+        var sheet = SpreadsheetReader.Read(buffer.ToArray());
+        var (targets, suggested) = await importer.SuggestAsync(sheet, ct);
+
+        var job = new ImportJob(x.Current.OrganisationId, file.FileName, x.Current.Required.Id, x.Now);
+        buffer.Position = 0;
+        await files.SaveAsync(job.StorageKey, buffer, ct);
+        x.Db.Add(job);
+        await x.Db.SaveChangesAsync(ct);
+        return Results.Created($"/api/imports/{job.Id}", new ImportUpload(job.Id, job.FileName, sheet.Rows.Count, sheet.Columns,
+            sheet.Rows.Take(5).Select(r => (IReadOnlyList<string>)r.Cells).ToList(), suggested, targets));
+    }
+
+    private static async Task<List<ImportJobDto>> List(AssetContext x, CancellationToken ct) =>
+        await (from j in x.Db.ImportJobs join u in x.Db.Users on j.CreatedBy equals u.Id
+               orderby j.CreatedAt descending
+               select new ImportJobDto(j.Id, j.FileName, u.DisplayName, j.CreatedAt, j.Status.ToString(), j.Created, j.Updated, j.Skipped, j.CommittedAt))
+            .Take(100).ToListAsync(ct);
+
+    private static async Task<ImportResult> Run(Guid id, ImportOptions options, bool commit, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct)
+    {
+        var job = await x.Db.ImportJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id, ct) ?? throw ApiException.NotFound("Import");
+        // A repeated commit, for example after a lost connection, reports the first result and changes nothing.
+        if (job.Status != ImportStatus.Uploaded)
+            return commit && job.Status == ImportStatus.Committed
+                ? new(job.Id, job.Status.ToString(), job.Created, job.Updated, 0, job.Skipped, [], [], [])
+                : throw new DomainException("This import has already been completed.");
+
+        using var buffer = new MemoryStream();
+        await using (var stored = await files.OpenAsync(job.StorageKey, ct)) await stored.CopyToAsync(buffer, ct);
+        var sheet = SpreadsheetReader.Read(buffer.ToArray());
+        var scope = await x.ScopeAsync(ct);
+        x.Current.Source = job.AuditSource;
+
+        await using var transaction = await x.Db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var result = await importer.RunAsync(job, sheet, options, scope, x.Current.Can(Permissions.StructureWrite), ct);
+        // Leaving without a commit rolls everything back. That is what makes this a preview.
+        if (!commit) return result;
+        if (result.Invalid > 0 && !options.SkipInvalidRows)
+            throw new DomainException($"{result.Invalid} rows have problems. Fix them, or choose to skip them.");
+
+        var tracked = await x.Db.ImportJobs.SingleAsync(j => j.Id == id, ct);
+        tracked.Commit(result.Created, result.Updated, result.Invalid, x.Now);
+        x.Db.Audit(x.Current.OrganisationId, "imported", nameof(ImportJob), id, new { job.FileName, result.Created, result.Updated, Skipped = result.Invalid });
+        await x.Db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return result with { Status = tracked.Status.ToString() };
+    }
+
+    private static Task<ImportResult> Preview(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct) =>
+        Run(id, options, commit: false, x, importer, files, ct);
+
+    private static Task<ImportResult> Commit(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct) =>
+        Run(id, options, commit: true, x, importer, files, ct);
+
+    private static async Task<IResult> ErrorsCsv(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct)
+    {
+        var result = await Run(id, options, commit: false, x, importer, files, ct);
+        static string Quote(string? value) => $"\"{SpreadsheetSafety.Csv(value).Replace("\"", "\"\"")}\"";
+        var csv = new StringBuilder("Row,Asset tag,Column,Problem\r\n");
+        foreach (var e in result.Errors) csv.Append($"{e.Row},{Quote(e.Tag)},{Quote(e.Column)},{Quote(e.Message)}\r\n");
+        // The byte order mark makes Excel read accented characters correctly.
+        return Results.File(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(), "text/csv", "import-problems.csv");
+    }
+
+    /// <summary>
+    /// Archives assets an import created. Refused if any has changed since, or if the import also updated
+    /// assets, because those earlier values cannot be put back safely.
+    /// </summary>
+    private static async Task<IResult> Undo(Guid id, AssetContext x, CancellationToken ct)
+    {
+        await using var transaction = await x.Db.Database.BeginTransactionAsync(ct);
+        var job = await x.Db.ImportJobs.SingleOrDefaultAsync(j => j.Id == id, ct) ?? throw ApiException.NotFound("Import");
+        if (job.Updated > 0) throw new DomainException("This import also changed existing assets, so it cannot be undone automatically.");
+        job.Undo();
+        var assets = await (await x.ScopeAsync(ct)).Apply(x.Db.Assets).Where(a => x.Db.AuditEvents.Any(e =>
+            e.Source == job.AuditSource && e.Action == "created" && e.RecordType == "Asset" && e.RecordId == a.Id)).ToListAsync(ct);
+        if (assets.Count != job.Created || assets.Exists(a => a.Version != 1))
+            throw new DomainException("Some imported assets have been changed since, so this import cannot be undone.");
+        foreach (var asset in assets) asset.Archive(x.Now);
+        x.Db.Audit(x.Current.OrganisationId, "import_undone", nameof(ImportJob), id);
+        await x.Db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return Results.Ok(new { Archived = assets.Count });
+    }
+}

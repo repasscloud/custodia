@@ -3,10 +3,13 @@ using System.Threading.RateLimiting;
 using Custodia.Api.Access;
 using Custodia.Api.Assets;
 using Custodia.Api.Http;
+using Custodia.Api.Importing;
 using Custodia.Api.Licensing;
 using Custodia.Api.Structure;
 using Custodia.Infrastructure.Assets;
+using Custodia.Infrastructure.Importing;
 using Custodia.Infrastructure.Persistence;
+using Custodia.Infrastructure.Storage;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,7 +20,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddCustodiaAccess();
 builder.Services.AddCustodiaDatabase(builder.Configuration);
 builder.Services.AddCustodiaLicensing(builder.Configuration);
-builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<AssetContext>();
+builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<AssetContext>().AddScoped<AssetImporter>();
+builder.Services.AddSingleton<IFileStore>(FileSystemStore.From(builder.Configuration));
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddRateLimiter(o =>
@@ -57,6 +61,7 @@ app.MapAccess();
 app.MapLicensing();
 app.MapStructure();
 app.MapAssets();
+app.MapImports();
 
 app.Run();
 

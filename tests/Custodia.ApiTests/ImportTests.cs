@@ -1,0 +1,208 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using ClosedXML.Excel;
+using Custodia.Contracts;
+using Custodia.Infrastructure.Importing;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Custodia.ApiTests;
+
+public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAsyncLifetime
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private HttpClient _admin = null!;
+    private readonly string _p = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(); // keeps tags unique per test
+    public async ValueTask InitializeAsync() => _admin = await api.As("System Administrator");
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private async Task<HttpResponseMessage> TryUpload(byte[] content, string name = "assets.csv", HttpClient? client = null)
+    {
+        var form = new MultipartFormDataContent { { new ByteArrayContent(content), "file", name } };
+        return await (client ?? _admin).PostAsync("/api/imports", form, Ct);
+    }
+
+    private async Task<ImportUpload> Upload(byte[] content)
+    {
+        var response = await TryUpload(content);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<ImportUpload>(Ct))!;
+    }
+
+    private Task<ImportUpload> Upload(string csv) => Upload(Encoding.UTF8.GetBytes(csv.Replace("{p}", _p)));
+
+    private async Task<ImportResult> Run(ImportUpload upload, string step, ImportOptions options)
+    {
+        var response = await _admin.PostAsJsonAsync($"/api/imports/{upload.Id}/{step}", options, Ct);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<ImportResult>(Ct))!;
+    }
+
+    private static ImportOptions Suggested(ImportUpload upload) => new(upload.SuggestedMapping, CreateMissing: true);
+    private async Task<int> Count() => (await _admin.GetFromJsonAsync<Page<AssetSummary>>($"/api/assets?search={_p}", Ct))!.Total;
+    private async Task<AssetDetail> Get(string tag) => (await _admin.GetFromJsonAsync<AssetDetail>($"/api/assets/by-tag/{_p}{tag}", Ct))!;
+
+    [Fact]
+    public async Task Preview_changes_nothing_and_commit_does_what_it_showed()
+    {
+        var upload = await Upload("Asset Tag,Name,Category,Location,Assigned To,Cost,Currency\n{p}1,Laptop,IT > Laptop,Adelaide > Level 1,Sam Lee,\"$1,250.50\",AUD\n{p}2,Desk,Furniture,Adelaide,,,\n");
+        Assert.Equal("custodian", upload.SuggestedMapping["Assigned To"]);
+        var preview = await Run(upload, "preview", Suggested(upload));
+        Assert.Equal((2, 0, 0), (preview.Created, preview.Updated, preview.Invalid));
+        Assert.Contains("Location: Adelaide > Level 1", preview.WillCreate);
+        Assert.Equal(0, await Count());
+        await using (var db = api.Database.Open())
+            Assert.False(await db.Locations.AnyAsync(l => l.Name == "Level 1", Ct));
+
+        var result = await Run(upload, "commit", Suggested(upload));
+        Assert.Equal((2, "Committed"), (result.Created, result.Status));
+        var laptop = await Get("1");
+        Assert.Equal((1250.50m, "Level 1", "Sam Lee", "Laptop"), (laptop.PurchasePrice, laptop.Summary.Location, laptop.Summary.Custodian, laptop.Summary.Category));
+    }
+
+    [Fact]
+    public async Task Committing_twice_imports_once()
+    {
+        var upload = await Upload("Tag,Name,Category\n{p}1,A,Things\n");
+        await Run(upload, "commit", Suggested(upload));
+        Assert.Equal(1, (await Run(upload, "commit", Suggested(upload))).Created);
+        Assert.Equal(1, await Count());
+    }
+
+    [Fact]
+    public async Task Every_bad_row_is_reported_with_its_spreadsheet_row_and_good_rows_are_kept_whole()
+    {
+        var csv = "Tag,Name,Category,Status,Purchase Date\n{p}1,Good,Things,,\n{p}1,Repeat,Things,,\n,No tag,Things,,\n{p}2,,Things,,\n{p}3,Bad status,Things,Exploded,\n{p}4,Bad date,Things,,31/12/2026\n{p}5,Also good,Things,,2026-12-31\n";
+        var upload = await Upload(csv);
+        var preview = await Run(upload, "preview", Suggested(upload));
+        Assert.Equal([3, 4, 5, 6, 7], preview.Errors.Select(e => e.Row));
+        Assert.Contains("also on row 2", preview.Errors[0].Message);
+
+        var refused = await _admin.PostAsJsonAsync($"/api/imports/{upload.Id}/commit", Suggested(upload), Ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal(0, await Count());
+
+        var result = await Run(upload, "commit", Suggested(upload) with { SkipInvalidRows = true });
+        Assert.Equal((2, 5), (result.Created, result.Invalid));
+        Assert.Equal("Good", (await Get("1")).Summary.Name);
+        Assert.Equal(2, await Count());
+    }
+
+    [Fact]
+    public async Task Update_changes_only_filled_cells()
+    {
+        var first = await Upload("Tag,Name,Category,Model,Notes\n{p}1,Laptop,Things,X1,Keep me\n");
+        await Run(first, "commit", Suggested(first));
+        var second = await Upload("Tag,Model,Notes\n{p}1,X2,\n");
+        var result = await Run(second, "commit", Suggested(second) with { Mode = "Update" });
+        Assert.Equal((0, 1), (result.Created, result.Updated));
+        var asset = await Get("1");
+        Assert.Equal(("X2", "Keep me", "Laptop"), (asset.Summary.Model, asset.Notes, asset.Summary.Name));
+        var again = await Upload("Tag,Model\n{p}1,X2\n");
+        Assert.Equal(1, (await Run(again, "preview", Suggested(again))).Unchanged);
+    }
+
+    [Fact]
+    public async Task Modes_refuse_the_wrong_kind_of_row()
+    {
+        var upload = await Upload("Tag,Name,Category\n{p}1,A,Things\n");
+        Assert.Contains("No asset", (await Run(upload, "preview", Suggested(upload) with { Mode = "Update" })).Errors[0].Message);
+        await Run(upload, "commit", Suggested(upload));
+        var again = await Upload("Tag,Name,Category\n{p}1,A,Things\n");
+        Assert.Contains("already", (await Run(again, "preview", Suggested(again) with { Mode = "Create" })).Errors[0].Message);
+    }
+
+    [Fact]
+    public async Task Without_create_missing_unknown_names_are_errors()
+    {
+        var upload = await Upload("Tag,Name,Category\n{p}1,A,Nonexistent{p}\n");
+        Assert.Contains("no category named", (await Run(upload, "preview", Suggested(upload) with { CreateMissing = false })).Errors[0].Message);
+    }
+
+    [Fact]
+    public async Task Custom_fields_import_with_dates_and_unique_values()
+    {
+        var expiry = await (await _admin.PostAsJsonAsync("/api/custom-fields", new CustomFieldInput($"Tested {_p}", "Date"), Ct)).Content.ReadFromJsonAsync<CustomFieldDto>(Ct);
+        await _admin.PostAsJsonAsync("/api/custom-fields", new CustomFieldInput($"Rego {_p}", "Text", IsUnique: true), Ct);
+        var upload = await Upload("Tag,Name,Category,Tested {p},Rego {p}\n{p}1,Van,Things,03/04/2026,ABC\n{p}2,Van,Things,,abc\n");
+        Assert.Equal($"field:{expiry!.Id}", upload.SuggestedMapping[$"Tested {_p}"]);
+        var result = await Run(upload, "commit", Suggested(upload) with { DateFormat = "dd/MM/yyyy", SkipInvalidRows = true });
+        Assert.Contains("already used", Assert.Single(result.Errors).Message);
+        Assert.Contains((await Get("1")).Fields, f => f.Value == "2026-04-03");
+    }
+
+    [Fact]
+    public async Task Xlsx_dates_and_numbers_are_read_as_typed()
+    {
+        using var book = new XLWorkbook();
+        var sheet = book.AddWorksheet();
+        sheet.Cell(1, 1).InsertData(new[] { new[] { "Tag", "Name", "Category", "Warranty Expiry", "Price", "Currency" } });
+        sheet.Cell(2, 1).Value = _p + "1"; sheet.Cell(2, 2).Value = "Drill"; sheet.Cell(2, 3).Value = "Things";
+        sheet.Cell(2, 4).Value = new DateTime(2028, 3, 4); sheet.Cell(2, 5).Value = 99.9; sheet.Cell(2, 6).Value = "AUD";
+        using var stream = new MemoryStream();
+        book.SaveAs(stream);
+        var upload = await Upload(stream.ToArray());
+        await Run(upload, "commit", Suggested(upload) with { DateFormat = "MM/dd/yyyy" });
+        var asset = await Get("1");
+        Assert.Equal((new DateOnly(2028, 3, 4), 99.9m), (asset.Summary.WarrantyExpiry, asset.PurchasePrice));
+    }
+
+    [Fact]
+    public async Task Undo_archives_new_assets_but_not_after_someone_edits_them()
+    {
+        var upload = await Upload("Tag,Name,Category\n{p}1,A,Things\n{p}2,B,Things\n");
+        await Run(upload, "commit", Suggested(upload));
+        Assert.Equal(HttpStatusCode.OK, (await _admin.PostAsync($"/api/imports/{upload.Id}/undo", null, Ct)).StatusCode);
+        Assert.Equal(0, await Count());
+
+        var second = await Upload("Tag,Name,Category\n{p}3,C,Things\n");
+        await Run(second, "commit", Suggested(second));
+        var edit = await Upload("Tag,Name\n{p}3,Changed\n");
+        await Run(edit, "commit", Suggested(edit));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await _admin.PostAsync($"/api/imports/{second.Id}/undo", null, Ct)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Tag,Name\n")]
+    [InlineData("Tag,Tag\n1,2\n")]
+    [InlineData("PK not really a workbook")]
+    public async Task Unusable_files_are_refused_politely(string content) =>
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await TryUpload(Encoding.UTF8.GetBytes(content))).StatusCode);
+
+    [Fact]
+    public async Task Import_needs_permission_and_presets_round_trip()
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, (await TryUpload("Tag\n1\n"u8.ToArray(), client: await api.As("Standard User"))).StatusCode);
+        await _admin.PostAsJsonAsync("/api/import-presets", new ImportPresetInput(_p, new(new Dictionary<string, string> { ["No."] = "tag" }, DateFormat: "dd/MM/yyyy")), Ct);
+        var preset = (await _admin.GetFromJsonAsync<List<ImportPresetDto>>("/api/import-presets", Ct))!.Single(p => p.Name == _p);
+        Assert.Equal(("tag", "dd/MM/yyyy"), (preset.Options.Mapping["No."], preset.Options.DateFormat));
+    }
+
+    [Fact]
+    public async Task Ten_thousand_rows_import_in_reasonable_time()
+    {
+        var csv = new StringBuilder("Tag,Name,Category,Location,Serial\n");
+        for (var i = 0; i < 10_000; i++) csv.Append($"{_p}{i:00000},Laptop {i},Bulk,Site {i % 20},SN{i}\n");
+        var upload = await Upload(csv.ToString());
+        var clock = Stopwatch.StartNew();
+        var preview = await Run(upload, "preview", Suggested(upload));
+        var previewTime = clock.Elapsed;
+        clock.Restart();
+        Assert.Equal(10_000, (await Run(upload, "commit", Suggested(upload))).Created);
+        Assert.Equal((10_000, 0), (preview.Created, preview.Invalid));
+        Assert.Equal(10_000, await Count());
+        TestContext.Current.TestOutputHelper!.WriteLine($"preview {previewTime.TotalSeconds:0.0}s commit {clock.Elapsed.TotalSeconds:0.0}s");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(60) && previewTime < TimeSpan.FromSeconds(60));
+    }
+
+    [Theory]
+    [InlineData("=1+1", "'=1+1")]
+    [InlineData("@cmd", "'@cmd")]
+    [InlineData("-12.5", "-12.5")]
+    [InlineData("-cmd", "'-cmd")]
+    [InlineData("plain", "plain")]
+    public void Exported_text_cannot_run_as_a_formula(string value, string expected) => Assert.Equal(expected, SpreadsheetSafety.Csv(value));
+}

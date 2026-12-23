@@ -21,6 +21,7 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
     private static readonly string PasswordHash = PasswordHasher.Hash(Password);
     private WebApplicationFactory<Program> _factory = null!;
     private readonly string _licencePath = Path.Combine(Path.GetTempPath(), $"custodia-{Guid.NewGuid():N}.json");
+    public string Files { get; } = Directory.CreateTempSubdirectory("custodia-files-").FullName;
     /// <summary>Null means unlimited. Set before the fixture starts.</summary>
     public int? Seats { get; init; }
     public void InstallLicence(int? seats) => File.WriteAllBytes(_licencePath, TestLicences.Create(seats));
@@ -38,6 +39,7 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
             b.UseSetting("Sessions:SignInsPerMinute", "10000");
             b.UseSetting("Api:MinimumClientBuild", "3");
             b.UseSetting("Licence:FilePath", _licencePath);
+            b.UseSetting("Storage:RootPath", Files);
             b.ConfigureTestServices(s => s.AddSingleton(new LicenceVerifier([TestLicences.Key])));
         });
     }
@@ -78,5 +80,6 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
     {
         await _factory.DisposeAsync();
         RemoveLicence();
+        Directory.Delete(Files, recursive: true);
     }
 }
