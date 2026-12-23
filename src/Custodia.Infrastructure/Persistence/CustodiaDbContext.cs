@@ -6,6 +6,7 @@ using Custodia.Domain.Audit;
 using Custodia.Domain.Common;
 using Custodia.Domain.CustomFields;
 using Custodia.Domain.Importing;
+using Custodia.Domain.Labels;
 using Custodia.Domain.Licensing;
 using Custodia.Domain.Organisation;
 using Custodia.Domain.Reporting;
@@ -50,6 +51,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<ImportPreset> ImportPresets => Set<ImportPreset>();
     public DbSet<ReportSetting> ReportSettings => Set<ReportSetting>();
+    public DbSet<LabelTemplate> LabelTemplates => Set<LabelTemplate>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -197,6 +199,14 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(r => r.Slug).HasMaxLength(60);
             e.Property(r => r.ContentHash).HasMaxLength(64);
             e.HasIndex(r => new { r.OrganisationId, r.Slug }).IsUnique();
+        });
+        model.Entity<LabelTemplate>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(100);
+            e.Property(t => t.Heading).HasMaxLength(100);
+            e.HasIndex(t => new { t.OrganisationId, t.Name }).IsUnique();
+            e.Ignore(t => t.PageSize).Ignore(t => t.PerPage);
+            StringList(e.Property(t => t.Lines));
         });
         model.Entity<Seat>(e =>
         {
