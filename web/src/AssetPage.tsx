@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { ApiError, api, fieldsFor, file, pathOf, type AssetDetail, type Attachment, type Field, type History, type Lookups } from './api';
 import { Link, messageOf, useLoad, type Go } from './App';
-import { Choice, Mark, showDate } from './AssetsPage';
+import { Choice, Mark, Picture, showDate } from './AssetsPage';
 
 type Props = { id: string; lookups: Lookups; canEdit: boolean; go: Go };
 
@@ -44,20 +44,12 @@ function Photos({ id }: { id: string }) {
   );
 }
 
-/** Pictures need the sign-in header, so they are fetched here and not by the browser's image loader. */
 function Thumb({ item }: { item: Attachment }) {
-  const [url, setUrl] = useState('');
   const [error, setError] = useState('');
-  useEffect(() => {
-    if (!item.hasThumbnail) return;
-    let made = '', gone = false;
-    file(`/api/attachments/${item.id}/thumbnail`).then((b) => { if (!gone) setUrl((made = URL.createObjectURL(b))); }, () => {});
-    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
-  }, [item.id, item.hasThumbnail]);
   const name = item.caption || item.fileName;
   return (
     <button className="thumb" title={error || `Save ${name}`} onClick={() => file(`/api/attachments/${item.id}/content`).then((b) => save(b, item.fileName), (e) => setError(messageOf(e)))}>
-      {url ? <img src={url} alt={name} /> : name}
+      {item.hasThumbnail ? <Picture id={item.id} alt={name} /> : name}
       {error && <span className="bad">{error}</span>}
     </button>
   );

@@ -1,18 +1,15 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart' hide Page;
-import 'package:image_picker/image_picker.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
 import '../data/session.dart';
-import '../data/uuid.dart';
 import 'asset_form.dart';
 import 'common.dart';
 import 'labels.dart';
 import 'maintenance_page.dart';
+import 'photos.dart';
 import 'table.dart';
 import 'theme.dart';
 
@@ -103,15 +100,31 @@ class _Detail extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
-              Text(row.name, style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 16,
-                runSpacing: 6,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  StatusMark(row.status, row.statusKind),
-                  if (row.isArchived) const Text('Archived', style: TextStyle(color: Palette.wait)),
-                  Text('Condition: ${row.condition}', style: const TextStyle(color: Palette.quiet)),
+                  if (row.photoId case final photo?) ...[
+                    MainPhoto(assetId: row.id, photoId: photo, onChanged: refresh),
+                    const SizedBox(width: 14),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(row.name, style: Theme.of(context).textTheme.headlineSmall),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 16,
+                          runSpacing: 6,
+                          children: [
+                            StatusMark(row.status, row.statusKind),
+                            if (row.isArchived) const Text('Archived', style: TextStyle(color: Palette.wait)),
+                            Text('Condition: ${row.condition}', style: const TextStyle(color: Palette.quiet)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -165,6 +178,8 @@ class _Detail extends StatelessWidget {
                       ),
                       child: const Text('Change status'),
                     ),
+                  if (active && row.photoId == null && session.can('attachments.write'))
+                    OutlinedButton(onPressed: () => _then(addPhoto(context, row.id)), child: const Text('Add photo')),
                   if (isDesktop && active && !session.isLocal && session.can('assets.write'))
                     OutlinedButton(onPressed: () => printLabels(context, [row]), child: const Text('Print label')),
                   if (session.can('assets.archive'))
@@ -246,7 +261,7 @@ class _Detail extends StatelessWidget {
               if (!session.isLocal)
                 AssetMaintenance(key: ValueKey('maintenance ${row.version}'), assetId: row.id, tag: row.tag, onChanged: refresh),
               const SizedBox(height: 14),
-              AttachmentsPanel(assetId: row.id),
+              AttachmentsPanel(key: ValueKey('photos ${row.photoId}'), assetId: row.id, mainId: row.photoId, onChanged: refresh),
               const SizedBox(height: 14),
               // Rebuilt after each change so the newest entry shows.
               Panel(
@@ -313,203 +328,4 @@ class _HistoryState extends State<_History> {
         TextButton(onPressed: () => setState(() => _all = true), child: Text('Show all ${widget.entries.length}')),
     ],
   );
-}
-
-class AttachmentsPanel extends StatefulWidget {
-  const AttachmentsPanel({super.key, required this.assetId});
-  final String assetId;
-  @override
-  State<AttachmentsPanel> createState() => _AttachmentsPanelState();
-}
-
-class _AttachmentsPanelState extends State<AttachmentsPanel> {
-  static const _kinds = [('Photo', 'Photo'), ('SerialLabel', 'Serial label'), ('Damage', 'Damage'), ('Condition', 'Condition')];
-  int _shown = 0;
-  bool _sending = false;
-
-  Future<void> _add({required bool camera}) async {
-    final String name;
-    final Uint8List bytes;
-    try {
-      if (isDesktop) {
-        final file = await openFile(
-          acceptedTypeGroups: const [
-            XTypeGroup(label: 'Photos and PDFs', extensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf']),
-          ],
-        );
-        if (file == null) return;
-        (name, bytes) = (file.name, await file.readAsBytes());
-      } else {
-        // Asking for a size makes iPhones hand over a JPEG instead of HEIC, and keeps uploads small on mobile data.
-        final photo = await ImagePicker().pickImage(
-          source: camera ? ImageSource.camera : ImageSource.gallery,
-          maxWidth: 3000,
-          maxHeight: 3000,
-          imageQuality: 88,
-          requestFullMetadata: false,
-        );
-        if (photo == null) return;
-        (name, bytes) = (photo.name, await photo.readAsBytes());
-      }
-    } on Exception {
-      if (mounted) {
-        say(context, camera ? 'Custodia cannot use the camera. Allow it in your device settings.' : 'That file could not be opened.');
-      }
-      return;
-    }
-    if (!mounted) return;
-    final pdf = name.toLowerCase().endsWith('.pdf');
-    // Kept for every retry of this photo, so the server never stores it twice.
-    final uploadId = newId();
-    final saved = await askAndSave(
-      context,
-      title: pdf ? 'Add document' : 'Add photo',
-      action: 'Upload',
-      asks: [
-        if (!pdf) const Ask.choice('kind', 'Type', _kinds, initial: 'Photo', required: true),
-        const Ask.text('caption', 'Caption'),
-      ],
-      save: (v) async {
-        setState(() => _sending = true);
-        try {
-          await context.session.api.upload(
-            '/api/assets/${widget.assetId}/attachments',
-            files: {'file': (name, bytes)},
-            fields: {
-              'kind': pdf ? 'Document' : v['kind'] as String,
-              'uploadId': uploadId,
-              if (v['caption'] != null) 'caption': v['caption'] as String,
-            },
-          );
-        } finally {
-          if (mounted) setState(() => _sending = false);
-        }
-      },
-    );
-    if (saved && mounted) setState(() => _shown++);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final session = context.session, api = session.api;
-    return Panel(
-      title: 'Photos and documents',
-      action: !session.can('attachments.write')
-          ? null
-          : _sending
-          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!isDesktop)
-                  IconButton(tooltip: 'Take photo', onPressed: () => _add(camera: true), icon: const Icon(Icons.photo_camera_outlined)),
-                IconButton(
-                  tooltip: 'Choose a file',
-                  onPressed: () => _add(camera: false),
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                ),
-              ],
-            ),
-      child: Loader(
-        key: ValueKey(_shown),
-        load: () async => listOf(await api.get('/api/assets/${widget.assetId}/attachments'), Attachment.new),
-        builder: (context, items, reload) => items.isEmpty
-            ? const Text('None yet.', style: TextStyle(color: Palette.quiet))
-            : Wrap(spacing: 10, runSpacing: 10, children: [for (final a in items) _Thumb(a, reload)]),
-      ),
-    );
-  }
-}
-
-ImageProvider _picture(Session session, String id, String size) => session.local != null
-    ? ResizeImage(MemoryImage(session.local!.picture(id)), width: size == 'thumbnail' ? 184 : 1600, policy: ResizeImagePolicy.fit)
-    : NetworkImage('${session.api.url('/api/attachments/$id/$size')}', headers: session.api.headers());
-
-class _Thumb extends StatelessWidget {
-  const _Thumb(this.item, this.reload);
-  final Attachment item;
-  final Future<void> Function() reload;
-
-  @override
-  Widget build(BuildContext context) {
-    final session = context.session, api = session.api;
-    return Semantics(
-      button: true,
-      label: item.caption ?? item.fileName,
-      child: InkWell(
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            title: Text(item.caption ?? item.fileName),
-            content: SizedBox(
-              width: 720,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (item.hasThumbnail)
-                    Flexible(
-                      child: InteractiveViewer(
-                        child: Image(
-                          image: _picture(session, item.id, 'content'),
-                          errorBuilder: (_, _, _) => const Empty('The photo could not be loaded.'),
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '${words(item.kind)}, added ${showDate(item.createdAt, time: true)}${item.addedBy == null ? '' : ' by ${item.addedBy}'}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              if (session.can('assets.write'))
-                TextButton(
-                  onPressed: () async {
-                    if (!await confirm(
-                          dialog,
-                          'Delete this ${item.hasThumbnail ? 'photo' : 'document'}?',
-                          'It cannot be brought back. The asset history keeps a note that it was deleted.',
-                          'Delete',
-                        ) ||
-                        !dialog.mounted) {
-                      return;
-                    }
-                    if (await attempt(dialog, () => api.delete('/api/attachments/${item.id}', item.version)) && dialog.mounted) {
-                      Navigator.pop(dialog);
-                      await reload();
-                    }
-                  },
-                  child: const Text('Delete'),
-                ),
-              if (isDesktop)
-                TextButton(
-                  onPressed: () => attempt(dialog, () async {
-                    final bytes = await api.raw('GET', '/api/attachments/${item.id}/content');
-                    if (dialog.mounted) await saveFile(dialog, item.fileName, bytes);
-                  }),
-                  child: const Text('Save a copy'),
-                ),
-              FilledButton(onPressed: () => Navigator.pop(dialog), child: const Text('Close')),
-            ],
-          ),
-        ),
-        child: Container(
-          width: 92,
-          height: 92,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(color: Palette.raised, borderRadius: BorderRadius.circular(5)),
-          child: item.hasThumbnail
-              ? Image(
-                  image: _picture(session, item.id, 'thumbnail'),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
-                )
-              : const Icon(Icons.picture_as_pdf_outlined, size: 34),
-        ),
-      ),
-    );
-  }
 }

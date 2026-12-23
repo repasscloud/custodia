@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, pathOf, query, type Asset, type Lookups, type Node, type Page } from './api';
+import { api, file, pathOf, query, type Asset, type Lookups, type Node, type Page } from './api';
 import { Link, useLoad, type Go } from './App';
 
 const size = 50;
@@ -57,7 +57,7 @@ export function AssetsPage({ lookups, go }: { lookups: Lookups; go: Go }) {
       {data && data.total > 0 && (
         <div className="scroll">
           <table aria-busy={loading}>
-            <thead><tr>{columns.map(([title, key]) => {
+            <thead><tr><th>Photo</th>{columns.map(([title, key]) => {
               const on = key !== '' && (sort ?? 'tag') === key, down = descending === 'true';
               return <th key={title} aria-sort={on ? (down ? 'descending' : 'ascending') : undefined}>
                 {key ? <button onClick={() => set({ sort: key, descending: on && !down ? 'true' : '' })}>{title}{on ? (down ? ' ▾' : ' ▴') : ''}</button> : title}
@@ -65,6 +65,7 @@ export function AssetsPage({ lookups, go }: { lookups: Lookups; go: Go }) {
             })}</tr></thead>
             <tbody>{data.items.map((a) => (
               <tr key={a.id}>
+                <td className="photo">{a.photoId && <Picture id={a.photoId} alt="" />}</td>
                 <td><Link to={`/a/${a.id}`} go={go} className="tag">{a.tag}</Link></td>
                 <td>{a.name}</td><td><Mark kind={a.statusKind} name={a.status} /></td><td>{a.location}</td><td>{a.custodian}</td><td>{a.category}</td><td>{a.serialNumber}</td><td>{showDate(a.warrantyExpiry)}</td>
               </tr>))}</tbody>
@@ -81,6 +82,17 @@ export function AssetsPage({ lookups, go }: { lookups: Lookups; go: Go }) {
       )}
     </>
   );
+}
+
+/** Pictures need the sign-in header, so they are fetched here and not by the browser's image loader. */
+export function Picture({ id, alt }: { id: string; alt: string }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let made = '', gone = false;
+    file(`/api/attachments/${id}/thumbnail`).then((b) => { if (!gone) setUrl((made = URL.createObjectURL(b))); }, () => {});
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [id]);
+  return url ? <img src={url} alt={alt} /> : <>{alt}</>;
 }
 
 export const Mark = ({ kind, name }: { kind: string; name: string }) => <span className={`mark ${kind}`}>{name}</span>;

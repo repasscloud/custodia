@@ -4,6 +4,7 @@ import '../data/api.dart';
 import '../data/models.dart';
 import '../data/session.dart';
 import 'common.dart';
+import 'photos.dart';
 import 'theme.dart';
 
 /// Adds an asset, or edits the given one. Returns its ID once saved.
@@ -27,6 +28,7 @@ class _AssetFormState extends State<AssetForm> {
   late final Map<String, String?> _fields;
   ApiError? _error;
   bool _saving = false, _changed = false;
+  PickedFile? _photo;
 
   static const _conditions = ['New', 'Good', 'Fair', 'Poor', 'Broken'];
 
@@ -81,6 +83,8 @@ class _AssetFormState extends State<AssetForm> {
     try {
       final id = a == null ? await assets.create(input) : a.row.id;
       if (a != null) await assets.update(id, a.row.version, input);
+      // The asset exists now, so a failed photo must never send the form again.
+      if (_photo case final photo?) await _send(id, photo);
       if (mounted) Navigator.pop(context, id);
     } on ApiError catch (e) {
       if (!mounted) return;
@@ -96,6 +100,58 @@ class _AssetFormState extends State<AssetForm> {
       });
     }
   }
+
+  Future<void> _send(String id, PickedFile photo) async {
+    final session = context.session;
+    while (true) {
+      try {
+        return await uploadPhoto(session, id, photo);
+      } on ApiError catch (e) {
+        if (!mounted) return;
+        final again = await confirm(context, 'The asset was added, but not its photo', e.message, 'Try the photo again', no: 'Skip photo');
+        if (!again) return;
+      }
+    }
+  }
+
+  Future<void> _pick() async {
+    final photo = await pickPhoto(context);
+    if (photo != null && mounted) {
+      setState(() {
+        _photo = photo;
+        _changed = true;
+      });
+    }
+  }
+
+  Widget _photoInput() => Padding(
+    padding: const EdgeInsets.only(bottom: 22),
+    child: Row(
+      children: [
+        if (_photo case final photo?) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: Image.memory(
+              photo.bytes,
+              width: 72,
+              height: 72,
+              cacheWidth: 216,
+              fit: BoxFit.cover,
+              semanticLabel: 'Chosen photo',
+              errorBuilder: (_, _, _) => const SizedBox.square(dimension: 72, child: Icon(Icons.broken_image_outlined)),
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
+        OutlinedButton.icon(
+          onPressed: _saving ? null : _pick,
+          icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+          label: Text(_photo == null ? 'Add photo' : 'Change photo'),
+        ),
+        if (_photo != null) TextButton(onPressed: _saving ? null : () => setState(() => _photo = null), child: const Text('Remove')),
+      ],
+    ),
+  );
 
   String? _problem(String key) =>
       _error?.field?.replaceAll(' ', '').toLowerCase().replaceFirst('assettag', 'tag') == key.toLowerCase() ? _error!.message : null;
@@ -220,6 +276,7 @@ class _AssetFormState extends State<AssetForm> {
               padding: const EdgeInsets.only(bottom: 14),
               child: Text(_error!.message, style: const TextStyle(color: Palette.bad)),
             ),
+          if (widget.asset == null && context.session.can('attachments.write')) _photoInput(),
           section('Identity', [
             _text('tag', 'Asset tag', required: true),
             _text('name', 'Name', required: true),

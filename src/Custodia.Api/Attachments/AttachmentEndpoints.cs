@@ -30,6 +30,7 @@ public static class AttachmentEndpoints
         group.MapGet("/attachments/{id:guid}/thumbnail", (Guid id, HttpResponse response, IFileStore files, AssetContext x, CancellationToken ct) =>
             Content(id, thumbnail: true, response, files, x, ct)).Requires(Permissions.AssetsRead);
         group.MapPut("/attachments/{id:guid}", Update).Requires(Permissions.AttachmentsWrite);
+        group.MapPost("/attachments/{id:guid}/main", MakeMain).Requires(Permissions.AttachmentsWrite);
         group.MapDelete("/attachments/{id:guid}", Delete).Requires(Permissions.AssetsWrite);
     }
 
@@ -112,6 +113,18 @@ public static class AttachmentEndpoints
         var attachment = await LoadAsync(id, x, ct);
         http.RequireMatch(attachment);
         attachment.Describe(AssetWriter.ParseEnum<AttachmentKind>(input.Kind, "Kind"), input.Caption);
+        await x.Db.SaveChangesAsync(ct);
+        return Results.Ok(new RecordVersion(attachment.Id, attachment.Version));
+    }
+
+    private static async Task<IResult> MakeMain(Guid id, HttpRequest http, AssetContext x, CancellationToken ct)
+    {
+        var attachment = await LoadAsync(id, x, ct);
+        http.RequireMatch(attachment);
+        foreach (var other in await x.Db.Attachments.Where(a => a.AssetId == attachment.AssetId && a.IsMain && a.Id != id).ToListAsync(ct))
+            other.SetMain(false);
+        attachment.SetMain(true);
+        x.Db.Audit(attachment.OrganisationId, "main_photo_chosen", "Asset", attachment.AssetId, new { attachment.Id, attachment.FileName });
         await x.Db.SaveChangesAsync(ct);
         return Results.Ok(new RecordVersion(attachment.Id, attachment.Version));
     }

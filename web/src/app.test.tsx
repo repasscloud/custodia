@@ -130,3 +130,11 @@ test('a report runs with its parameters', async () => {
   await screen.findByText('IT-0001');
   expect(last('/api/reports/warranty/run').body).toEqual({ format: 'json', parameters: { until: '2027-01-01' } });
 });
+
+test('an asset with a photo shows its thumbnail in the list, fetched with the sign-in', async () => {
+  replies['GET /api/assets'] = () => ({ body: { items: [{ ...asset(), photoId: 'p9' }, { ...asset(), id: 'a2', tag: 'IT-0002' }], total: 2 } });
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:made', revokeObjectURL: () => {} }));
+  const { container } = render(<App />);
+  await waitFor(() => expect(container.querySelectorAll('td.photo img').length).toBe(1));
+  expect(last('/api/attachments/p9/thumbnail').headers.Authorization).toBe('Bearer secret');
+});

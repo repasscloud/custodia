@@ -20,7 +20,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Sign-in, roles, department limits, concurrent seats | API; managed in the desktop app |
 | CSV and Excel import with preview, errors and undo | API and app |
 | Customer-written reports, 9 included; Excel, CSV, PDF | API, app and web |
-| Photos, PDFs, scanning, QR and barcode labels | API and app |
+| Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |
 | Stocktakes, reminders, daily email | API and app |
 | Loans, checklists, kits and maintenance as searchable, filtered tables | API and app |
 | [Standalone register](standalone.md) with backup | Windows and macOS app |
@@ -30,7 +30,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 
 | Check | Where |
 | --- | --- |
-| 191 server tests | Every change, on real PostgreSQL and SQL Server |
+| Server tests | Every change, on real PostgreSQL and SQL Server |
 | App tests | Every change on Linux; standalone file tests also on Windows |
 | Every app screen used against the demo server | macOS, iPhone simulator, Android emulator |
 | Standalone: add, photo, backup, restore, move to a server | macOS |

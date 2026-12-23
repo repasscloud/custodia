@@ -391,6 +391,9 @@ namespace Custodia.Migrations.PostgreSql.Migrations
                     b.Property<bool>("HasThumbnail")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsMain")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(40)

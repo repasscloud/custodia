@@ -78,7 +78,7 @@ export async function heartbeat() {
 export type Asset = {
   id: string; version: number; tag: string; name: string; categoryId: string; category: string; statusId: string; status: string; statusKind: string; condition: string;
   manufacturer?: string; model?: string; serialNumber?: string; locationId?: string; location?: string; departmentId?: string; department?: string;
-  custodianId?: string; custodian?: string; warrantyExpiry?: string; isArchived: boolean;
+  custodianId?: string; custodian?: string; warrantyExpiry?: string; isArchived: boolean; photoId?: string;
 };
 export type AssetDetail = {
   summary: Asset; description?: string; notes?: string; parentId?: string; purchaseDate?: string; purchasePrice?: number; currency?: string; supplierId?: string; supplier?: string;

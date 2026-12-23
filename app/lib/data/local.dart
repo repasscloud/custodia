@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:http/http.dart' as http;
 import 'package:sqlite3/sqlite3.dart';
@@ -32,6 +33,11 @@ CREATE TABLE attachments(id TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1
 CREATE TABLE history(id INTEGER PRIMARY KEY, recordId TEXT NOT NULL, at TEXT NOT NULL, action TEXT NOT NULL, changes TEXT);
 CREATE INDEX historyRecord ON history(recordId, id);
 ''',
+  // Version 2. Small pictures are kept apart, so a list never reads full-size photos.
+  '''
+ALTER TABLE assets ADD COLUMN mainPhotoId TEXT;
+CREATE TABLE thumbnails(id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, content BLOB NOT NULL);
+''',
 ];
 
 const _statuses = [
@@ -46,7 +52,9 @@ const _statuses = [
 ];
 
 const _summary = '''
-SELECT a.*, c.name category, s.name status, s.kind statusKind, l.name location, d.name department, p.name custodian, v.name supplier
+SELECT a.*, c.name category, s.name status, s.kind statusKind, l.name location, d.name department, p.name custodian, v.name supplier,
+  ifnull((SELECT m.id FROM attachments m WHERE m.id = a.mainPhotoId),
+    (SELECT f.id FROM attachments f WHERE f.assetId = a.id AND f.contentType LIKE 'image/%' ORDER BY f.createdAt, f.id LIMIT 1)) photoId
 FROM assets a JOIN categories c ON c.id = a.categoryId JOIN statuses s ON s.id = a.statusId LEFT JOIN locations l ON l.id = a.locationId
 LEFT JOIN departments d ON d.id = a.departmentId LEFT JOIN people p ON p.id = a.custodianId LEFT JOIN suppliers v ON v.id = a.supplierId''';
 
@@ -311,6 +319,7 @@ class LocalServer extends http.BaseClient {
     ],
     ('POST', ['assets', final id, 'attachments']) => _attach(id, body),
     ('POST', ['assets', final id, final action]) => _act(id, version, action, body),
+    ('POST', ['attachments', final id, 'main']) => _makeMain(id, version),
     ('GET', ['attachments', final id, 'content' || 'thumbnail']) => _one('SELECT content FROM attachments WHERE id = ?', [id])['content'],
     ('DELETE', ['attachments', final id]) => _detach(id, version),
     ('GET', ['people']) => _people(query),
@@ -512,7 +521,7 @@ class LocalServer extends http.BaseClient {
       'serialNumber',
       'locationId',
       'location', //
-      'departmentId', 'department', 'custodianId', 'custodian', 'warrantyExpiry', 'updatedAt',
+      'departmentId', 'department', 'custodianId', 'custodian', 'warrantyExpiry', 'updatedAt', 'photoId',
     ])
       key: a[key],
     'isArchived': a['archivedAt'] != null,
@@ -793,6 +802,28 @@ class LocalServer extends http.BaseClient {
 
   Uint8List picture(String id) => _one('SELECT content FROM attachments WHERE id = ?', [id])['content'];
 
+  /// A small copy for lists, made the first time it is needed.
+  Future<Uint8List> thumbnail(String id) async {
+    final kept = _db.select('SELECT content FROM thumbnails WHERE id = ?', [id]).firstOrNull;
+    if (kept != null) return kept['content'];
+    final buffer = await ui.ImmutableBuffer.fromUint8List(picture(id));
+    final codec = await ui.instantiateImageCodecWithSize(
+      buffer,
+      getTargetSize: (width, height) {
+        const edge = 320;
+        if (width <= edge && height <= edge) return ui.TargetImageSize(width: width, height: height);
+        return width > height ? const ui.TargetImageSize(width: edge) : const ui.TargetImageSize(height: edge);
+      },
+    );
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+    image.dispose();
+    // The photo may have been deleted, or the register replaced, while this was being made.
+    _db.execute('INSERT OR IGNORE INTO thumbnails(id, content) SELECT id, ? FROM attachments WHERE id = ?', [bytes, id]);
+    return bytes;
+  }
+
   static Json _attachment(Row a) => {...a, 'hasThumbnail': (a['contentType'] as String).startsWith('image/'), 'addedBy': null};
 
   Json _attach(String assetId, Json b) {
@@ -825,6 +856,15 @@ class LocalServer extends http.BaseClient {
     });
     _record(assetId, 'attachment_added');
     return _attachment(_one('SELECT $columns FROM attachments WHERE id = ?', [id]));
+  }
+
+  Json _makeMain(String id, int? version) {
+    final a = _one('SELECT assetId, version, contentType FROM attachments WHERE id = ?', [id]);
+    _match(a, version);
+    if (!(a['contentType'] as String).startsWith('image/')) throw invalid('Only a photo can be the main photo.');
+    _db.execute('UPDATE assets SET mainPhotoId = ? WHERE id = ?', [id, a['assetId']]);
+    _record(a['assetId'], 'main_photo_chosen');
+    return {'id': id, 'version': version};
   }
 
   Object? _detach(String id, int? version) {

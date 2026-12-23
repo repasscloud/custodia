@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:custodia/data/assets.dart';
 import 'package:custodia/data/session.dart';
 import 'package:custodia/main.dart';
 import 'package:custodia/ui/common.dart';
 import 'package:custodia/ui/import_page.dart';
+import 'package:custodia/ui/photos.dart';
 import 'package:custodia/ui/stocktakes_page.dart';
 import 'package:custodia/ui/theme.dart';
 import 'package:file_selector/file_selector.dart';
@@ -89,6 +91,16 @@ void main() {
     await settle(2500);
     expect(find.byType(Dialog), findsNothing);
 
+    if (find.byTooltip('Close').evaluate().isNotEmpty) await tester.tap(find.byTooltip('Close'));
+    // Two photos, so the main one can be changed on the asset.
+    final added = (await session.assets.search(AssetFilter(search: tag))).items.single;
+    for (final color in const [Color(0xFF3B6E8F), Color(0xFFB5533C)]) {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(const Rect.fromLTWH(0, 0, 800, 600), Paint()..color = color);
+      final drawn = await (await recorder.endRecording().toImage(800, 600)).toByteData(format: ui.ImageByteFormat.png);
+      await uploadPhoto(session, added.id, PickedFile('photo.png', drawn!.buffer.asUint8List()));
+    }
+
     await tester.enterText(find.byType(TextField).first, tag);
     await settle();
     expect(find.text('1 found'), findsOneWidget);
@@ -97,6 +109,21 @@ void main() {
     expect(find.text('Added by the app test'), findsWidgets);
     expect(find.textContaining('Created'), findsWidgets);
     await picture('detail');
+    final scroll = find.ancestor(of: find.text('Change status'), matching: find.byType(Scrollable)).first;
+    final photos = find.descendant(of: find.byType(AttachmentsPanel), matching: find.byType(Thumbnail));
+    await tester.scrollUntilVisible(find.byType(AttachmentsPanel), 200, scrollable: scroll);
+    await settle();
+    expect(photos, findsNWidgets(2));
+    await tester.tap(photos.first); // newest first, and the oldest is the main one
+    await settle();
+    await picture('photo');
+    await tester.tap(find.text('Make main photo'));
+    await settle(2000);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect((await session.assets.get(added.id)).row.photoId, isNot(added.photoId));
+    await tester.drag(scroll, const Offset(0, 2000));
+    await settle();
+    await picture('main-photo');
     await tester.tap(find.text('Edit'));
     await settle();
     await tester.enterText(find.widgetWithText(TextFormField, 'Model'), 'Mark 2');

@@ -26,6 +26,7 @@
 - `POST /api/assets/scan` takes whatever a scanner read (a Custodia label, asset tag or serial number) and returns the matching assets the user may see. The address inside a scanned label is never opened.
 - `POST /api/labels/print` returns printable HTML, or PDF when a converter is configured. Set `PublicUrl` to your web address to make labels open the web app from an ordinary phone camera; without it, labels hold only an ID.
 - `POST /api/assets/{id}/attachments` accepts JPEG, PNG and WebP photos and PDF documents up to 20 MB. Photos are re-encoded as JPEG, which removes GPS and other hidden metadata, and reduced to 4096 pixels. Send a new `uploadId` per photo and reuse it when retrying, so a photo is never added twice. HEIC is refused: convert it on the phone first.
+- Each asset in a list or detail reply has a `photoId`: its main photo, or null. This is the first photo added until `POST /api/attachments/{id}/main` chooses another. Load the small copy from `/api/attachments/{photoId}/thumbnail`.
 - Stocktakes go `InProgress`, `Review`, `Completed`. The expected list is fixed at the start. Nothing in the register changes until someone with approval permission completes it, and assets moved since the count are skipped and reported.
 
 ## Loans, checklists and maintenance

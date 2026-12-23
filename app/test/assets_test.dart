@@ -4,6 +4,7 @@ import 'package:custodia/data/session.dart';
 import 'package:custodia/main.dart';
 import 'package:custodia/ui/asset_detail.dart';
 import 'package:custodia/ui/theme.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fakes.dart';
 
 Session? _session;
+
+class _Files extends FileSelectorPlatform {
+  @override
+  Future<XFile?> openFile({List<XTypeGroup>? acceptedTypeGroups, String? initialDirectory, String? confirmButtonText}) async =>
+      XFile.fromData(base64Decode(_png), name: 'front.png', path: 'front.png');
+}
+
+const _png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 /// Stops the heartbeat before the framework checks for leftover timers.
 void screenTest(String name, Future<void> Function(WidgetTester) body) => testWidgets(name, (tester) async {
@@ -138,6 +147,46 @@ void main() {
     expect(find.text('Asset tag IT-1 is already used.'), findsNWidgets(2));
     expect(find.text('Spare laptop'), findsOneWidget);
   });
+
+  testWidgets('a photo that fails to upload is tried again without adding the asset twice', (tester) async {
+    FileSelectorPlatform.instance = _Files();
+    var tries = 0;
+    final server = FakeServer()
+      ..permissions = const ['assets.read', 'assets.write', 'attachments.write', 'structure.read']
+      ..replies['POST /api/assets'] = ((_) => {'id': 'asset-1', 'version': 1})
+      ..replies['POST /api/assets/asset-1/attachments'] = ((_) =>
+          ++tries == 1 ? FakeServer.refuse(503, 'busy', 'The server is busy.') : {'id': 'p1'})
+      ..replies['GET /api/assets/asset-1'] = ((_) => FakeServer.refuse(404, 'not_found', 'Gone'));
+    await open(tester, server);
+    await tester.tap(find.widgetWithText(FilledButton, 'Add asset'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add photo'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Chosen photo'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Asset tag'), 'IT-1');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Spare laptop');
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.widgetWithText(InputDecorator, 'Category')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Computers').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.widgetWithText(FilledButton, 'Add asset')));
+    await tester.pumpAndSettle();
+    expect(find.text('The server is busy.'), findsOneWidget);
+    await tester.tap(find.text('Try the photo again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(server.requests.where((r) => r.method == 'POST' && r.url.path == '/api/assets'), hasLength(1));
+    final ids = [
+      for (final r in server.requests)
+        if (r.url.path.endsWith('/attachments') && r.method == 'POST')
+          RegExp('name="uploadId"\\s+([0-9a-f-]+)').firstMatch(latin1.decode(r.bodyBytes))!.group(1),
+    ];
+    expect(ids, hasLength(2));
+    expect(ids.toSet(), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    _session?.dispose();
+    _session = null;
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   screenTest('read-only users are not offered changes', (tester) async {
     final server = FakeServer()..permissions = const ['assets.read', 'structure.read'];

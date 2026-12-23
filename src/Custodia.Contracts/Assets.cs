@@ -14,7 +14,7 @@ public sealed record AssetSummary(
     Guid Id, int Version, string Tag, string Name, Guid CategoryId, string Category, Guid StatusId, string Status,
     string StatusKind, string Condition, string? Manufacturer, string? Model, string? SerialNumber, Guid? LocationId,
     string? Location, Guid? DepartmentId, string? Department, Guid? CustodianId, string? Custodian,
-    DateOnly? WarrantyExpiry, DateTimeOffset UpdatedAt, bool IsArchived);
+    DateOnly? WarrantyExpiry, DateTimeOffset UpdatedAt, bool IsArchived, Guid? PhotoId);
 
 public sealed record AssetFieldValue(Guid FieldId, string Name, string Type, string Value);
 public sealed record AssetDetail(
