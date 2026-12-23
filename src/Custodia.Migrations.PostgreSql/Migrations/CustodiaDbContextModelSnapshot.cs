@@ -1283,6 +1283,43 @@ namespace Custodia.Migrations.PostgreSql.Migrations
                     b.ToTable("Departments");
                 });
 
+            modelBuilder.Entity("Custodia.Domain.Organisation.DirectorySync", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Added")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Left")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("OrganisationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Problem")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Updated")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StartedAt");
+
+                    b.HasIndex("OrganisationId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("DirectorySyncs");
+                });
+
             modelBuilder.Entity("Custodia.Domain.Organisation.Location", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1355,6 +1392,10 @@ namespace Custodia.Migrations.PostgreSql.Migrations
                     b.Property<Guid?>("DepartmentId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("DirectoryId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Email")
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)");
@@ -1384,6 +1425,9 @@ namespace Custodia.Migrations.PostgreSql.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DepartmentId");
+
+                    b.HasIndex("OrganisationId", "DirectoryId")
+                        .IsUnique();
 
                     b.HasIndex("OrganisationId", "ExternalId");
 
@@ -1982,6 +2026,15 @@ namespace Custodia.Migrations.PostgreSql.Migrations
                         .WithMany()
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Custodia.Domain.Organisation.DirectorySync", b =>
+                {
+                    b.HasOne("Custodia.Domain.Organisation.Organisation", null)
+                        .WithMany()
+                        .HasForeignKey("OrganisationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Custodia.Domain.Organisation.Location", b =>

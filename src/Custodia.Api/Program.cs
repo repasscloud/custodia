@@ -18,6 +18,7 @@ using Custodia.Infrastructure.Custody;
 using Custodia.Infrastructure.Email;
 using Custodia.Infrastructure.Importing;
 using Custodia.Infrastructure.Microsoft365;
+using Custodia.Infrastructure.People;
 using Custodia.Infrastructure.Persistence;
 using Custodia.Infrastructure.Reminders;
 using Custodia.Infrastructure.Settings;
@@ -40,6 +41,7 @@ builder.Services.AddSingleton(EmailSettings.Read(builder.Configuration)).AddTran
 builder.Services.AddHttpClient<MicrosoftGraph>(c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<ISecretProtector, SecretProtector>().AddScoped<SettingsStore>();
 builder.Services.AddScoped<ReminderService>().AddScoped<ReminderDigest>().AddHostedService<ReminderWorker>();
+builder.Services.AddScoped<DirectoryImport>().AddScoped<DailyDirectorySync>().AddHostedService<DirectoryWorker>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddRateLimiter(o =>
@@ -90,6 +92,7 @@ app.MapMaintenance();
 app.MapReports();
 app.MapStocktakes();
 app.MapSettings();
+app.MapDirectory();
 app.MapWebApp();
 
 app.Run();

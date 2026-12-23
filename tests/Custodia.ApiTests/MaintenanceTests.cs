@@ -160,6 +160,15 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
         Assert.Equal([true, false, false, false], due!.Select(d => d.IsOverdue));
         Assert.Equal(2, (await manager.GetFromJsonAsync<List<ReminderDto>>("/api/reminders?days=5", Ct))!.Count);
         Assert.Contains((await _admin.GetFromJsonAsync<List<ReminderDto>>("/api/reminders", Ct))!, d => d.AssetId == other);
+
+        // Someone inactive who still holds an asset comes before anything overdue.
+        await using (var db = api.Database.Open())
+        {
+            (await db.People.SingleAsync(p => p.Id == person.Id, Ct)).IsActive = false;
+            await db.SaveChangesAsync(Ct);
+        }
+        Assert.Equal(["Leaver", "Maintenance"], (await manager.GetFromJsonAsync<List<ReminderDto>>("/api/reminders?days=30", Ct))!.Take(2).Select(d => d.Type));
+        Assert.DoesNotContain((await (await api.As("Department Manager", await Node("departments"))).GetFromJsonAsync<List<ReminderDto>>("/api/reminders?days=30", Ct))!, d => d.Type == "Leaver");
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsJsonAsync("/api/maintenance/jobs", new OpenJobRequest(asset, Kind: "Repair", Title: "X"), Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await (await api.As("Maintenance Officer", mine)).PostAsJsonAsync("/api/maintenance/jobs", new OpenJobRequest(other, Kind: "Repair", Title: "X"), Ct)).StatusCode);
     }

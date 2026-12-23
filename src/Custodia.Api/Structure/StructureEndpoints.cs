@@ -117,7 +117,7 @@ public static class StructureEndpoints
 
     private static void MapPeople(IEndpointRouteBuilder app)
     {
-        Expression<Func<Person, PersonDto>> map = p => new PersonDto(p.Id, p.Version, p.Name, p.Email, p.ExternalId, p.DepartmentId, p.IsActive);
+        Expression<Func<Person, PersonDto>> map = p => new PersonDto(p.Id, p.Version, p.Name, p.Email, p.ExternalId, p.DepartmentId, p.IsActive, p.DirectoryId != null);
         var people = app.MapGroup("/api/people").WithTags("People");
 
         // Paged, because a university may have tens of thousands of people.

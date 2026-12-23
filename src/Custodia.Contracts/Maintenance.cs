@@ -11,5 +11,5 @@ public sealed record CompleteJobRequest(DateOnly CompletedOn, string Outcome = "
 public sealed record MaintenanceJobDto(Guid Id, int Version, Guid AssetId, string AssetTag, string AssetName, Guid? PlanId, string Kind, string Status, string Title,
     string? Supplier, string? Notes, DateTimeOffset OpenedAt, DateOnly? CompletedOn, string? Outcome, decimal? Cost, string? Currency, string? Reference, DateOnly? ValidUntil);
 
-/// <param name="Type">Maintenance, Warranty, Loan or Checklist.</param>
+/// <param name="Type">Maintenance, Warranty, Loan, Checklist or Leaver (someone inactive who still holds the asset).</param>
 public sealed record ReminderDto(string Type, Guid RecordId, Guid? AssetId, string? AssetTag, string Title, DateOnly Due, bool IsOverdue);

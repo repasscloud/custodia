@@ -1,7 +1,23 @@
 namespace Custodia.Contracts;
 
 /// <param name="CanKeepSecrets">False when the server has no folder for its encryption key, so passwords cannot be saved.</param>
-public sealed record ServerSettingsDto(bool CanKeepSecrets, EmailSettingsDto Email, StorageSettingsDto Storage, SsoSettingsDto SingleSignOn);
+public sealed record ServerSettingsDto(bool CanKeepSecrets, EmailSettingsDto Email, StorageSettingsDto Storage, SsoSettingsDto SingleSignOn, DirectorySettingsDto Directory);
+
+public sealed record DirectoryGroupDto(string Id, string Name);
+/// <param name="Problem">Why nothing was changed, or null if it worked.</param>
+public sealed record DirectoryRunDto(DateTimeOffset At, bool Daily, int Added, int Updated, int Left, string? Problem);
+public sealed record DirectorySettingsDto(int Version, string? TenantId, string? ClientId, bool HasSecret, bool Daily, IReadOnlyList<DirectoryGroupDto> Groups, DirectoryRunDto? LastRun);
+/// <param name="Secret">Blank keeps the saved one, if the directory and application are unchanged.</param>
+public sealed record DirectorySettingsInput(string TenantId, string ClientId, string? Secret = null, bool Daily = false, IReadOnlyList<DirectoryGroupDto>? Groups = null);
+/// <param name="Action">Add, Link (someone already in Custodia), Update, Return or Leave.</param>
+/// <param name="AssetsHeld">For people who left, how many assets they still have.</param>
+public sealed record DirectoryChangeDto(string Action, string Name, string? Email, int AssetsHeld);
+/// <param name="Token">Send it to import exactly these changes.</param>
+/// <param name="Changes">The first 200. The counts cover all of them.</param>
+/// <param name="Unclear">People who match more than one person in Custodia, and are left alone.</param>
+public sealed record DirectoryPreviewDto(string Token, int Found, int Add, int Link, int Update, int Return, int Leave, int LeaversWithAssets,
+    IReadOnlyList<DirectoryChangeDto> Changes, IReadOnlyList<string> Unclear, IReadOnlyList<string> UnknownDepartments);
+public sealed record DirectoryImportRequest(string Token);
 
 /// <param name="Group">Exactly what the provider sends: an object ID from Entra ID, usually a name from Okta.</param>
 /// <param name="DepartmentId">Limits the group to one department and those below it.</param>

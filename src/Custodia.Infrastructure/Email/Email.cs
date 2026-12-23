@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using Custodia.Domain.Common;
 using Custodia.Infrastructure.Microsoft365;
 using MailKit;
@@ -15,7 +14,7 @@ namespace Custodia.Infrastructure.Email;
 [JsonConverter(typeof(JsonStringEnumConverter<EmailMethod>))]
 public enum EmailMethod { Off, Smtp, Microsoft365 }
 
-public sealed partial record EmailSettings
+public sealed record EmailSettings
 {
     public EmailMethod Method { get; init; }
     public string? Host { get; init; }
@@ -51,7 +50,7 @@ public sealed partial record EmailSettings
         if (Days is < 0 or > 366) throw new DomainException("The days ahead must be from 0 to 366.", "Days");
         if (Method == EmailMethod.Microsoft365)
         {
-            if (!DirectoryId().IsMatch(TenantId ?? "")) throw new DomainException("Enter the directory (tenant) ID from Entra ID.", "TenantId");
+            if (!MicrosoftApp.IsDirectoryId(TenantId)) throw new DomainException("Enter the directory (tenant) ID from Entra ID.", "TenantId");
             if (!Guid.TryParse(ClientId, out _)) throw new DomainException("Enter the application (client) ID from Entra ID.", "ClientId");
             if (string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the client secret.", "Secret");
             return this with { Host = null, UserName = null };
@@ -78,8 +77,6 @@ public sealed partial record EmailSettings
             Security = Text("Security") is { } text ? Enum.Parse<SecureSocketOptions>(text, ignoreCase: true) : SecureSocketOptions.StartTls,
         };
     }
-
-    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.-]{3,250}$")] private static partial Regex DirectoryId();
 
     /// <summary>Never the secret, even in a log.</summary>
     public override string ToString() => $"{Method} {Host ?? TenantId}";

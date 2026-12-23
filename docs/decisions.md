@@ -18,6 +18,7 @@
 - Settled in [ADR 0001](adr/0001-foundation-decisions.md), [0002 seats](adr/0002-concurrent-seats.md) and [0003 reports](adr/0003-custom-reports.md): API built first, one seat per person, React/Vite webapp, customer-authored reports without raw SQL.
 - The API image contains the web app and serves it at `/` from the same address, with a strict content security policy. A web sign-in lasts for one browser tab.
 - Single sign-on uses OpenID Connect only. Access comes from the provider's groups, accounts link by the provider's permanent ID and never by email, and one administrator with a password must always remain.
+- Importing people from Entra ID creates people who can hold assets, never logins. Leavers become inactive and are never deleted. A doubtful answer from Microsoft changes nothing.
 
 ## Proposed / open
 - Initial DB support PG and SQL Server; MySQL/MariaDB/Oracle/Db2 after tested.

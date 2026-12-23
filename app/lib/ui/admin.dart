@@ -314,7 +314,11 @@ class _PeopleTabState extends State<_PeopleTab> {
         Future<void> edit([Person? p]) async {
           if (await askAndSave(
             context,
-            title: p == null ? 'Add person' : 'Edit ${p.name}',
+            title: p == null
+                ? 'Add person'
+                : p.fromDirectory
+                ? 'Edit ${p.name} (the next Entra ID import replaces changes)'
+                : 'Edit ${p.name}',
             action: p == null ? 'Add person' : 'Save changes',
             asks: [
               Ask.text('name', 'Name', initial: p?.name, required: true),
@@ -355,7 +359,9 @@ class _PeopleTabState extends State<_PeopleTab> {
               ListTile(
                 dense: true,
                 title: Text(p.name, style: TextStyle(color: p.isActive ? null : Palette.done)),
-                subtitle: Text([p.email, p.externalId, if (!p.isActive) 'inactive'].nonNulls.join(', ')),
+                subtitle: Text(
+                  [p.email, p.externalId, if (p.fromDirectory) 'from Entra ID', if (!p.isActive) 'inactive'].nonNulls.join(', '),
+                ),
                 onTap: write ? () => edit(p) : null,
               ),
           ],

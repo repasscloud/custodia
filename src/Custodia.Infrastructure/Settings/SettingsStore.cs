@@ -2,6 +2,7 @@ using System.Text.Json;
 using Custodia.Domain.Settings;
 using Custodia.Infrastructure.Access;
 using Custodia.Infrastructure.Email;
+using Custodia.Infrastructure.People;
 using Custodia.Infrastructure.Persistence;
 using Custodia.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -26,7 +27,7 @@ public sealed record SavedStorage(S3Settings? Current, IReadOnlyList<S3Settings>
 /// <summary>Settings saved in the app. Settings in the server's environment take priority over these.</summary>
 public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets, EmailSettings serverEmail)
 {
-    private const string Email = "email", Storage = "storage", Sso = "sso";
+    private const string Email = "email", Storage = "storage", Sso = "sso", People = "directory";
 
     public bool EmailIsManaged => serverEmail.Host is not null;
     public async Task<EmailSettings> EmailAsync(CancellationToken ct) => EmailIsManaged ? serverEmail : (await SavedEmailAsync(ct)).Value ?? new();
@@ -50,6 +51,14 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
     }
 
     public Task SaveAsync(Guid organisationId, SsoSettings settings, CancellationToken ct) => Save(organisationId, Sso, settings with { Secret = null }, settings.Secret, ct);
+
+    public async Task<Saved<DirectorySettings>> SavedDirectoryAsync(CancellationToken ct)
+    {
+        var saved = await Load<DirectorySettings>(People, ct);
+        return saved with { Value = saved.Value is null ? null : saved.Value with { Secret = saved.Secret } };
+    }
+
+    public Task SaveAsync(Guid organisationId, DirectorySettings settings, CancellationToken ct) => Save(organisationId, People, settings with { Secret = null }, settings.Secret, ct);
 
     /// <summary>A bucket whose secret can no longer be read comes back with an access key and no secret.</summary>
     public async Task<Saved<SavedStorage>> SavedStorageAsync(CancellationToken ct)

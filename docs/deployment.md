@@ -131,6 +131,26 @@ People can sign in to the desktop, mobile and web apps with their work account f
 
 If someone is refused, the audit history has an `sso_refused` entry that shows which groups the provider sent.
 
+## People from Entra ID (optional)
+Brings in the people who hold assets, so nobody has to type them. It does not create logins or use seats. Set it up in the app under **Server settings**, as an administrator who is not limited to one department.
+
+1. In Entra ID, register an app for this directory only. You can also use the one for sign-in or email.
+2. Under **API permissions**, add these **application** permissions for Microsoft Graph, then grant admin consent. All only read.
+   - `User.Read.All`, for names, email, employee numbers, departments and whether an account is on.
+   - `GroupMember.Read.All`, for the list of groups and who is in them.
+3. Create a client secret and note its expiry date.
+4. In Custodia, enter the directory ID, application ID and secret, then choose groups. People in groups inside those groups are included.
+5. Choose **Preview import**, check the changes, then import. If anything changes in between, Custodia asks you to preview again.
+
+**What it does.**
+- Someone already in Custodia is linked by employee number, or else by email. If that matches more than one person, they are skipped and listed.
+- After that, Entra ID decides their name, email, employee number, department and whether they are active. A blank in Entra ID does not erase what Custodia has.
+- Departments match by name. Custodia does not create missing ones; the preview lists them.
+- People who leave the groups, or whose account is turned off, become inactive. They are never deleted. If they still hold assets, those stay with them and show under **Needs attention** and in the daily email until someone returns them.
+- People you typed in yourself, and who are not in the groups, are left alone.
+
+**Every night.** Turn on **Import every night** to run it from 02:00 in the server's [time zone](#time-zone). It changes nothing if Microsoft's answer is incomplete, or if more than three people and more than a fifth of the imported people would become inactive. The reason shows under **Server settings**, where you can preview the import and confirm it.
+
 ## Time zone
 Set `Organisation__TimeZone` to your own zone, such as `Australia/Adelaide`. Due dates, reminders and report times use it. The default is UTC. An unknown name stops the server at startup.
 

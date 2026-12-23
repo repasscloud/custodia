@@ -141,7 +141,7 @@ class _Reminders extends StatelessWidget {
                       SizedBox(
                         width: 96,
                         child: Text(
-                          r.isOverdue ? 'Overdue' : showDate(r.due),
+                          r.type == 'Leaver' ? 'Has left' : (r.isOverdue ? 'Overdue' : showDate(r.due)),
                           style: TextStyle(color: r.isOverdue ? Palette.bad : Palette.quiet),
                         ),
                       ),
