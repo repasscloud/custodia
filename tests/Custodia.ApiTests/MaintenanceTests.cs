@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Text;
 using Custodia.Contracts;
 using Custodia.Infrastructure.Persistence;
+using Custodia.Infrastructure.Email;
 using Custodia.Infrastructure.Reminders;
 using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
@@ -168,7 +168,7 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
     {
         public List<string> Sent { get; } = [];
         public bool Broken { get; set; }
-        public async Task SendAsync(string subject, string text, CancellationToken ct)
+        public async Task SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
         {
             await Task.Delay(100, ct);
             if (Broken) throw new IOException("mail server down");
@@ -185,7 +185,8 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
         {
             await using var db = api.Database.Open();
             var calendar = new OrganisationCalendar(TimeProvider.System, TimeZoneInfo.Utc);
-            return await new ReminderDigest(db, new ReminderService(db, calendar), calendar, outbox, new SmtpSettings(), TimeProvider.System).SendAsync(Ct);
+            return await new ReminderDigest(db, new ReminderService(db, calendar), calendar, outbox, TimeProvider.System).SendAsync(
+                new EmailSettings { Method = EmailMethod.Smtp, From = "a@example.com", To = "b@example.com" }, Ct);
         }
         await Assert.ThrowsAsync<IOException>(Server);
         outbox.Broken = false;
@@ -197,28 +198,10 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
     [Fact]
     public async Task Email_reaches_a_real_mail_connection()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var received = Task.Run(async () =>
-        {
-            using var client = await listener.AcceptTcpClientAsync(Ct);
-            using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
-            await using var writer = new StreamWriter(client.GetStream()) { AutoFlush = true, NewLine = "\r\n" };
-            var all = new StringBuilder();
-            await writer.WriteLineAsync("220 test");
-            for (var inBody = false; await reader.ReadLineAsync(Ct) is { } line;)
-            {
-                all.AppendLine(line);
-                if (inBody) { if (line == ".") { inBody = false; await writer.WriteLineAsync("250 ok"); } }
-                else if (line == "DATA") { inBody = true; await writer.WriteLineAsync("354 go"); }
-                else if (line == "QUIT") { await writer.WriteLineAsync("221 bye"); break; }
-                else await writer.WriteLineAsync("250 ok");
-            }
-            return all.ToString();
-        }, Ct);
-        var settings = new SmtpSettings { Host = "127.0.0.1", Port = ((IPEndPoint)listener.LocalEndpoint).Port, Security = SecureSocketOptions.None, From = "custodia@example.com", To = "a@example.com, b@example.com" };
-        await new SmtpEmailSender(settings).SendAsync("Subject here", "Body here", Ct);
-        var text = await received;
+        using var server = new MailServer();
+        var settings = new EmailSettings { Method = EmailMethod.Smtp, Host = "127.0.0.1", Port = server.Port, Security = SecureSocketOptions.None, From = "custodia@example.com" };
+        await new EmailSender(null!).SendAsync(settings, "a@example.com, b@example.com", "Subject here", "Body here", Ct);
+        var text = await server.Received;
         Assert.All(new[] { "Subject here", "Body here", "RCPT TO:<a@example.com>", "RCPT TO:<b@example.com>" }, part => Assert.Contains(part, text));
     }
 }

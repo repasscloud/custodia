@@ -23,6 +23,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |
 | Stocktakes, reminders, daily email | API and app |
 | Loans, checklists, kits and maintenance as searchable, filtered tables | API and app |
+| Email and storage set up in the app, with encrypted passwords | API and app |
 | Files in a server folder, a mounted network share, or S3-compatible storage | API |
 | [Standalone register](standalone.md) with backup | Windows and macOS app |
 | Docker deployment, separate database upgrades | PostgreSQL and SQL Server |
@@ -42,7 +43,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - The Windows app is built on every change, but nobody has used it.
 - Camera scanning and taking photos on a real phone. Simulators have no usable camera.
 - Labels on a real printer. A barcode reader read them from the PDF.
-- Email through a real mail server; only a local test server was used.
+- Email through a real mail service. SMTP was tested with a local server, and Microsoft 365 with imitated replies only.
 - Files on Amazon S3 itself or on an SMB share. S3 storage was tested against RustFS, a compatible server, in every test run.
 - Safari, Firefox and screen readers.
 - Restoring a server backup from start to finish, and long-running load.

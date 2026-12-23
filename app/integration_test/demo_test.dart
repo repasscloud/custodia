@@ -215,6 +215,19 @@ void main() {
       await settle();
     }
 
+    await go('Server settings');
+    await tester.tap(find.text('Test storage'));
+    await settle(2000);
+    expect(find.textContaining('Storage works'), findsOneWidget);
+    await picture('server');
+    await tester.tap(find.text('Set up email'));
+    await settle();
+    await tester.tap(find.text('Mailgun'));
+    await settle();
+    await picture('email');
+    await tester.tap(find.text('Cancel'));
+    await settle();
+
     // The system's file window cannot be driven from a test, so the file is handed over directly.
     final sheet = 'Asset tag,Name,Category\n$tag-A,Imported by the app test,Laptop\n';
     await tester.pumpWidget(

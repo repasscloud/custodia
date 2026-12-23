@@ -11,6 +11,7 @@ import 'import_page.dart';
 import 'maintenance_page.dart';
 import 'reports_page.dart';
 import 'scan.dart';
+import 'server_page.dart';
 import 'stocktakes_page.dart';
 import 'theme.dart';
 
@@ -32,6 +33,7 @@ final destinations = <Destination>[
   (name: 'Setup', icon: Icons.tune, needs: 'structure.read', on: On.both, page: () => const SetupPage()),
   (name: 'Backup', icon: Icons.save_outlined, needs: null, on: On.computer, page: () => const BackupPage()),
   (name: 'Users and seats', icon: Icons.admin_panel_settings_outlined, needs: 'users.manage', on: On.server, page: () => const UsersPage()),
+  (name: 'Server settings', icon: Icons.dns_outlined, needs: 'system.manage', on: On.server, page: () => const ServerPage()),
 ];
 
 /// A sidebar on computers and tablets; a bottom bar on phones, with everything past the fourth item under More.

@@ -47,7 +47,7 @@ public sealed class S3Store : IFileStore, IDisposable
         _settings = settings.Checked();
         var config = new AmazonS3Config
         {
-            Timeout = TimeSpan.FromSeconds(60), MaxErrorRetry = 2,
+            Timeout = TimeSpan.FromSeconds(60), ConnectTimeout = TimeSpan.FromSeconds(5), MaxErrorRetry = 2,
             // Many compatible services do not know Amazon's newer checksums.
             RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
             ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,

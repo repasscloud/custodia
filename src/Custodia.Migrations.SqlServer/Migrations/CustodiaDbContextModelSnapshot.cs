@@ -1402,6 +1402,44 @@ namespace Custodia.Migrations.SqlServer.Migrations
                     b.ToTable("ReportSettings");
                 });
 
+            modelBuilder.Entity("Custodia.Domain.Settings.ServerSetting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<Guid>("OrganisationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Secret")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Values")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganisationId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("ServerSettings");
+                });
+
             modelBuilder.Entity("Custodia.Domain.Stocktakes.Stocktake", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1924,6 +1962,15 @@ namespace Custodia.Migrations.SqlServer.Migrations
                 });
 
             modelBuilder.Entity("Custodia.Domain.Reporting.ReportSetting", b =>
+                {
+                    b.HasOne("Custodia.Domain.Organisation.Organisation", null)
+                        .WithMany()
+                        .HasForeignKey("OrganisationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Custodia.Domain.Settings.ServerSetting", b =>
                 {
                     b.HasOne("Custodia.Domain.Organisation.Organisation", null)
                         .WithMany()

@@ -36,6 +36,7 @@ services:
   api:
     <<: *custodia
     ports: ['127.0.0.1:8080:8080']
-    # The container runs as user 1654, which must be able to write to ./data/files and ./data/reports.
-    volumes: ['./config:/config:ro', './data/files:/data/files', './data/reports:/data/reports']
+    # The container runs as user 1654, which must be able to write to ./data/files, ./data/reports and ./data/keys.
+    # ./data/keys holds the key for passwords saved in the app. Back it up, but not beside the database backup.
+    volumes: ['./config:/config:ro', './data/files:/data/files', './data/reports:/data/reports', './data/keys:/data/keys']
     depends_on: { db: { condition: service_healthy } }

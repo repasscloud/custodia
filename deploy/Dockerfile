@@ -22,12 +22,13 @@ COPY --from=build /out/ ./
 COPY --from=web /web/dist/ api/wwwroot/
 # Kerberos library: used by the database drivers, which log an error at startup without it.
 RUN apt-get update && apt-get install -y --no-install-recommends libgssapi-krb5-2 && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /data/files /data/reports /config && chown -R $APP_UID /data
+RUN mkdir -p /data/files /data/reports /data/keys /config && chown -R $APP_UID /data
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     ASPNETCORE_CONTENTROOT=/app/api \
     Licence__FilePath=/config/licence.json \
     Storage__RootPath=/data/files \
-    Reports__RootPath=/data/reports
+    Reports__RootPath=/data/reports \
+    Secrets__KeyPath=/data/keys
 USER $APP_UID
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s CMD ["bash","-c","exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; head -1 <&3 | grep -q ' 200 '"]

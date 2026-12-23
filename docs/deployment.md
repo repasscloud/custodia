@@ -46,7 +46,7 @@ First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASS
 No release image has been published yet.
 
 ## File storage
-Photos, PDFs and uploaded spreadsheets go to one of these. Changing it affects **new files only**: each file remembers where it is, so older ones keep opening while their storage is still set up.
+Photos, PDFs and uploaded spreadsheets go to one of these. Choose in the app under **Server settings**, or with the settings below. Changing it affects **new files only**: each file remembers where it is, so older ones keep opening while their storage is still set up.
 
 **Server folder (default).** Files go to `Storage__RootPath`, which is `/data/files` in the container. Include it in your backups.
 
@@ -81,12 +81,32 @@ The container runs as user 1654, so the share must be writable by that user ID. 
 | `Storage__S3__AllowHttp` | `true` allows an address without HTTPS. Private networks only |
 
 - Keep the `/data/files` volume after switching. Older files are still there.
-- To change buckets, move the old values to `Storage__Older__0__Bucket`, `Storage__Older__0__Region` and so on. To go back to the folder, set the provider to `FileSystem` and leave the `Storage__S3__` values.
+- To change buckets with environment settings, move the old values to `Storage__Older__0__Bucket`, `Storage__Older__0__Region` and so on. To go back to the folder, set the provider to `FileSystem` and leave the `Storage__S3__` values.
 - Back up the bucket and the database together. Turning on versioning in the bucket protects against accidental deletion.
 - If storage cannot be reached, photos fail with a clear message and the rest of Custodia keeps working.
 
-## Reminder email (optional)
-Custodia can send one plain-text email a day through your own mail server. Set `Reminders__Host`, `Reminders__From` and `Reminders__To` (comma separated). Optional: `Reminders__Port` (587), `Reminders__Security` (`StartTls`, `SslOnConnect` or `None`), `Reminders__UserName`, `Reminders__Password`, `Reminders__Hour` (7, in your time zone) and `Reminders__Days` (14). With several API servers, only one email is sent. Without these settings nothing is sent, and reminders still appear in the apps.
+## Settings in the app
+System administrators can set up email and file storage in the desktop or mobile app, under **Server settings**. Each has a test button. Changes apply at once, without a restart, and are in the audit history.
+
+- **Environment settings win.** If email or storage is set in the server's environment, the app shows it but cannot change it.
+- **Passwords are encrypted** and never shown again. The key is in the folder set by `Secrets__KeyPath`, which is `/data/keys` in the container.
+- **Mount that folder** and let only the container's user (1654) read it. Without a mount, the key is lost when the container is replaced. With several API servers, share it between them.
+- **Back it up separately from the database.** Someone with both can read the passwords. If the key is lost, enter the passwords again; nothing else is affected.
+- An administrator can point storage and email at any address the server can reach, so give the **System Administrator** role only to people you trust with the server.
+
+## Email (optional)
+Custodia can send one plain-text email a day about overdue and upcoming work, through your own mail service. With several API servers, only one email is sent. Without email, reminders still appear in the apps.
+
+**Mail services.** Choose Mailgun, SendGrid, Amazon SES, Postmark or another SMTP server in the app. For Amazon SES, change the region in the server name and use SMTP credentials, not AWS access keys. Verify your sending domain with the service first.
+
+**Microsoft 365.** Use this instead of SMTP, because Microsoft is retiring SMTP passwords.
+1. In Entra ID, register an app and create a client secret. Note its expiry date: email stops when it expires.
+2. Give it permission to send from one mailbox only, with [app roles in Exchange Online](https://learn.microsoft.com/exchange/permissions-exo/application-rbac): the role is `Application Mail.Send`. Changes can take up to two hours.
+3. In Custodia, enter the directory ID, application ID, secret and mailbox.
+
+Granting `Mail.Send` as an application permission in Entra ID also works, but lets the app send as anyone in your organisation. Do not grant both: the wider one applies. For Microsoft's national clouds, set `Microsoft__LoginUrl` and `Microsoft__GraphUrl`.
+
+**From the environment.** SMTP only: `Reminders__Host`, `Reminders__From` and `Reminders__To` (comma separated). Optional: `Reminders__Port` (587), `Reminders__Security` (`StartTls`, `SslOnConnect` or `None`), `Reminders__UserName`, `Reminders__Password`, `Reminders__Hour` (7, in your time zone) and `Reminders__Days` (14).
 
 ## Time zone
 Set `Organisation__TimeZone` to your own zone, such as `Australia/Adelaide`. Due dates, reminders and report times use it. The default is UTC. An unknown name stops the server at startup.

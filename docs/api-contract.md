@@ -37,4 +37,5 @@
 - `POST /api/assets/{id}/maintenance-plans` sets up recurring work; `/api/maintenance/jobs` records it. A job can take the asset out of service and puts it back when finished, unless the outcome is `Failed`.
 - `GET /api/maintenance/plans` and `/api/maintenance/jobs` take `search`, `kind`, `supplierId`, `sort` and `descending`. Plans also take `overdue`, and jobs `status`.
 - `GET /api/reminders?days=30` lists maintenance, warranties, loans and checklists that are overdue or coming up.
+- `/api/settings` reads and changes email and file storage, for system administrators. Passwords are never returned: `hasSecret` says one is saved. Leaving it out keeps it only while the server and account stay the same.
 - Dates follow `Organisation__TimeZone`, for example `Australia/Adelaide` (UTC if not set).
