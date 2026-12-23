@@ -1,105 +1,26 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart' hide Page;
-import 'package:flutter/services.dart';
 
-import '../data/api.dart';
 import '../data/assets.dart';
 import '../data/models.dart';
-import '../data/session.dart';
 import 'asset_detail.dart';
 import 'asset_form.dart';
 import 'common.dart';
 import 'labels.dart';
+import 'table.dart';
 import 'theme.dart';
 
-typedef _Column = ({String title, String? sort, double width, Widget Function(AssetRow) cell});
-
-Widget _plain(String? text) => Text(text ?? '', overflow: TextOverflow.ellipsis, maxLines: 1);
-
-final _columns = <_Column>[
-  (title: 'Tag', sort: 'tag', width: 118, cell: (a) => Align(alignment: Alignment.centerLeft, child: TagLabel(a.tag))),
-  (title: 'Name', sort: 'name', width: 210, cell: (a) => _plain(a.name)),
-  (title: 'Status', sort: 'status', width: 142, cell: (a) => StatusMark(a.status, a.statusKind)),
-  (title: 'Location', sort: 'location', width: 160, cell: (a) => _plain(a.location)),
-  (title: 'Held by', sort: 'custodian', width: 150, cell: (a) => _plain(a.custodian)),
-  (title: 'Category', sort: 'category', width: 120, cell: (a) => _plain(a.category)),
-  (title: 'Serial number', sort: null, width: 140, cell: (a) => _plain(a.serialNumber)),
-  (title: 'Department', sort: null, width: 150, cell: (a) => _plain(a.department)),
-  (title: 'Condition', sort: null, width: 90, cell: (a) => _plain(a.condition)),
-  (title: 'Warranty ends', sort: 'warranty', width: 116, cell: (a) => _plain(showDate(a.warrantyExpiry))),
+final _columns = <TableColumn<AssetRow>>[
+  (title: 'Tag', sort: 'tag', width: 118, grow: false, cell: (a) => tagCell(a.tag)),
+  (title: 'Name', sort: 'name', width: 210, grow: true, cell: (a) => plainCell(a.name)),
+  (title: 'Status', sort: 'status', width: 142, grow: false, cell: (a) => StatusMark(a.status, a.statusKind)),
+  (title: 'Location', sort: 'location', width: 160, grow: false, cell: (a) => plainCell(a.location)),
+  (title: 'Held by', sort: 'custodian', width: 150, grow: false, cell: (a) => plainCell(a.custodian)),
+  (title: 'Category', sort: 'category', width: 120, grow: false, cell: (a) => plainCell(a.category)),
+  (title: 'Serial number', sort: null, width: 140, grow: false, cell: (a) => plainCell(a.serialNumber)),
+  (title: 'Department', sort: null, width: 150, grow: false, cell: (a) => plainCell(a.department)),
+  (title: 'Condition', sort: null, width: 90, grow: false, cell: (a) => plainCell(a.condition)),
+  (title: 'Warranty ends', sort: 'warranty', width: 116, grow: false, cell: (a) => plainCell(showDate(a.warrantyExpiry))),
 ];
-
-/// Holds the filter and the pages fetched so far. Only pages scrolled into view are requested, so a register of any size opens quickly.
-class AssetList extends ChangeNotifier {
-  AssetList(this.assets);
-  static const pageSize = 100;
-  final AssetRepository assets;
-  AssetFilter filter = const AssetFilter();
-  final _rows = <int, AssetRow>{};
-  final _asked = <int>{};
-  final selected = <String, AssetRow>{};
-  int? total;
-  ApiError? error;
-  int _run = 0;
-  bool _gone = false;
-
-  AssetRow? at(int index) {
-    final row = _rows[index];
-    if (row == null) unawaited(_fetch(index ~/ pageSize));
-    return row;
-  }
-
-  Future<void> show(AssetFilter next) {
-    filter = next;
-    selected.clear();
-    return reload();
-  }
-
-  Future<void> reload() {
-    _run++;
-    _rows.clear();
-    _asked.clear();
-    error = null;
-    selected.clear();
-    return _fetch(0);
-  }
-
-  Future<void> _fetch(int page) async {
-    if (!_asked.add(page)) return;
-    final run = _run;
-    try {
-      final found = await assets.search(filter, page: page + 1, pageSize: pageSize);
-      if (run != _run || _gone) return;
-      total = found.total;
-      for (final (i, row) in found.items.indexed) {
-        _rows[page * pageSize + i] = row;
-      }
-    } on ApiError catch (e) {
-      if (run != _run || _gone) return;
-      error = e;
-      _asked.remove(page);
-    }
-    notifyListeners();
-  }
-
-  void toggle(AssetRow row) {
-    if (selected.remove(row.id) == null) selected[row.id] = row;
-    notifyListeners();
-  }
-
-  void selectLoaded(bool all) {
-    selected.clear();
-    if (all) selected.addAll({for (final r in _rows.values) r.id: r});
-    notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _gone = true;
-    super.dispose();
-  }
-}
 
 class AssetsPage extends StatefulWidget {
   const AssetsPage({super.key});
@@ -108,404 +29,114 @@ class AssetsPage extends StatefulWidget {
 }
 
 class _AssetsPageState extends State<AssetsPage> {
-  late final AssetList _list = AssetList(context.session.assets)..reload();
-  final _search = TextEditingController(), _searchFocus = FocusNode(), _gridFocus = FocusNode();
-  final _scroll = ScrollController(), _across = ScrollController();
-  static const _rowHeight = 38.0;
-  Timer? _wait;
-  int _cursor = 0;
-  String? _openId;
+  AssetFilter _filter = const AssetFilter();
+  late final RowList<AssetRow> _list = RowList(
+    fetch: (page, size) => context.session.assets.search(_filter, page: page, pageSize: size),
+    idOf: (a) => a.id,
+  )..reload();
+  final _search = TextEditingController();
 
   @override
   void dispose() {
-    _wait?.cancel();
-    for (final c in <ChangeNotifier>[_list, _search, _searchFocus, _gridFocus, _scroll, _across]) {
-      c.dispose();
-    }
+    _list.dispose();
+    _search.dispose();
     super.dispose();
   }
 
-  void _typed(String text) {
-    _wait?.cancel();
-    _wait = Timer(const Duration(milliseconds: 250), () {
-      _cursor = 0;
-      _list.show(_list.filter.copy(search: text.trim()));
-    });
-  }
-
-  Future<void> _open(AssetRow asset) async {
-    if (MediaQuery.sizeOf(context).width >= 1240) return setState(() => _openId = asset.id);
-    if (await openAsset(context, asset.id)) await _list.reload();
+  void _show(AssetFilter next) {
+    setState(() => _filter = next);
+    _list.restart();
   }
 
   Future<void> _add() async {
     final id = await editAsset(context);
     if (id == null) return;
     await _list.reload();
-    if (mounted && isWide(context)) setState(() => _openId = id);
-  }
-
-  void _move(int by) {
-    final total = _list.total ?? 0;
-    if (total == 0) return;
-    setState(() => _cursor = (_cursor + by).clamp(0, total - 1));
-    final top = _cursor * _rowHeight, view = _scroll.position;
-    if (top < view.pixels) _scroll.jumpTo(top);
-    if (top + _rowHeight > view.pixels + view.viewportDimension) {
-      _scroll.jumpTo((top + _rowHeight - view.viewportDimension).clamp(0, double.infinity));
-    }
-  }
-
-  KeyEventResult _key(FocusNode _, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
-    final page = _scroll.hasClients ? _scroll.position.viewportDimension ~/ _rowHeight : 10;
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.arrowDown:
-        _move(1);
-      case LogicalKeyboardKey.arrowUp:
-        _move(-1);
-      case LogicalKeyboardKey.pageDown:
-        _move(page);
-      case LogicalKeyboardKey.pageUp:
-        _move(-page);
-      case LogicalKeyboardKey.home:
-        _move(-(_list.total ?? 0));
-      case LogicalKeyboardKey.end:
-        _move(_list.total ?? 0);
-      case LogicalKeyboardKey.space:
-        if (_list.at(_cursor) case final row?) _list.toggle(row);
-      case LogicalKeyboardKey.enter:
-        if (_list.at(_cursor) case final row?) _open(row);
-      case LogicalKeyboardKey.escape when _openId != null:
-        setState(() => _openId = null);
-      default:
-        return KeyEventResult.ignored;
-    }
-    return KeyEventResult.handled;
+    if (mounted && isWide(context)) _list.open(id);
   }
 
   @override
   Widget build(BuildContext context) {
-    final session = context.session, wide = isWide(context);
-    return CallbackShortcuts(
-      bindings: {
-        shortcut(LogicalKeyboardKey.keyF): _searchFocus.requestFocus,
-        if (session.can('assets.write')) shortcut(LogicalKeyboardKey.keyN): _add,
-        shortcut(LogicalKeyboardKey.keyR): _list.reload,
-      },
-      child: ListenableBuilder(
-        listenable: _list,
-        builder: (context, _) => Row(
-          children: [
-            if (MediaQuery.sizeOf(context).width >= 1100 && session.lookups.locations.isNotEmpty) ...[
-              SizedBox(
-                width: 226,
-                child: LocationTree(
-                  nodes: session.lookups.locations,
-                  selected: _list.filter.locationId,
-                  onSelect: (id) => _list.show(_list.filter.copy(location: (id,))),
-                ),
-              ),
-              const VerticalDivider(),
-            ],
-            Expanded(
-              child: Page(
-                title: 'Assets',
-                actions: [
-                  if (_list.total != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Text('${_list.total} found', style: const TextStyle(color: Palette.quiet)),
-                    ),
-                  if (session.can('assets.write'))
-                    FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add, size: 18), label: const Text('Add asset')),
-                ],
-                child: Column(
-                  children: [
-                    Container(alignment: Alignment.centerLeft, padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: _filters(session)),
-                    if (_list.selected.isNotEmpty) _BulkBar(_list),
-                    const Divider(),
-                    Expanded(child: _body(wide)),
-                  ],
-                ),
-              ),
-            ),
-            if (_openId != null && MediaQuery.sizeOf(context).width >= 1240) ...[
-              const VerticalDivider(),
-              SizedBox(
-                width: 430,
-                child: AssetDetailView(
-                  key: ValueKey(_openId),
-                  id: _openId!,
-                  onChanged: _list.reload,
-                  onClose: () => setState(() => _openId = null),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _filters(Session session) {
-    final f = _list.filter, l = session.lookups;
-    Widget pick(String label, List<(String, String)> choices, String? value, ValueChanged<String?> set) {
-      final name = choices.where((c) => c.$1 == value).firstOrNull?.$2;
-      return InputChip(
-        label: Text(name ?? label),
-        selected: value != null,
-        showCheckmark: false,
-        onDeleted: value == null ? null : () => set(null),
-        onPressed: () => showDialog<void>(
-          context: context,
-          builder: (context) => _Pick(label: label, choices: choices, set: set),
-        ),
-      );
-    }
-
-    final search = TextField(
-      controller: _search,
-      focusNode: _searchFocus,
-      onChanged: _typed,
-      onSubmitted: (_) => _gridFocus.requestFocus(),
-      decoration: const InputDecoration(hintText: 'Tag, name, serial number, person or place', prefixIcon: Icon(Icons.search, size: 20)),
-    );
-    final chips = [
-      pick('Status', [for (final s in l.statuses) (s.id, s.name)], f.statusId, (v) => _list.show(f.copy(status: (v,)))),
-      pick('Category', nodeChoices(l.categories), f.categoryId, (v) => _list.show(f.copy(category: (v,)))),
-      if (MediaQuery.sizeOf(context).width < 1100)
-        pick('Location', nodeChoices(l.locations), f.locationId, (v) => _list.show(f.copy(location: (v,)))),
-      pick('Department', nodeChoices(l.departments), f.departmentId, (v) => _list.show(f.copy(department: (v,)))),
-      FilterChip(
-        label: const Text('Archived'),
-        selected: f.archived,
-        onSelected: (v) => _list.show(f.copy(archived: v)),
-      ),
-      _Views(
-        filter: f,
-        apply: (next) {
-          _search.text = next.search;
-          _list.show(next);
-        },
-      ),
-    ];
-    if (isWide(context)) {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          SizedBox(width: 340, child: search),
-          ...chips,
+    final session = context.session, f = _filter, l = session.lookups, tree = MediaQuery.sizeOf(context).width >= 1100;
+    return TablePage<AssetRow>(
+      title: 'Assets',
+      list: _list,
+      columns: _columns,
+      compact: (a) => CompactRow(
+        tag: a.tag,
+        title: a.name,
+        details: [
+          StatusMark(a.status, a.statusKind),
+          Text(a.custodian ?? a.location ?? '', overflow: TextOverflow.ellipsis),
         ],
-      );
-    }
-    // One row that slides sideways, so the list keeps most of a phone's screen.
-    return Column(
-      children: [
-        search,
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(spacing: 8, children: chips),
+      ),
+      nameOf: (a) => a.tag,
+      detail: assetDetail,
+      search: _search,
+      searchHint: 'Tag, name, serial number, person or place',
+      onSearch: (text) => _show(f.copy(search: text)),
+      empty: 'No assets match. Clear a filter, or add the first asset.',
+      sort: f.sort,
+      descending: f.descending,
+      onSort: (sort, descending) => _show(f.copy(sort: sort, descending: descending)),
+      selectable: true,
+      onAdd: session.can('assets.write') ? _add : null,
+      leading: tree && l.locations.isNotEmpty
+          ? LocationTree(
+              nodes: l.locations,
+              selected: f.locationId,
+              onSelect: (id) => _show(f.copy(location: (id,))),
+            )
+          : null,
+      bar: ListenableBuilder(
+        listenable: _list,
+        builder: (_, _) => _list.selected.isEmpty ? const SizedBox.shrink() : _BulkBar(_list, archived: f.archived),
+      ),
+      actions: [
+        if (session.can('assets.write'))
+          FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add, size: 18), label: const Text('Add asset')),
+      ],
+      filters: [
+        PickFilter(
+          label: 'Status',
+          choices: [for (final s in l.statuses) (s.id, s.name)],
+          value: f.statusId,
+          onChanged: (v) => _show(f.copy(status: (v,))),
+        ),
+        PickFilter(
+          label: 'Category',
+          choices: nodeChoices(l.categories),
+          value: f.categoryId,
+          onChanged: (v) => _show(f.copy(category: (v,))),
+        ),
+        if (!tree)
+          PickFilter(
+            label: 'Location',
+            choices: nodeChoices(l.locations),
+            value: f.locationId,
+            onChanged: (v) => _show(f.copy(location: (v,))),
+          ),
+        PickFilter(
+          label: 'Department',
+          choices: nodeChoices(l.departments),
+          value: f.departmentId,
+          onChanged: (v) => _show(f.copy(department: (v,))),
+        ),
+        FilterChip(
+          label: const Text('Archived'),
+          selected: f.archived,
+          onSelected: (v) => _show(f.copy(archived: v)),
+        ),
+        _Views(
+          filter: f,
+          apply: (next) {
+            _search.text = next.search;
+            _show(next);
+          },
         ),
       ],
     );
   }
-
-  Widget _body(bool wide) {
-    if (_list.error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_list.error!.message),
-            const SizedBox(height: 12),
-            OutlinedButton(onPressed: _list.reload, child: const Text('Try again')),
-          ],
-        ),
-      );
-    }
-    final total = _list.total;
-    if (total == null) return const Center(child: CircularProgressIndicator());
-    if (total == 0) return const Empty('No assets match. Clear a filter, or add the first asset.');
-    if (!wide) {
-      return RefreshIndicator(
-        onRefresh: _list.reload,
-        child: ListView.separated(
-          itemCount: total,
-          separatorBuilder: (_, _) => const Divider(),
-          itemBuilder: (context, i) {
-            final a = _list.at(i);
-            if (a == null) return const SizedBox(height: 76);
-            return ListTile(
-              selected: _list.selected.containsKey(a.id),
-              selectedTileColor: Palette.raised,
-              onLongPress: () => _list.toggle(a),
-              onTap: () => _list.selected.isEmpty ? _open(a) : _list.toggle(a),
-              title: Row(
-                children: [
-                  Flexible(child: TagLabel(a.tag)),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(a.name, overflow: TextOverflow.ellipsis)),
-                ],
-              ),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 5),
-                child: Row(
-                  children: [
-                    Flexible(child: StatusMark(a.status, a.statusKind)),
-                    const SizedBox(width: 14),
-                    Expanded(child: Text(a.custodian ?? a.location ?? '', overflow: TextOverflow.ellipsis)),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      );
-    }
-    return LayoutBuilder(
-      builder: (context, box) {
-        final needed = _columns.fold(48.0, (sum, c) => sum + c.width), width = needed > box.maxWidth ? needed : box.maxWidth;
-        // Spare width goes to the name column.
-        double widthOf(_Column c) => c.title == 'Name' ? c.width + width - needed : c.width;
-        return Scrollbar(
-          controller: _across,
-          child: SingleChildScrollView(
-            controller: _across,
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              width: width,
-              child: Column(
-                children: [
-                  Container(
-                    height: 36,
-                    color: Palette.panel,
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 48,
-                          child: Checkbox(
-                            tristate: true,
-                            value: _list.selected.isEmpty ? false : null,
-                            onChanged: (_) => _list.selectLoaded(_list.selected.isEmpty),
-                            semanticLabel: 'Select all loaded',
-                          ),
-                        ),
-                        for (final c in _columns) SizedBox(width: widthOf(c), child: _heading(c)),
-                      ],
-                    ),
-                  ),
-                  const Divider(),
-                  Expanded(
-                    child: Focus(
-                      focusNode: _gridFocus,
-                      autofocus: true,
-                      onKeyEvent: _key,
-                      child: Scrollbar(
-                        controller: _scroll,
-                        notificationPredicate: (n) => n.depth == 0,
-                        child: ListView.builder(
-                          controller: _scroll,
-                          itemExtent: _rowHeight,
-                          itemCount: total,
-                          itemBuilder: (context, i) {
-                            final a = _list.at(i);
-                            if (a == null) return const SizedBox();
-                            final chosen = _list.selected.containsKey(a.id);
-                            return InkWell(
-                              canRequestFocus: false,
-                              onTap: () {
-                                _gridFocus.requestFocus();
-                                setState(() => _cursor = i);
-                                _open(a);
-                              },
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: a.id == _openId
-                                      ? Palette.raised
-                                      : chosen
-                                      ? Palette.panel
-                                      : null,
-                                  border: Border(
-                                    bottom: const BorderSide(color: Palette.panel),
-                                    left: BorderSide(width: 3, color: i == _cursor ? Palette.label : Colors.transparent),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 45,
-                                      child: Checkbox(value: chosen, onChanged: (_) => _list.toggle(a), semanticLabel: 'Select ${a.tag}'),
-                                    ),
-                                    for (final c in _columns)
-                                      SizedBox(
-                                        width: widthOf(c),
-                                        child: Padding(padding: const EdgeInsets.only(right: 12), child: c.cell(a)),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _heading(_Column c) {
-    final f = _list.filter, active = c.sort != null && f.sort == c.sort;
-    final label = Row(
-      children: [
-        Flexible(
-          child: Text(
-            c.title,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: active ? Palette.text : Palette.quiet, fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-        ),
-        if (active) Icon(f.descending ? Icons.arrow_drop_down : Icons.arrow_drop_up, size: 18),
-      ],
-    );
-    return c.sort == null
-        ? label
-        : InkWell(
-            onTap: () => _list.show(f.copy(sort: c.sort, descending: active && !f.descending)),
-            child: SizedBox(height: 36, child: label),
-          );
-  }
-}
-
-class _Pick extends StatelessWidget {
-  const _Pick({required this.label, required this.choices, required this.set});
-  final String label;
-  final List<(String, String)> choices;
-  final ValueChanged<String?> set;
-  @override
-  Widget build(BuildContext context) => SimpleDialog(
-    title: Text(label),
-    children: [
-      if (choices.isEmpty) const Empty('None set up yet.'),
-      for (final (id, name) in choices)
-        SimpleDialogOption(
-          onPressed: () {
-            Navigator.pop(context);
-            set(id);
-          },
-          child: Text(name),
-        ),
-    ],
-  );
 }
 
 /// Filters the user named and kept on this device.
@@ -575,8 +206,11 @@ class _Views extends StatelessWidget {
 }
 
 class _BulkBar extends StatelessWidget {
-  const _BulkBar(this.list);
-  final AssetList list;
+  const _BulkBar(this.list, {required this.archived});
+  final RowList<AssetRow> list;
+
+  /// Whether the list shows archived assets, which can be restored.
+  final bool archived;
 
   Future<void> _edit(BuildContext context, String title, Ask ask, {bool reason = false}) async {
     final chosen = list.selected.values.toList();
@@ -635,11 +269,11 @@ class _BulkBar extends StatelessWidget {
           if (session.can('assets.archive'))
             TextButton(
               onPressed: () async {
-                final archived = !list.filter.archived, chosen = list.selected.values.toList(), verb = archived ? 'Archive' : 'Restore';
+                final archive = !archived, chosen = list.selected.values.toList(), verb = archive ? 'Archive' : 'Restore';
                 if (!await confirm(
                       context,
                       '$verb ${chosen.length} assets?',
-                      archived ? 'They leave the register but keep their history, and can be restored.' : 'They return to the register.',
+                      archive ? 'They leave the register but keep their history, and can be restored.' : 'They return to the register.',
                       verb,
                     ) ||
                     !context.mounted) {
@@ -647,13 +281,13 @@ class _BulkBar extends StatelessWidget {
                 }
                 if (await attempt(
                   context,
-                  () => session.assets.editMany(chosen, {'archived': archived}),
-                  done: '${chosen.length} assets ${archived ? 'archived' : 'restored'}',
+                  () => session.assets.editMany(chosen, {'archived': archive}),
+                  done: '${chosen.length} assets ${archive ? 'archived' : 'restored'}',
                 )) {
                   await list.reload();
                 }
               },
-              child: Text(list.filter.archived ? 'Restore' : 'Archive'),
+              child: Text(archived ? 'Restore' : 'Archive'),
             ),
           if (isDesktop && !session.isLocal && session.can('assets.write'))
             TextButton(onPressed: () => printLabels(context, list.selected.values.toList()), child: const Text('Print labels')),

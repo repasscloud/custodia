@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:custodia/data/session.dart';
 import 'package:custodia/main.dart';
+import 'package:custodia/ui/asset_detail.dart';
 import 'package:custodia/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -85,6 +86,34 @@ void main() {
     ]);
     expect(body['statusId'], 's1');
     expect(find.text('2 selected'), findsNothing);
+  });
+
+  screenTest('a wide window opens a row beside the list, and Escape closes it', (tester) async {
+    final server = FakeServer()
+      ..replies['GET /api/assets/asset-1'] = (_) => {'summary': FakeServer().asset(1), 'fields': <Object>[], 'children': <Object>[]};
+    for (final path in ['plans', 'jobs']) {
+      server.replies['GET /api/maintenance/$path'] = (_) => {'items': <Object>[], 'total': 0};
+    }
+    await open(tester, server, size: const Size(1500, 900));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(AssetDetailView), findsOneWidget);
+    expect(find.text('250 found'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(AssetDetailView), findsNothing);
+  });
+
+  screenTest('a heading sorts, then reverses', (tester) async {
+    final server = FakeServer();
+    await open(tester, server);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Name'));
+      await tester.pumpAndSettle();
+    }
+    final last = server.requests.lastWhere((r) => r.url.path == '/api/assets').url.queryParameters;
+    expect((last['sort'], last['descending']), ('name', 'true'));
   });
 
   screenTest('a refused save keeps what was typed and marks the field', (tester) async {

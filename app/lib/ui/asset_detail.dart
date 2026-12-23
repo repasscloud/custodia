@@ -13,28 +13,14 @@ import 'asset_form.dart';
 import 'common.dart';
 import 'labels.dart';
 import 'maintenance_page.dart';
+import 'table.dart';
 import 'theme.dart';
 
+Widget assetDetail(BuildContext context, String id, Future<void> Function() onChanged, VoidCallback onClose) =>
+    AssetDetailView(id: id, onChanged: onChanged, onClose: onClose);
+
 /// Opens an asset on its own page. Returns true if anything was changed.
-Future<bool> openAsset(BuildContext context, String id) async {
-  var changed = false;
-  await Navigator.push(
-    context,
-    MaterialPageRoute<void>(
-      builder: (context) => Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: AssetDetailView(id: id, onChanged: () async => changed = true, onClose: () => Navigator.pop(context)),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-  return changed;
-}
+Future<bool> openAsset(BuildContext context, String id) => openDetail(context, id, assetDetail);
 
 class AssetDetailView extends StatelessWidget {
   const AssetDetailView({super.key, required this.id, required this.onChanged, required this.onClose});
