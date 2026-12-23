@@ -6,18 +6,20 @@ using Custodia.Domain.Assets;
 using Custodia.Domain.Common;
 using Custodia.Domain.Organisation;
 using Custodia.Infrastructure.Assets;
+using Custodia.Infrastructure.Custody;
 using Custodia.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Custodia.Api.Assets;
 
 /// <summary>What every asset endpoint needs: the caller, their department scope, and the data.</summary>
-public sealed class AssetContext(CustodiaDbContext db, CurrentUserContext current, AssetWriter writer, AssetReader reader, TimeProvider clock)
+public sealed class AssetContext(CustodiaDbContext db, CurrentUserContext current, AssetWriter writer, AssetReader reader, CustodyService custody, TimeProvider clock)
 {
     public CustodiaDbContext Db => db;
     public CurrentUserContext Current => current;
     public AssetWriter Writer => writer;
     public AssetReader Reader => reader;
+    public CustodyService Custody => custody;
     public DateTimeOffset Now => clock.GetUtcNow();
 
     public Task<AssetScope> ScopeAsync(CancellationToken ct) =>
@@ -27,9 +29,7 @@ public sealed class AssetContext(CustodiaDbContext db, CurrentUserContext curren
     public async Task<Asset> LoadAsync(Guid id, CancellationToken ct) =>
         await (await ScopeAsync(ct)).Apply(db.Assets).SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw ApiException.NotFound("Asset");
 
-    public async Task<AssetStatus> StatusAsync(StatusKind kind, CancellationToken ct) =>
-        await db.AssetStatuses.Where(s => s.Kind == kind && s.IsActive).OrderBy(s => s.SortOrder).FirstOrDefaultAsync(ct)
-        ?? throw new DomainException($"No active status of kind {kind} is set up.");
+    public Task<AssetStatus> StatusAsync(StatusKind kind, CancellationToken ct) => custody.StatusAsync(kind, ct);
 }
 
 public static class AssetEndpoints
@@ -107,11 +107,14 @@ public static class AssetEndpoints
         return Results.Ok(new RecordVersion(asset.Id, asset.Version));
     }
 
-    private static async Task<IResult> Change(Guid id, HttpRequest http, AssetContext x, Action<Asset> change, CancellationToken ct)
+    private static Task<IResult> Change(Guid id, HttpRequest http, AssetContext x, Action<Asset> change, CancellationToken ct) =>
+        ChangeAsync(id, http, x, a => { change(a); return Task.CompletedTask; }, ct);
+
+    private static async Task<IResult> ChangeAsync(Guid id, HttpRequest http, AssetContext x, Func<Asset, Task> change, CancellationToken ct)
     {
         var asset = await x.LoadAsync(id, ct);
         http.RequireMatch(asset);
-        change(asset);
+        await change(asset);
         await x.Db.SaveChangesAsync(ct);
         return Results.Ok(new RecordVersion(asset.Id, asset.Version));
     }
@@ -123,36 +126,11 @@ public static class AssetEndpoints
         return await Change(id, http, x, a => a.ChangeStatus(request.StatusId, x.Current.Id, request.Reason, x.Now), ct);
     }
 
-    private static async Task<IResult> Assign(Guid id, AssignRequest request, HttpRequest http, AssetContext x, CancellationToken ct)
-    {
-        if (!await x.Db.People.AnyAsync(p => p.Id == request.CustodianId && p.IsActive, ct))
-            throw new DomainException("The person does not exist or is inactive.", "CustodianId");
-        var asset = await x.LoadAsync(id, ct);
-        var kind = await x.Db.AssetStatuses.Where(s => s.Id == asset.StatusId).Select(s => s.Kind).SingleAsync(ct);
-        if (asset.ArchivedAt is not null || kind is StatusKind.Retired or StatusKind.Lost or StatusKind.OutOfService)
-            throw new DomainException("This asset cannot be assigned while it is archived, retired, lost or out of service.");
-        var assigned = await x.StatusAsync(StatusKind.Assigned, ct);
-        return await Change(id, http, x, a =>
-        {
-            a.CustodianId = request.CustodianId;
-            a.ChangeStatus(assigned.Id, x.Current.Id, request.Reason, x.Now);
-        }, ct);
-    }
+    private static Task<IResult> Assign(Guid id, AssignRequest request, HttpRequest http, AssetContext x, CancellationToken ct) =>
+        ChangeAsync(id, http, x, a => x.Custody.AssignAsync(a, request.CustodianId, request.Reason, ct), ct);
 
-    private static async Task<IResult> Return(Guid id, ReturnRequest request, HttpRequest http, AssetContext x, CancellationToken ct)
-    {
-        var asset = await x.LoadAsync(id, ct);
-        if (asset.CustodianId is null) throw new DomainException("This asset is not assigned to anyone.");
-        if (request.LocationId is { } location && !await x.Db.Locations.AnyAsync(l => l.Id == location, ct))
-            throw new DomainException("The location does not exist.", "LocationId");
-        var available = await x.StatusAsync(StatusKind.Available, ct);
-        return await Change(id, http, x, a =>
-        {
-            a.CustodianId = null;
-            a.LocationId = request.LocationId ?? a.LocationId;
-            a.ChangeStatus(available.Id, x.Current.Id, request.Reason, x.Now);
-        }, ct);
-    }
+    private static Task<IResult> Return(Guid id, ReturnRequest request, HttpRequest http, AssetContext x, CancellationToken ct) =>
+        ChangeAsync(id, http, x, a => x.Custody.ReturnAsync(a, request.LocationId, null, request.Reason, ct), ct);
 
     private static async Task<IResult> Bulk(BulkEditRequest request, AssetContext x, CancellationToken ct)
     {
@@ -173,6 +151,7 @@ public static class AssetEndpoints
         if (assets.Count != ids.Count) throw ApiException.NotFound("One of the assets");
         if (assets.Exists(a => a.Version != versions[a.Id])) throw ApiException.Conflict();
 
+        if (request.CustodianId is not null) await CustodyService.RequireNotOnLoanAsync(x.Db, ids, ct);
         foreach (var asset in assets)
         {
             asset.CategoryId = request.CategoryId ?? asset.CategoryId;

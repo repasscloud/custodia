@@ -16,7 +16,7 @@ public sealed record ReportRow(string? Group, object?[] Cells);
 public sealed record ReportOutput(ReportDefinition Definition, string Organisation, DateTimeOffset GeneratedAt, IReadOnlyList<ReportColumnDto> Columns,
     List<ReportRow> Rows, bool Truncated, IReadOnlyDictionary<string, string?> Parameters);
 
-public sealed class ReportRunner(CustodiaDbContext db, ReportLibrary library, ReportLimits limits, TimeProvider clock)
+public sealed class ReportRunner(CustodiaDbContext db, ReportLibrary library, ReportLimits limits, TimeProvider clock, OrganisationCalendar calendar)
 {
     public async Task<ReportOutput> RunAsync(ReportDefinition definition, IReadOnlyDictionary<string, string?> supplied, ReportViewer viewer, CancellationToken ct)
     {
@@ -26,7 +26,7 @@ public sealed class ReportRunner(CustodiaDbContext db, ReportLibrary library, Re
         if (viewer.Scope.DepartmentIds is not null && !dataset.SupportsDepartmentScope)
             throw new DomainException("This report covers the whole organisation, so it is not available to department users.");
 
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = calendar.Today;
         var parameters = Resolve(definition, supplied, today);
         var filters = new List<ActiveFilter>();
         foreach (var f in definition.Filters)

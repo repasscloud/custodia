@@ -3,6 +3,7 @@ using Custodia.Domain.Assets;
 using Custodia.Domain.Common;
 using Custodia.Domain.CustomFields;
 using Custodia.Domain.Organisation;
+using Custodia.Infrastructure.Custody;
 using Custodia.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -67,6 +68,7 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
         await MustExist<Department>(input.DepartmentId, "DepartmentId", "department", ct);
         await MustExist<Person>(input.CustodianId, "CustodianId", "person", ct);
         await MustExist<Supplier>(input.SupplierId, "SupplierId", "supplier", ct);
+        if (input.CustodianId != asset.CustodianId && db.Entry(asset).State != EntityState.Added) await CustodyService.RequireNotOnLoanAsync(db, [asset.Id], ct);
         await SetParent(asset, input.ParentId, scope, ct);
 
         asset.Describe(input.Manufacturer, input.Model, input.SerialNumber, input.Description, input.Notes);

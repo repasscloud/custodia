@@ -4,6 +4,7 @@ using Custodia.Domain.Assets;
 using Custodia.Domain.Attachments;
 using Custodia.Domain.Audit;
 using Custodia.Domain.Common;
+using Custodia.Domain.Custody;
 using Custodia.Domain.CustomFields;
 using Custodia.Domain.Importing;
 using Custodia.Domain.Labels;
@@ -55,6 +56,9 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<LabelTemplate> LabelTemplates => Set<LabelTemplate>();
     public DbSet<Stocktake> Stocktakes => Set<Stocktake>();
     public DbSet<StocktakeItem> StocktakeItems => Set<StocktakeItem>();
+    public DbSet<Loan> Loans => Set<Loan>();
+    public DbSet<Kit> Kits => Set<Kit>();
+    public DbSet<Checklist> Checklists => Set<Checklist>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -134,7 +138,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
         model.Entity<CustomFieldDefinition>(e =>
         {
             e.Property(f => f.Name).HasMaxLength(100);
-            StringList(e.Property(f => f.Options));
+            JsonList(e.Property(f => f.Options));
             Reference<CustomFieldDefinition, AssetCategory>(e, nameof(CustomFieldDefinition.CategoryId));
         });
         model.Entity<CustomFieldValue>(e =>
@@ -154,7 +158,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
         {
             e.Property(r => r.Name).HasMaxLength(100);
             e.HasIndex(r => new { r.OrganisationId, r.Name }).IsUnique();
-            StringList(e.Property(r => r.Permissions));
+            JsonList(e.Property(r => r.Permissions));
         });
         model.Entity<User>(e =>
         {
@@ -209,7 +213,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(t => t.Heading).HasMaxLength(100);
             e.HasIndex(t => new { t.OrganisationId, t.Name }).IsUnique();
             e.Ignore(t => t.PageSize).Ignore(t => t.PerPage);
-            StringList(e.Property(t => t.Lines));
+            JsonList(e.Property(t => t.Lines));
         });
         model.Entity<Stocktake>(e =>
         {
@@ -233,6 +237,37 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             Reference<StocktakeItem, Location>(e, nameof(StocktakeItem.ExpectedLocationId));
             Reference<StocktakeItem, Location>(e, nameof(StocktakeItem.FoundLocationId));
             Reference<StocktakeItem, User>(e, nameof(StocktakeItem.CountedBy));
+        });
+        model.Entity<Loan>(e =>
+        {
+            e.Property(l => l.Note).HasMaxLength(1000);
+            e.HasIndex(l => new { l.AssetId, l.Status });
+            e.HasIndex(l => new { l.PersonId, l.Status });
+            e.HasIndex(l => new { l.OrganisationId, l.Status, l.Due });
+            Reference<Loan, Asset>(e, nameof(Loan.AssetId));
+            Reference<Loan, Person>(e, nameof(Loan.PersonId));
+        });
+        model.Entity<Kit>(e =>
+        {
+            e.Property(k => k.Name).HasMaxLength(200);
+            e.HasIndex(k => new { k.OrganisationId, k.Name }).IsUnique();
+            JsonList(e.Property(k => k.Items));
+        });
+        model.Entity<Checklist>(e =>
+        {
+            e.Property(c => c.Title).HasMaxLength(200);
+            e.HasIndex(c => new { c.OrganisationId, c.Status });
+            Reference<Checklist, Person>(e, nameof(Checklist.PersonId));
+            e.HasMany(c => c.Items).WithOne().HasForeignKey(i => i.ChecklistId).OnDelete(DeleteBehavior.Restrict);
+            e.Navigation(c => c.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        model.Entity<ChecklistItem>(e =>
+        {
+            e.Property(i => i.Description).HasMaxLength(200);
+            e.Property(i => i.SkipReason).HasMaxLength(500);
+            Reference<ChecklistItem, Asset>(e, nameof(ChecklistItem.AssetId));
+            Reference<ChecklistItem, AssetCategory>(e, nameof(ChecklistItem.CategoryId));
+            Reference<ChecklistItem, User>(e, nameof(ChecklistItem.DoneBy));
         });
         model.Entity<Seat>(e =>
         {
@@ -355,12 +390,12 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     });
 
     /// <summary>Short lists are JSON text, because array columns are not portable.</summary>
-    private static void StringList(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<List<string>> property) =>
+    private static void JsonList<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<List<T>> property) =>
         property.HasConversion(
             v => JsonSerializer.Serialize(v, JsonSerializerOptions.Default),
-            v => JsonSerializer.Deserialize<List<string>>(v, JsonSerializerOptions.Default) ?? new List<string>(),
-            new ValueComparer<List<string>>(
-                (a, b) => (a ?? new List<string>()).SequenceEqual(b ?? new List<string>()),
+            v => JsonSerializer.Deserialize<List<T>>(v, JsonSerializerOptions.Default) ?? new List<T>(),
+            new ValueComparer<List<T>>(
+                (a, b) => (a ?? new List<T>()).SequenceEqual(b ?? new List<T>()),
                 v => v.Aggregate(0, (h, s) => HashCode.Combine(h, s)),
                 v => v.ToList()));
 
