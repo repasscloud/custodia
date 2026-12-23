@@ -32,7 +32,8 @@ public sealed class DatabaseServer : IAsyncLifetime
         }
         else
         {
-            var postgres = new PostgreSqlBuilder("postgres:18-alpine").Build();
+            // Every test class has its own database, and so its own connection pool. Together they need more than the usual 100.
+            var postgres = new PostgreSqlBuilder("postgres:18-alpine").WithCommand("-c", "max_connections=500").Build();
             _container = postgres;
             await postgres.StartAsync();
             _connection = postgres.GetConnectionString();
