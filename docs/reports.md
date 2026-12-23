@@ -38,7 +38,7 @@ sort:
     descending: false
 ```
 
-- **Datasets:** `assets` and `audit`. `GET /api/reports/datasets` lists every field.
+- **Datasets:** `assets`, `stocktakes` and `audit`. `GET /api/reports/datasets` lists every field.
 - **Operators:** text fields use `eq`, `ne`, `contains`, `in` (with `values: [A, B]`), `empty`, `notEmpty`. Numbers and dates use `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `empty`, `notEmpty`. Text ignores case. All filters must match.
 - **Dates:** `2026-12-31`, `today`, `today+90` or `today-30`. "Today" is the current date in UTC.
 - A filter whose optional parameter is left blank is skipped.

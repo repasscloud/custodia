@@ -8,6 +8,7 @@ using Custodia.Api.Importing;
 using Custodia.Api.Labels;
 using Custodia.Api.Licensing;
 using Custodia.Api.Reporting;
+using Custodia.Api.Stocktakes;
 using Custodia.Api.Structure;
 using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Importing;
@@ -69,6 +70,7 @@ app.MapAttachments();
 app.MapImports();
 app.MapLabels();
 app.MapReports();
+app.MapStocktakes();
 
 app.Run();
 
