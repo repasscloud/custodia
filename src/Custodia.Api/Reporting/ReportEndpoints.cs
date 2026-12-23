@@ -17,7 +17,8 @@ public static class ReportEndpoints
 {
     public static IServiceCollection AddCustodiaReports(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<ReportDataset, AssetDataset>().AddSingleton<ReportDataset, AuditDataset>().AddSingleton<ReportDataset, StocktakeDataset>();
+        services.AddSingleton<ReportDataset, AssetDataset>().AddSingleton<ReportDataset, AuditDataset>().AddSingleton<ReportDataset, StocktakeDataset>()
+            .AddSingleton<ReportDataset, LoanDataset>().AddSingleton<ReportDataset, MaintenanceDataset>();
         services.AddSingleton(s => new ReportLibrary(Path.Combine(AppContext.BaseDirectory, "reports"),
             configuration["Reports:RootPath"] ?? Path.Combine(AppContext.BaseDirectory, "data", "reports"), s.GetServices<ReportDataset>()));
         services.AddSingleton(new ReportLimits(Math.Clamp(configuration.GetValue("Reports:MaxRows", 10_000), 1, 50_000),

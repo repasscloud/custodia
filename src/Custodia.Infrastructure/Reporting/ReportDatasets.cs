@@ -320,3 +320,65 @@ public sealed class StocktakeDataset : ReportDataset<StocktakeReportRow>
                };
     }
 }
+
+public sealed class LoanReportRow
+{
+    public string? Tag { get; init; }
+    public string? Name { get; init; }
+    public string? Person { get; init; }
+    public string? PersonEmail { get; init; }
+    public string Status { get; init; } = "";
+    public DateOnly From { get; init; }
+    public DateOnly Due { get; init; }
+    public DateTimeOffset? ReturnedAt { get; init; }
+    public string? Note { get; init; }
+}
+
+public sealed class LoanDataset : ReportDataset<LoanReportRow>
+{
+    public override string Name => "loans";
+    public override string Permission => Permissions.AssetsRead;
+
+    protected override IQueryable<LoanReportRow> Query(CustodiaDbContext db, ReportViewer viewer) =>
+        from l in db.Loans.AsNoTracking()
+        join a in viewer.Scope.Apply(db.Assets) on l.AssetId equals a.Id
+        join p in db.People on l.PersonId equals p.Id
+        select new LoanReportRow
+        {
+            Tag = a.Tag, Name = a.Name, Person = p.Name, PersonEmail = p.Email, Status = (string)(object)l.Status, From = l.From, Due = l.Due, ReturnedAt = l.ReturnedAt, Note = l.Note,
+        };
+}
+
+public sealed class MaintenanceReportRow
+{
+    public string? Tag { get; init; }
+    public string? Name { get; init; }
+    public string Kind { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Status { get; init; } = "";
+    public string? Supplier { get; init; }
+    public DateTimeOffset OpenedAt { get; init; }
+    public DateOnly? CompletedOn { get; init; }
+    public string? Outcome { get; init; }
+    public decimal? Cost { get; init; }
+    public string? Currency { get; init; }
+    public string? Reference { get; init; }
+    public DateOnly? ValidUntil { get; init; }
+    public string? Notes { get; init; }
+}
+
+public sealed class MaintenanceDataset : ReportDataset<MaintenanceReportRow>
+{
+    public override string Name => "maintenance";
+    public override string Permission => Permissions.AssetsRead;
+
+    protected override IQueryable<MaintenanceReportRow> Query(CustodiaDbContext db, ReportViewer viewer) =>
+        from j in db.MaintenanceJobs.AsNoTracking()
+        join a in viewer.Scope.Apply(db.Assets) on j.AssetId equals a.Id
+        select new MaintenanceReportRow
+        {
+            Tag = a.Tag, Name = a.Name, Kind = (string)(object)j.Kind, Title = j.Title, Status = (string)(object)j.Status, OpenedAt = j.CreatedAt, CompletedOn = j.CompletedOn,
+            Supplier = db.Suppliers.Where(s => s.Id == j.SupplierId).Select(s => s.Name).FirstOrDefault(), Outcome = (string?)(object?)j.Outcome,
+            Cost = j.Cost, Currency = j.Currency, Reference = j.Reference, ValidUntil = j.ValidUntil, Notes = j.Notes,
+        };
+}

@@ -44,3 +44,6 @@ First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASS
 - **Seats:** `Seats__HeartbeatTimeoutMinutes` (5, allowed 2 to 30) and `Seats__IdleTimeoutMinutes` (30, allowed 5 to 240).
 
 No release image has been published yet.
+
+## Reminder email (optional)
+Custodia can send one plain-text email a day through your own mail server. Set `Reminders__Host`, `Reminders__From` and `Reminders__To` (comma separated). Optional: `Reminders__Port` (587), `Reminders__Security` (`StartTls`, `SslOnConnect` or `None`), `Reminders__UserName`, `Reminders__Password`, `Reminders__Hour` (7, in your time zone) and `Reminders__Days` (14). With several API servers, only one email is sent. Without these settings nothing is sent, and reminders still appear in the apps.

@@ -37,7 +37,10 @@ public sealed partial class LabelTests(ApiFixture api) : IClassFixture<ApiFixtur
         return ((await Post<RecordVersion>("/api/assets", new AssetInput(tag, name, _category, _status, SerialNumber: serial, DepartmentId: department))).Id, tag);
     }
 
-    /// <summary>Draws the modules as pixels and reads them with an unrelated decoder.</summary>
+    /// <summary>
+    /// Draws the modules as pixels and reads them with an unrelated decoder. QR uses its clean-image mode, because
+    /// its search for a code within a photo misses about 1% of perfectly valid ones.
+    /// </summary>
     private static string? Decode(bool[][] rows, BarcodeFormat format)
     {
         const int scale = 4;
@@ -46,7 +49,7 @@ public sealed partial class LabelTests(ApiFixture api) : IClassFixture<ApiFixtur
         var pixels = new byte[width * height];
         for (var y = 0; y < height; y++)
             for (var x = 0; x < width; x++) pixels[y * width + x] = rows[y / tall][x / scale] ? (byte)0 : (byte)255;
-        var reader = new BarcodeReaderGeneric { Options = new DecodingOptions { PossibleFormats = [format], TryHarder = true } };
+        var reader = new BarcodeReaderGeneric { Options = new DecodingOptions { PossibleFormats = [format], PureBarcode = format == BarcodeFormat.QR_CODE } };
         return reader.Decode(new RGBLuminanceSource(pixels, width, height, RGBLuminanceSource.BitmapFormat.Gray8))?.Text;
     }
 
@@ -55,8 +58,11 @@ public sealed partial class LabelTests(ApiFixture api) : IClassFixture<ApiFixtur
     {
         var all = new string([.. Enumerable.Range(32, 95).Select(i => (char)i)]);
         foreach (var text in new[] { "A", "ASSET-000123", "abc xyz/9", all[..48], all[48..] }) Assert.Equal(text, Decode([Barcodes.Code128(text)], BarcodeFormat.CODE_128));
-        var link = LabelLinks.For(Guid.NewGuid(), "https://assets.example.com");
-        Assert.Equal(link, Decode(Barcodes.Qr(link), BarcodeFormat.QR_CODE));
+        for (var i = 0; i < 200; i++)
+        {
+            var link = LabelLinks.For(Guid.NewGuid(), i % 2 == 0 ? "https://assets.example.com" : null);
+            Assert.Equal(link, Decode(Barcodes.Qr(link), BarcodeFormat.QR_CODE));
+        }
     }
 
     [Fact]

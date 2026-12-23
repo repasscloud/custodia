@@ -76,7 +76,7 @@ public sealed class ReportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
     public async Task Every_built_in_report_is_valid_and_runs_in_every_format()
     {
         var reports = (await _admin.GetFromJsonAsync<List<ReportDto>>("/api/reports/manage", Ct))!.Where(r => r.IsBuiltIn).ToList();
-        Assert.Equal(7, reports.Count);
+        Assert.Equal(9, reports.Count);
         Assert.All(reports, r => Assert.True(r.IsEnabled, string.Join(" ", r.Problems)));
         foreach (var report in reports)
             foreach (var format in new[] { "json", "html", "csv", "xlsx" })

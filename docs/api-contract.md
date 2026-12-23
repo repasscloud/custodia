@@ -27,3 +27,10 @@
 - `POST /api/labels/print` returns printable HTML, or PDF when a converter is configured. Set `PublicUrl` to your web address to make labels open the web app from an ordinary phone camera; without it, labels hold only an ID.
 - `POST /api/assets/{id}/attachments` accepts JPEG, PNG and WebP photos and PDF documents up to 20 MB. Photos are re-encoded as JPEG, which removes GPS and other hidden metadata, and reduced to 4096 pixels. Send a new `uploadId` per photo and reuse it when retrying, so a photo is never added twice. HEIC is refused: convert it on the phone first.
 - Stocktakes go `InProgress`, `Review`, `Completed`. The expected list is fixed at the start. Nothing in the register changes until someone with approval permission completes it, and assets moved since the count are skipped and reported.
+
+## Loans, checklists and maintenance
+- `POST /api/loans` reserves an asset, or lends it at once with `lendNow`. Overlapping dates are refused. While an asset is on loan, its holder can only change through a return, and returning it anywhere closes the loan.
+- `POST /api/checklists` starts an onboarding list from a kit, or a return list of everything a person holds. Completing an item moves the asset too. A checklist closes only when every item is done or skipped with a reason.
+- `POST /api/assets/{id}/maintenance-plans` sets up recurring work; `/api/maintenance/jobs` records it. A job can take the asset out of service and puts it back when finished, unless the outcome is `Failed`.
+- `GET /api/reminders?days=30` lists maintenance, warranties, loans and checklists that are overdue or coming up.
+- Dates follow `Organisation__TimeZone`, for example `Australia/Adelaide` (UTC if not set).
