@@ -305,4 +305,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(lending.requests.singleWhere((r) => r.url.path == '/api/loans/l1/return').headers['if-match'], '"3"');
   });
+
+  screenTest('the open loan follows a change made from its row', const LoansPage(), lending, (tester) async {
+    tester.view.physicalSize = const Size(1500, 1000); // wide enough for the side panel
+    var status = 'Reserved';
+    lending.replies['GET /api/loans/l2'] = (_) => loan(2, status);
+    lending.replies['POST /api/loans/l2/lend'] = (_) => loan(2, status = 'OnLoan');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Camera 2'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'Hand over'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Hand over'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    if (dialog.evaluate().isNotEmpty) {
+      await tester.tap(find.descendant(of: dialog, matching: find.byType(FilledButton)));
+      await tester.pumpAndSettle();
+    }
+    expect(status, 'OnLoan');
+    expect(find.widgetWithText(FilledButton, 'Return'), findsOneWidget);
+
+    // Typing a search leaves the panel alone.
+    int asks() => lending.requests.where((r) => r.url.path == '/api/loans/l2').length;
+    final before = asks();
+    await tester.enterText(find.byType(TextField), 'camera');
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(asks(), before);
+  });
 }
