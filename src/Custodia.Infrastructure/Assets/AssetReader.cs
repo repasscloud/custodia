@@ -112,7 +112,9 @@ public sealed class AssetReader(CustodiaDbContext db)
         db.Locations.Where(l => l.Id == a.LocationId).Select(l => l.Name).FirstOrDefault(), a.DepartmentId,
         db.Departments.Where(d => d.Id == a.DepartmentId).Select(d => d.Name).FirstOrDefault(), a.CustodianId,
         db.People.Where(p => p.Id == a.CustodianId).Select(p => p.Name).FirstOrDefault(),
-        a.WarrantyExpiry, a.UpdatedAt, a.ArchivedAt != null));
+        a.WarrantyExpiry, a.UpdatedAt, a.ArchivedAt != null,
+        db.Attachments.Where(p => p.AssetId == a.Id && p.HasThumbnail).OrderByDescending(p => p.IsMain).ThenBy(p => p.CreatedAt).ThenBy(p => p.Id)
+            .Select(p => (Guid?)p.Id).FirstOrDefault()));
 
     public async Task<AssetDetail?> FindAsync(Guid id, AssetScope scope, CancellationToken ct)
     {

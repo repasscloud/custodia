@@ -165,6 +165,42 @@ void main() {
     expect(await api.get(path), isEmpty);
   });
 
+  test('the first photo is the main one until another is chosen, and small copies are kept', () async {
+    final id = await assets.create(input('IT-1')), path = '/api/assets/$id/attachments';
+    Future<String?> main() async => (await assets.search(const AssetFilter())).items.single.photoId;
+    Future<Attachment> add(String name, List<int> bytes, [String kind = 'Photo']) async =>
+        Attachment(await api.upload(path, files: {'file': (name, Uint8List.fromList(bytes))}, fields: {'kind': kind}));
+    final pdf = await add('a.pdf', utf8.encode('%PDF-1.7'));
+    expect(await main(), isNull);
+    final first = await add('1.png', png), second = await add('2.png', png);
+    expect(await main(), first.id);
+    await api.post('/api/attachments/${second.id}/main', null, 1);
+    expect(await main(), second.id);
+    await expectLater(api.post('/api/attachments/${pdf.id}/main', null, 1), fails('invalid'));
+    expect((await assets.history(id)).first.action, 'main_photo_chosen');
+    final small = await register.thumbnail(second.id);
+    expect(small.sublist(1, 4), utf8.encode('PNG'));
+    expect(await register.thumbnail(second.id), small);
+    await api.delete('/api/attachments/${second.id}', 1);
+    expect(await main(), first.id);
+    await expectLater(register.thumbnail(second.id), throwsA(isA<ApiError>()));
+  });
+
+  test('a register from the first version is upgraded with its photos', () async {
+    final id = await assets.create(input('IT-1'));
+    await api.upload('/api/assets/$id/attachments', files: {'file': ('p.png', png)}, fields: {'kind': 'Photo'});
+    register.close();
+    sqlite3.open('${folder.path}/custodia.db')
+      ..execute('DROP TABLE thumbnails; ALTER TABLE assets DROP COLUMN mainPhotoId; PRAGMA user_version = 1')
+      ..close();
+    register = LocalServer.open('${folder.path}/custodia.db');
+    assets = RemoteAssets(ApiClient(Uri.parse('http://localhost'), client: register));
+    final row = (await assets.search(const AssetFilter())).items.single;
+    expect(row.tag, 'IT-1');
+    expect(row.photoId, isNotNull);
+    expect(await register.thumbnail(row.photoId!), isNotEmpty);
+  });
+
   test('scanning finds a printed label link, a tag and a serial number', () async {
     final id = await assets.create(input('IT-1', {'serialNumber': 'SN9'}));
     expect((await assets.scan('https://assets.example.com/a/${id.replaceAll('-', '')}')).matchedBy, 'Label');
@@ -311,7 +347,8 @@ void main() {
     await tester.tap(find.text('IT-1'));
     await settle();
     expect(find.textContaining('needs a Custodia server'), findsNothing);
-    expect(find.byType(Image), findsOneWidget);
+    expect(find.byType(Image), findsNWidgets(3)); // in the list, at the top of the asset and among its photos
+    expect(find.text('Main'), findsOneWidget);
     expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
     expect(find.text('Lend'), findsNothing);
     await tester.pumpWidget(const SizedBox());

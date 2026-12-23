@@ -113,15 +113,16 @@ Widget tagCell(String tag) => Align(alignment: Alignment.centerLeft, child: TagL
 
 /// Two lines for a phone: a tag or other mark with the main text, then details below.
 class CompactRow extends StatelessWidget {
-  const CompactRow({super.key, this.tag, required this.title, required this.details, this.trailing});
+  const CompactRow({super.key, this.leading, this.tag, required this.title, required this.details, this.trailing});
   final String? tag;
   final String title;
   final List<Widget> details;
-  final Widget? trailing;
+  final Widget? leading, trailing;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
+      if (leading != null) ...[leading!, const SizedBox(width: 12)],
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

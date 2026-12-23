@@ -6,10 +6,18 @@ import 'asset_detail.dart';
 import 'asset_form.dart';
 import 'common.dart';
 import 'labels.dart';
+import 'photos.dart';
 import 'table.dart';
 import 'theme.dart';
 
 final _columns = <TableColumn<AssetRow>>[
+  (
+    title: 'Photo',
+    sort: null,
+    width: 54,
+    grow: false,
+    cell: (a) => a.photoId == null ? const SizedBox() : Align(alignment: Alignment.centerLeft, child: Thumbnail(a.photoId!, size: 28)),
+  ),
   (title: 'Tag', sort: 'tag', width: 118, grow: false, cell: (a) => tagCell(a.tag)),
   (title: 'Name', sort: 'name', width: 210, grow: true, cell: (a) => plainCell(a.name)),
   (title: 'Status', sort: 'status', width: 142, grow: false, cell: (a) => StatusMark(a.status, a.statusKind)),
@@ -50,7 +58,7 @@ class _AssetsPageState extends State<AssetsPage> {
 
   Future<void> _add() async {
     final id = await editAsset(context);
-    if (id == null) return;
+    if (id == null || !mounted) return; // a resize can replace this page while the form is open
     await _list.reload();
     if (mounted && isWide(context)) _list.open(id);
   }
@@ -63,6 +71,7 @@ class _AssetsPageState extends State<AssetsPage> {
       list: _list,
       columns: _columns,
       compact: (a) => CompactRow(
+        leading: a.photoId == null ? null : Thumbnail(a.photoId!, size: 48),
         tag: a.tag,
         title: a.name,
         details: [

@@ -404,14 +404,14 @@ class _PersonDialogState extends State<_PersonDialog> {
   );
 }
 
-Future<bool> confirm(BuildContext context, String title, String detail, String action) async =>
+Future<bool> confirm(BuildContext context, String title, String detail, String action, {String no = 'Cancel'}) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title),
         content: SizedBox(width: 400, child: Text(detail)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(no)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
         ],
       ),

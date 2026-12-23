@@ -29,9 +29,17 @@ public sealed class Attachment : MutableEntity
     public string Sha256 { get; private set; } = "";
     public bool HasThumbnail { get; private set; }
     public Guid? AddedBy { get; private set; }
+    /// <summary>Someone chose this as the asset's main photo. Until then the first photo is used.</summary>
+    public bool IsMain { get; private set; }
 
     public string StorageKey => $"attachments/{Id:N}";
     public string ThumbnailKey => $"attachments/{Id:N}-thumbnail";
+
+    public void SetMain(bool main)
+    {
+        if (main && !HasThumbnail) throw new DomainException("Only a photo can be the main photo.");
+        IsMain = main;
+    }
 
     public void Describe(AttachmentKind kind, string? caption)
     {

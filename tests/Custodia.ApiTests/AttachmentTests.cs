@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using Custodia.Contracts;
+using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
 using Xunit;
 
@@ -196,5 +197,88 @@ public sealed class AttachmentTests(ApiFixture api) : IClassFixture<ApiFixture>,
         Assert.Empty(Directory.GetFiles(Path.Combine(api.Files, "attachments"), $"{saved.Id:N}*"));
         var history = await _admin.GetFromJsonAsync<List<HistoryEntry>>($"/api/assets/{_asset}/history", Ct);
         Assert.Equal(["attachment_deleted", "attachment_added", "created"], history!.Select(h => h.Action));
+    }
+
+    private async Task<Guid?> MainPhoto()
+    {
+        var row = (await _admin.GetFromJsonAsync<AssetDetail>($"/api/assets/{_asset}", Ct))!.Summary;
+        var listed = (await _admin.GetFromJsonAsync<Page<AssetSummary>>($"/api/assets?search={row.Tag}", Ct))!.Items.Single();
+        Assert.Equal(row.PhotoId, listed.PhotoId);
+        return row.PhotoId;
+    }
+
+    private static async Task<HttpStatusCode> MakeMain(HttpClient client, Guid id, int version)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/attachments/{id}/main");
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        return (await client.SendAsync(request, Ct)).StatusCode;
+    }
+
+    [Fact]
+    public async Task First_photo_is_the_main_one_until_another_is_chosen()
+    {
+        var document = await Uploaded([.. "%PDF-1.7 test"u8], "Document", "a.pdf");
+        Assert.Null(await MainPhoto());
+        AttachmentDto first = await Uploaded(Photo()), second = await Uploaded(Photo()), third = await Uploaded(Photo());
+        Assert.Equal(first.Id, await MainPhoto());
+
+        Assert.Equal(HttpStatusCode.OK, await MakeMain(_admin, second.Id, 1));
+        Assert.Equal(second.Id, await MainPhoto());
+        Assert.Equal(HttpStatusCode.OK, await MakeMain(_admin, third.Id, 1));
+        Assert.Equal(third.Id, await MainPhoto());
+        Assert.Equal(HttpStatusCode.Conflict, await MakeMain(_admin, second.Id, 1));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, await MakeMain(_admin, document.Id, 1));
+
+        var delete = new HttpRequestMessage(HttpMethod.Delete, $"/api/attachments/{third.Id}");
+        delete.Headers.TryAddWithoutValidation("If-Match", "\"2\"");
+        Assert.Equal(HttpStatusCode.NoContent, (await _admin.SendAsync(delete, Ct)).StatusCode);
+        Assert.Equal(first.Id, await MainPhoto());
+        var history = await _admin.GetFromJsonAsync<List<HistoryEntry>>($"/api/assets/{_asset}/history", Ct);
+        Assert.Equal(2, history!.Count(h => h.Action == "main_photo_chosen"));
+    }
+
+    [Fact]
+    public async Task People_choosing_main_photos_at_once_leave_exactly_one()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            _asset = await NewAsset(null);
+            var photos = new List<AttachmentDto>();
+            for (var i = 0; i < 4; i++) photos.Add(await Uploaded(Photo()));
+            Assert.All(await Task.WhenAll(photos.Select(p => MakeMain(_admin, p.Id, 1))), s => Assert.Equal(HttpStatusCode.OK, s));
+            await using var db = api.Database.Open();
+            Assert.Equal(await MainPhoto(), (await db.Attachments.SingleAsync(a => a.AssetId == _asset && a.IsMain, Ct)).Id);
+        }
+    }
+
+    [Fact]
+    public async Task Choosing_the_current_main_photo_again_cannot_undo_a_choice_made_meanwhile()
+    {
+        _asset = await NewAsset(null);
+        var (chosen, current) = (await Uploaded(Photo()), await Uploaded(Photo()));
+        Assert.Equal(HttpStatusCode.OK, await MakeMain(_admin, current.Id, 1));
+
+        // Someone else is part-way through choosing the other photo, so this request has to wait for them.
+        await using var db = api.Database.Open();
+        await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+        await db.Assets.Where(a => a.Id == _asset).ExecuteUpdateAsync(s => s.SetProperty(a => a.Version, a => a.Version), Ct);
+        var again = MakeMain(_admin, current.Id, 2);
+        await Task.Delay(1500, Ct);
+        Assert.False(again.IsCompleted);
+        foreach (var photo in await db.Attachments.Where(a => a.AssetId == _asset).ToListAsync(Ct)) photo.SetMain(photo.Id == chosen.Id);
+        await db.SaveChangesAsync(Ct);
+        await transaction.CommitAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, await again);
+        Assert.Equal(chosen.Id, (await db.Attachments.AsNoTracking().SingleAsync(a => a.AssetId == _asset && a.IsMain, Ct)).Id);
+    }
+
+    [Fact]
+    public async Task Choosing_the_main_photo_needs_permission_and_the_department()
+    {
+        var saved = await Uploaded(Photo());
+        Assert.Equal(HttpStatusCode.Forbidden, await MakeMain(await api.As("Read-only User"), saved.Id, 1));
+        var other = (await Post<NodeDto>("/api/departments", new NodeInput(Guid.NewGuid().ToString("N")))).Id;
+        Assert.Equal(HttpStatusCode.NotFound, await MakeMain(await api.As("Department Manager", other), saved.Id, 1));
     }
 }

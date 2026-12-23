@@ -34,6 +34,9 @@ extension type AssetRow(Json j) {
   String? get warrantyExpiry => j['warrantyExpiry'];
   String get updatedAt => j['updatedAt'];
   bool get isArchived => j['isArchived'];
+
+  /// The main photo. Null when there is none, or the server is older than this app.
+  String? get photoId => j['photoId'];
 }
 
 extension type AssetFull(Json j) {

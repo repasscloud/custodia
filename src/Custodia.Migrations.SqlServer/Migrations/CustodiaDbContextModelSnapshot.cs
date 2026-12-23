@@ -391,6 +391,9 @@ namespace Custodia.Migrations.SqlServer.Migrations
                     b.Property<bool>("HasThumbnail")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsMain")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(40)
