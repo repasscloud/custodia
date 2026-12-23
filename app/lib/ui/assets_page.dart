@@ -655,7 +655,7 @@ class _BulkBar extends StatelessWidget {
               },
               child: Text(list.filter.archived ? 'Restore' : 'Archive'),
             ),
-          if (isDesktop && session.can('assets.write'))
+          if (isDesktop && !session.isLocal && session.can('assets.write'))
             TextButton(onPressed: () => printLabels(context, list.selected.values.toList()), child: const Text('Print labels')),
           TextButton(onPressed: () => list.selectLoaded(false), child: const Text('Clear selection')),
         ],

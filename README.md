@@ -4,7 +4,7 @@
 
 Custodia is a privacy-first, commercial asset and equipment management platform developed by RePass Cloud Pty Ltd for offices, universities, construction, government, schools and other organisations.
 
-> **Early development** — the API has sign-in, roles, assets, custom fields, locations, people and bulk edit on PostgreSQL and SQL Server, bulk CSV/XLSX import, customer-authored reports, concurrent seats, and a [Docker demo](docs/deployment.md). The Flutter apps and webapp do not exist yet, and production licences cannot be issued yet. Everything else in this document describes intended work until its GitHub issue is closed.
+> **Early development, not yet for sale.** Built and tested against a [demo](docs/deployment.md): the API on PostgreSQL and SQL Server, the desktop and mobile app, the web app, and [standalone mode](docs/standalone.md). Still missing: production licences, signed installers, and testing on real phones. See the open issues for the rest.
 
 ## Product components
 
@@ -13,7 +13,7 @@ Custodia is a privacy-first, commercial asset and equipment management platform 
 | Flutter desktop | Windows and macOS | Bulk asset management and administration |
 | Flutter mobile | Android and iOS | **Companion to a customer-deployed Custodia instance**: scan QR/barcodes with camera, view/update assets, take photos directly into asset records, stocktakes |
 | ASP.NET Core API | Customer-managed .NET 10 / Docker | Authoritative multi-user backend and licensing enforcement |
-| Webapp | Customer-hosted browser interface (React/Vite proposed) | Browser asset management and administration |
+| Webapp | Browser interface served by the API (React/Vite) | Search, view and edit assets, run reports |
 | Standalone mode | Flutter desktop + SQLite | Single-user local assets and attachments |
 | Shared mode | Flutter desktop/mobile/web -> REST API -> customer database and storage | Multi-user use with concurrent sessions |
 
@@ -29,7 +29,7 @@ Asset register with categories/custom fields and relationships; people and custo
 
 - Flutter/Dart on Windows, macOS, Android and iOS.
 - ASP.NET Core API (.NET 10 LTS), EF Core, multiple database providers, customer-selected provider at API startup.
-- Webapp: proposed React + TypeScript + Vite; confirm with the architecture ADR.
+- Webapp: React + TypeScript + Vite.
 - Local mode SQLite; shared PostgreSQL and Microsoft SQL Server first; MySQL, MariaDB, Oracle and IBM Db2 are planned/provider-dependent.
 - Immutable Docker images, customer-provided TLS/ingress and file storage, controlled per-provider migrations.
 - Dated API contracts such as `X-API-Version: 2026-12`, separate from API/client builds.
@@ -49,6 +49,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - [Bulk import](docs/import.md)
 - [Writing your own reports](docs/reports.md)
 - [Deployment](docs/deployment.md)
+- [Standalone mode](docs/standalone.md)
 - [Security and privacy](docs/security.md)
 - [Roadmap](docs/roadmap.md)
 - [Commercial model](docs/commercial.md)

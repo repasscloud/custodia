@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' hide Page;
 
 import 'admin.dart';
 import 'assets_page.dart';
+import 'backup.dart';
 import 'common.dart';
 import 'custody_page.dart';
 import 'dashboard.dart';
@@ -12,20 +13,24 @@ import 'scan.dart';
 import 'stocktakes_page.dart';
 import 'theme.dart';
 
-typedef Destination = ({String name, IconData icon, String? needs, Widget Function() page});
+/// [on] says where a page exists: only with a server, only for a register on this computer, or both.
+enum On { server, computer, both }
+
+typedef Destination = ({String name, IconData icon, String? needs, On on, Widget Function() page});
 
 final destinations = <Destination>[
-  (name: 'Home', icon: Icons.space_dashboard_outlined, needs: 'assets.read', page: () => const DashboardPage()),
-  (name: 'Assets', icon: Icons.inventory_2_outlined, needs: 'assets.read', page: () => const AssetsPage()),
-  (name: 'Scan', icon: Icons.qr_code_scanner, needs: 'assets.read', page: () => const ScanPage()),
-  (name: 'Stocktakes', icon: Icons.fact_check_outlined, needs: 'stocktake.run', page: () => const StocktakesPage()),
-  (name: 'Loans', icon: Icons.swap_horiz, needs: 'assets.read', page: () => const LoansPage()),
-  (name: 'Checklists', icon: Icons.checklist, needs: 'assets.assign', page: () => const ChecklistsPage()),
-  (name: 'Maintenance', icon: Icons.build_outlined, needs: 'assets.read', page: () => const MaintenancePage()),
-  (name: 'Reports', icon: Icons.summarize_outlined, needs: 'reports.run', page: () => const ReportsPage()),
-  (name: 'Import', icon: Icons.upload_file, needs: 'assets.import', page: () => const ImportPage()),
-  (name: 'Setup', icon: Icons.tune, needs: 'structure.read', page: () => const SetupPage()),
-  (name: 'Users and seats', icon: Icons.admin_panel_settings_outlined, needs: 'users.manage', page: () => const UsersPage()),
+  (name: 'Home', icon: Icons.space_dashboard_outlined, needs: 'assets.read', on: On.both, page: () => const DashboardPage()),
+  (name: 'Assets', icon: Icons.inventory_2_outlined, needs: 'assets.read', on: On.both, page: () => const AssetsPage()),
+  (name: 'Scan', icon: Icons.qr_code_scanner, needs: 'assets.read', on: On.both, page: () => const ScanPage()),
+  (name: 'Stocktakes', icon: Icons.fact_check_outlined, needs: 'stocktake.run', on: On.server, page: () => const StocktakesPage()),
+  (name: 'Loans', icon: Icons.swap_horiz, needs: 'assets.read', on: On.server, page: () => const LoansPage()),
+  (name: 'Checklists', icon: Icons.checklist, needs: 'assets.assign', on: On.server, page: () => const ChecklistsPage()),
+  (name: 'Maintenance', icon: Icons.build_outlined, needs: 'assets.read', on: On.server, page: () => const MaintenancePage()),
+  (name: 'Reports', icon: Icons.summarize_outlined, needs: 'reports.run', on: On.server, page: () => const ReportsPage()),
+  (name: 'Import', icon: Icons.upload_file, needs: 'assets.import', on: On.server, page: () => const ImportPage()),
+  (name: 'Setup', icon: Icons.tune, needs: 'structure.read', on: On.both, page: () => const SetupPage()),
+  (name: 'Backup', icon: Icons.save_outlined, needs: null, on: On.computer, page: () => const BackupPage()),
+  (name: 'Users and seats', icon: Icons.admin_panel_settings_outlined, needs: 'users.manage', on: On.server, page: () => const UsersPage()),
 ];
 
 /// A sidebar on computers and tablets; a bottom bar on phones, with everything past the fourth item under More.
@@ -43,7 +48,7 @@ class _ShellState extends State<Shell> {
     final session = SessionScope.of(context);
     final shown = [
       for (final d in destinations)
-        if (d.needs == null || session.can(d.needs!)) d,
+        if (d.on != (session.isLocal ? On.server : On.computer) && (d.needs == null || session.can(d.needs!))) d,
     ];
     if (shown.isEmpty) {
       return Scaffold(
@@ -103,7 +108,7 @@ class _ShellState extends State<Shell> {
                 const Divider(),
                 ListTile(
                   leading: const Icon(Icons.logout),
-                  title: const Text('Sign out'),
+                  title: Text(session.isLocal ? 'Close register' : 'Sign out'),
                   subtitle: Text(session.user!.displayName),
                   onTap: () => Navigator.pop(context, -1),
                 ),
@@ -179,7 +184,11 @@ class _Sidebar extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout, size: 18), onPressed: context.session.signOut),
+                  IconButton(
+                    tooltip: context.session.isLocal ? 'Close register' : 'Sign out',
+                    icon: const Icon(Icons.logout, size: 18),
+                    onPressed: context.session.signOut,
+                  ),
                 ],
               ),
             ),

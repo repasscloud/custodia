@@ -5,9 +5,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
 import 'assets.dart';
+import 'local.dart';
 import 'models.dart';
 
 /// Small encrypted store: the Keychain, Android Keystore or Windows credential protection.
@@ -71,12 +73,18 @@ class Lookups {
 enum Stage { starting, connect, signIn, ready }
 
 class Session extends ChangeNotifier {
-  Session(this._vault, {http.Client Function()? newClient, this.beat = const Duration(seconds: 60)})
-    : _newClient = newClient ?? http.Client.new;
+  Session(
+    this._vault, {
+    http.Client Function()? newClient,
+    this.beat = const Duration(seconds: 60),
+    Future<Directory> Function()? localFolder,
+  }) : _newClient = newClient ?? http.Client.new,
+       _localFolder = localFolder ?? getApplicationSupportDirectory;
 
   final Vault _vault;
   final http.Client Function() _newClient;
   final Duration beat;
+  final Future<Directory> Function() _localFolder;
 
   Stage stage = Stage.starting;
   ApiClient? _api;
@@ -88,6 +96,10 @@ class Session extends ChangeNotifier {
   String? notice;
   Timer? _timer;
   bool _active = false;
+
+  /// The register kept on this computer, or null when connected to a server.
+  LocalServer? local;
+  bool get isLocal => local != null;
 
   ApiClient get api => _api!;
   AssetRepository get assets => RemoteAssets(api);
@@ -101,6 +113,7 @@ class Session extends ChangeNotifier {
     try {
       final server = await _vault.read('server');
       if (server == null) return _go(Stage.connect);
+      if (server == _localMark) return await openLocal();
       _use(parseServer(server), await _vault.read('token'));
       if (api.token == null) return _go(Stage.signIn);
       user = CurrentUser(await api.get('/api/auth/me'));
@@ -113,6 +126,35 @@ class Session extends ChangeNotifier {
       notice = 'The saved sign-in could not be read.';
       _go(Stage.connect);
     }
+  }
+
+  static const _localMark = 'this-computer';
+
+  /// Opens the single-user register on this computer, creating it the first time. Nothing is sent anywhere.
+  Future<void> openLocal() async {
+    final LocalServer register;
+    try {
+      final folder = await (await _localFolder()).create(recursive: true);
+      register = LocalServer.open('${folder.path}${Platform.pathSeparator}custodia.db');
+    } on FileSystemException {
+      throw const ApiError(0, 'file', 'The folder for the register could not be opened. Check that the disk is not full.');
+    }
+    _api?.close();
+    local = register;
+    _api = ApiClient(Uri.parse('http://localhost'), client: register);
+    user = CurrentUser(await api.get('/api/auth/me'));
+    await lookups.load(api);
+    await _vault.write('server', _localMark);
+    await _vault.write('token', null);
+    notice = null;
+    _go(Stage.ready);
+  }
+
+  /// Puts a backup in place of the current register. Returns where the replaced register was kept.
+  Future<String> restoreLocal(Uint8List backup) async {
+    final kept = local!.restore(backup);
+    await refreshLookups();
+    return kept;
   }
 
   Future<void> connect(String address) async {
@@ -154,6 +196,7 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    if (isLocal) return changeServer(); // the register stays on this computer
     try {
       await api.post('/api/auth/sign-out');
     } on ApiError {
@@ -164,6 +207,12 @@ class Session extends ChangeNotifier {
 
   Future<void> changeServer() async {
     await _vault.write('server', null);
+    if (isLocal) {
+      _api?.close();
+      _api = null;
+      local = null;
+      user = null;
+    }
     _go(Stage.connect);
   }
 
@@ -186,6 +235,7 @@ class Session extends ChangeNotifier {
 
   void _use(Uri server, String? token) {
     _api?.close();
+    local = null;
     _api = ApiClient(server, client: _newClient(), token: token)
       ..onSignedOut = (() => unawaited(_signedOut('Your session has ended. Sign in again.')))
       ..onSeat = _seat;
