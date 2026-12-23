@@ -26,3 +26,10 @@
 - Docker Linux images target supported CPU architectures; document rootless and filesystem permission considerations.
 - Provide silent/unattended deployment and service/monitoring documentation for enterprise environments.
 - No RePass Cloud customer-data service, monitoring telemetry or mandatory licence phone-home.
+
+## Migrator (implemented)
+`Custodia.Migrator` applies migrations and seeds the default statuses and roles. `Custodia.Migrator status` reports without changing anything.
+
+Settings: `Database__Provider` (`PostgreSQL` or `SqlServer`), `Database__ConnectionString`, `Organisation__Name` (first run only).
+
+Exit codes: 0 up to date, 1 failed, 2 database is newer than this release, 3 migrations pending (`status` only). Take a backup first.

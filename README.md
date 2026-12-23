@@ -4,7 +4,7 @@
 
 Custodia is a privacy-first, commercial asset and equipment management platform developed by RePass Cloud Pty Ltd for offices, universities, construction, government, schools and other organisations.
 
-> **Early development** — the .NET solution is scaffolded with health and OpenAPI endpoints only. Everything else in this document describes intended work until its GitHub issue is closed.
+> **Early development** — the .NET solution has its domain model, PostgreSQL and SQL Server migrations and a migrator, but no asset endpoints yet. Everything else in this document describes intended work until its GitHub issue is closed.
 
 ## Product components
 
