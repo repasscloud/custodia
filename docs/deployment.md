@@ -50,3 +50,7 @@ Custodia can send one plain-text email a day through your own mail server. Set `
 
 ## Time zone
 Set `Organisation__TimeZone` to your own zone, such as `Australia/Adelaide`. Due dates, reminders and report times use it. The default is UTC. An unknown name stops the server at startup.
+
+## Web app
+
+The API image also serves the web app at `/`, through the same reverse proxy and HTTPS address. There is nothing else to deploy. Give Custodia its own host name, because it does not run under a sub-path. With `PublicUrl` set, printed QR labels open the asset's page in the web app when scanned with an ordinary phone camera; people must still sign in.

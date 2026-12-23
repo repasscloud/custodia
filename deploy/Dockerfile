@@ -1,4 +1,11 @@
 # One image holds the API and the migrator, so a deployment can never mix versions of the two.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY web/ ./
+RUN npm run build
+
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
@@ -12,6 +19,7 @@ RUN dotnet publish src/Custodia.Api -c Release -o /out/api -p:CustodiaDemo=$DEMO
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /out/ ./
+COPY --from=web /web/dist/ api/wwwroot/
 # Kerberos library: used by the database drivers, which log an error at startup without it.
 RUN apt-get update && apt-get install -y --no-install-recommends libgssapi-krb5-2 && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /data/files /data/reports /config && chown -R $APP_UID /data

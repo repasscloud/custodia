@@ -57,6 +57,7 @@ var app = builder.Build();
 app.UseExceptionHandler();
 // Gives empty error responses (404, 405...) a problem+json body.
 app.UseStatusCodePages();
+app.UseWebApp();
 app.UseApiVersioning();
 app.UseRouting();
 app.UseRateLimiter();
@@ -81,6 +82,7 @@ app.MapChecklists();
 app.MapMaintenance();
 app.MapReports();
 app.MapStocktakes();
+app.MapWebApp();
 
 app.Run();
 

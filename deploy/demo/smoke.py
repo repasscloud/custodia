@@ -55,6 +55,7 @@ if "--pdf" in sys.argv:
 s, b = call("GET", "/api/stocktakes"); check("stocktake in progress", len(b) == 1, f"{b[0]['progress']['percentComplete']}%")
 s, b = call("GET", "/api/loans?show=overdue"); check("overdue loans", b["total"] == 2)
 s, b = call("GET", "/api/reminders?days=30"); check("reminders", len(b) > 0, f"{len(b)}")
-s, b = call("GET", "/api/licence"); check("licence", s == 200, f"{b.get('state')}")
+s, b = call("GET", "/api/licence"); check("licence", s == 200 and b["isValid"], f"{b['maxConcurrentUsers']} seats")
+s, b = call("GET", "/"); check("web app", s == 200 and b"/assets/" in b)
 s, b = call("POST", "/api/auth/sign-out"); check("sign out", s == 204 and call("GET", "/api/auth/me")[0] == 401)
 sys.exit(check.failed)
