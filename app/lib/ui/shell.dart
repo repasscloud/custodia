@@ -3,7 +3,13 @@ import 'package:flutter/material.dart' hide Page;
 import 'admin.dart';
 import 'assets_page.dart';
 import 'common.dart';
+import 'custody_page.dart';
 import 'dashboard.dart';
+import 'import_page.dart';
+import 'maintenance_page.dart';
+import 'reports_page.dart';
+import 'scan.dart';
+import 'stocktakes_page.dart';
 import 'theme.dart';
 
 typedef Destination = ({String name, IconData icon, String? needs, Widget Function() page});
@@ -11,6 +17,13 @@ typedef Destination = ({String name, IconData icon, String? needs, Widget Functi
 final destinations = <Destination>[
   (name: 'Home', icon: Icons.space_dashboard_outlined, needs: 'assets.read', page: () => const DashboardPage()),
   (name: 'Assets', icon: Icons.inventory_2_outlined, needs: 'assets.read', page: () => const AssetsPage()),
+  (name: 'Scan', icon: Icons.qr_code_scanner, needs: 'assets.read', page: () => const ScanPage()),
+  (name: 'Stocktakes', icon: Icons.fact_check_outlined, needs: 'stocktake.run', page: () => const StocktakesPage()),
+  (name: 'Loans', icon: Icons.swap_horiz, needs: 'assets.read', page: () => const LoansPage()),
+  (name: 'Checklists', icon: Icons.checklist, needs: 'assets.assign', page: () => const ChecklistsPage()),
+  (name: 'Maintenance', icon: Icons.build_outlined, needs: 'assets.read', page: () => const MaintenancePage()),
+  (name: 'Reports', icon: Icons.summarize_outlined, needs: 'reports.run', page: () => const ReportsPage()),
+  (name: 'Import', icon: Icons.upload_file, needs: 'assets.import', page: () => const ImportPage()),
   (name: 'Setup', icon: Icons.tune, needs: 'structure.read', page: () => const SetupPage()),
   (name: 'Users and seats', icon: Icons.admin_panel_settings_outlined, needs: 'users.manage', page: () => const UsersPage()),
 ];

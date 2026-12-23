@@ -1,10 +1,15 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:custodia/data/session.dart';
 import 'package:custodia/main.dart';
+import 'package:custodia/ui/common.dart';
+import 'package:custodia/ui/import_page.dart';
+import 'package:custodia/ui/stocktakes_page.dart';
 import 'package:custodia/ui/theme.dart';
-import 'package:flutter/material.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart' hide Page;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,10 +23,13 @@ import '../test/fakes.dart';
 const password = String.fromEnvironment('CUSTODIA_PASSWORD');
 const address = String.fromEnvironment('CUSTODIA_SERVER', defaultValue: 'http://localhost:8080');
 
+/// Where to keep pictures. Simulators delete the app's own files when the test ends.
+const pictures = String.fromEnvironment('CUSTODIA_PICTURES');
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('sign in, add an asset, edit it and find its history', (tester) async {
+  testWidgets('every screen works against the demo server', (tester) async {
     final frame = GlobalKey();
     var shot = 0;
     Future<void> settle([int milliseconds = 1200]) async {
@@ -34,7 +42,8 @@ void main() {
       await settle();
       final image = await (frame.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 1.5);
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      final file = File('${(await getTemporaryDirectory()).path}/custodia-${++shot}-$name.png')..createSync(recursive: true);
+      final file = File('${pictures.isEmpty ? (await getTemporaryDirectory()).path : pictures}/custodia-${++shot}-$name.png')
+        ..createSync(recursive: true);
       file.writeAsBytesSync(bytes!.buffer.asUint8List());
       debugPrint('PICTURE ${file.path}');
     }
@@ -61,8 +70,9 @@ void main() {
     await settle(3000);
     expect(session.stage, Stage.ready);
     await picture('home');
+    final phone = find.byType(NavigationBar).evaluate().isNotEmpty;
 
-    await tester.tap(find.text('Assets').first);
+    await tester.tap(find.byIcon(Icons.inventory_2_outlined));
     await picture('assets');
     final tag = 'APP-${DateTime.now().millisecondsSinceEpoch}';
     await tester.tap(find.widgetWithText(FilledButton, 'Add asset'));
@@ -93,14 +103,83 @@ void main() {
     expect(find.text('Mark 2'), findsOneWidget);
     expect(find.textContaining('Model'), findsWidgets);
 
-    if (find.byType(NavigationBar).evaluate().isEmpty) {
+    if (phone) {
+      await tester.tap(find.byTooltip('Close'));
+    } else {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.tap(find.text('Setup'));
-      await picture('setup');
-      await tester.tap(find.text('Users and seats'));
-      await picture('users');
-      expect(find.textContaining('Seats in use'), findsOneWidget);
     }
+    await settle();
+    Future<void> go(String name) async {
+      final direct = find.descendant(of: find.byType(phone ? NavigationBar : ListTile), matching: find.text(name));
+      if (direct.evaluate().isEmpty) {
+        await tester.tap(find.text('More'));
+        await settle();
+        await tester.ensureVisible(find.widgetWithText(ListTile, name));
+        await tester.tap(find.widgetWithText(ListTile, name));
+      } else {
+        await tester.tap(direct.first);
+      }
+      await settle(2000);
+      expect(find.byType(CircularProgressIndicator), findsNothing, reason: '$name should finish loading');
+      expect(find.text('Try again'), findsNothing, reason: '$name should load');
+      await picture(name.toLowerCase().replaceAll(' ', '-'));
+    }
+
+    await go('Scan');
+    await tester.enterText(find.byType(TextField), tag);
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await settle(2500);
+    expect(find.text('Added by the app test'), findsWidgets);
+    await tester.tap(find.byTooltip('Close'));
+    await settle();
+
+    await go('Stocktakes');
+    await tester.tap(find.byType(StocktakeCard).first);
+    await settle(2000);
+    await tester.ensureVisible(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), tag);
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await settle(2500);
+    expect(find.textContaining('$tag is not on the list for this stocktake'), findsOneWidget);
+    await picture('stocktake');
+    await tester.tap(find.byType(BackButton));
+    await settle();
+
+    for (final page in ['Loans', 'Checklists', 'Maintenance', 'Reports', 'Import', 'Setup', 'Users and seats']) {
+      await go(page);
+      if (page != 'Reports') continue;
+      await tester.tap(find.text('Asset register'));
+      await settle(2500);
+      expect(find.textContaining(' rows'), findsOneWidget);
+      await picture('report');
+      await tester.tap(find.byType(BackButton));
+      await settle();
+    }
+
+    // The system's file window cannot be driven from a test, so the file is handed over directly.
+    final sheet = 'Asset tag,Name,Category\n$tag-A,Imported by the app test,Laptop\n';
+    await tester.pumpWidget(
+      SessionScope(
+        session: session,
+        child: MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: ImportPage(
+              pickFile: () async => XFile.fromData(utf8.encode(sheet), name: 'assets.csv', path: 'assets.csv'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(2000);
+    await tester.tap(find.text('Choose file'));
+    await settle(2000);
+    await tester.scrollUntilVisible(find.text('Check the file'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Check the file'));
+    await settle(2000);
+    await tester.tap(find.text('Import 1 assets'));
+    await settle(2500);
+    expect(find.text('1 assets added, 0 updated, 0 rows left out.'), findsOneWidget);
     await session.signOut();
   });
 }

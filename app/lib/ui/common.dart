@@ -593,3 +593,33 @@ bool get isDesktop => const {TargetPlatform.macOS, TargetPlatform.windows, Targe
 /// Command on a Mac, Control elsewhere.
 SingleActivator shortcut(LogicalKeyboardKey key) =>
     platform == TargetPlatform.macOS ? SingleActivator(key, meta: true) : SingleActivator(key, control: true);
+
+/// A number with its name, coloured when it needs attention.
+class Figure extends StatelessWidget {
+  const Figure(this.label, this.value, [this.alert, Key? key]) : super(key: key);
+  final String label;
+  final int value;
+  final Color? alert;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        '$value',
+        style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600, color: value > 0 ? alert : null),
+      ),
+      Text(label, style: const TextStyle(color: Palette.quiet)),
+    ],
+  );
+}
+
+class ProgressBar extends StatelessWidget {
+  const ProgressBar(this.value, this.color, {super.key});
+  final num value;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(3),
+    child: LinearProgressIndicator(value: value.clamp(0, 1).toDouble(), minHeight: 8, color: color, backgroundColor: Palette.raised),
+  );
+}

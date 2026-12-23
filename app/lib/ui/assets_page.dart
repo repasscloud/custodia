@@ -10,6 +10,7 @@ import '../data/session.dart';
 import 'asset_detail.dart';
 import 'asset_form.dart';
 import 'common.dart';
+import 'labels.dart';
 import 'theme.dart';
 
 typedef _Column = ({String title, String? sort, double width, Widget Function(AssetRow) cell});
@@ -263,40 +264,51 @@ class _AssetsPageState extends State<AssetsPage> {
       );
     }
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    final search = TextField(
+      controller: _search,
+      focusNode: _searchFocus,
+      onChanged: _typed,
+      onSubmitted: (_) => _gridFocus.requestFocus(),
+      decoration: const InputDecoration(hintText: 'Tag, name, serial number, person or place', prefixIcon: Icon(Icons.search, size: 20)),
+    );
+    final chips = [
+      pick('Status', [for (final s in l.statuses) (s.id, s.name)], f.statusId, (v) => _list.show(f.copy(status: (v,)))),
+      pick('Category', nodeChoices(l.categories), f.categoryId, (v) => _list.show(f.copy(category: (v,)))),
+      if (MediaQuery.sizeOf(context).width < 1100)
+        pick('Location', nodeChoices(l.locations), f.locationId, (v) => _list.show(f.copy(location: (v,)))),
+      pick('Department', nodeChoices(l.departments), f.departmentId, (v) => _list.show(f.copy(department: (v,)))),
+      FilterChip(
+        label: const Text('Archived'),
+        selected: f.archived,
+        onSelected: (v) => _list.show(f.copy(archived: v)),
+      ),
+      _Views(
+        filter: f,
+        apply: (next) {
+          _search.text = next.search;
+          _list.show(next);
+        },
+      ),
+    ];
+    if (isWide(context)) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SizedBox(width: 340, child: search),
+          ...chips,
+        ],
+      );
+    }
+    // One row that slides sideways, so the list keeps most of a phone's screen.
+    return Column(
       children: [
-        SizedBox(
-          width: isWide(context) ? 340 : double.infinity,
-          child: TextField(
-            controller: _search,
-            focusNode: _searchFocus,
-            onChanged: _typed,
-            onSubmitted: (_) => _gridFocus.requestFocus(),
-            decoration: const InputDecoration(
-              hintText: 'Tag, name, serial number, person or place',
-              prefixIcon: Icon(Icons.search, size: 20),
-            ),
-          ),
-        ),
-        pick('Status', [for (final s in l.statuses) (s.id, s.name)], f.statusId, (v) => _list.show(f.copy(status: (v,)))),
-        pick('Category', nodeChoices(l.categories), f.categoryId, (v) => _list.show(f.copy(category: (v,)))),
-        if (MediaQuery.sizeOf(context).width < 1100)
-          pick('Location', nodeChoices(l.locations), f.locationId, (v) => _list.show(f.copy(location: (v,)))),
-        pick('Department', nodeChoices(l.departments), f.departmentId, (v) => _list.show(f.copy(department: (v,)))),
-        FilterChip(
-          label: const Text('Archived'),
-          selected: f.archived,
-          onSelected: (v) => _list.show(f.copy(archived: v)),
-        ),
-        _Views(
-          filter: f,
-          apply: (next) {
-            _search.text = next.search;
-            _list.show(next);
-          },
+        search,
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(spacing: 8, children: chips),
         ),
       ],
     );
@@ -643,6 +655,8 @@ class _BulkBar extends StatelessWidget {
               },
               child: Text(list.filter.archived ? 'Restore' : 'Archive'),
             ),
+          if (isDesktop && session.can('assets.write'))
+            TextButton(onPressed: () => printLabels(context, list.selected.values.toList()), child: const Text('Print labels')),
           TextButton(onPressed: () => list.selectLoaded(false), child: const Text('Clear selection')),
         ],
       ),
