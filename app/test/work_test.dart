@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:custodia/ui/common.dart';
 import 'package:custodia/ui/import_page.dart';
+import 'package:custodia/ui/maintenance_page.dart';
 import 'package:custodia/ui/scan.dart';
+import 'package:custodia/ui/table.dart';
 import 'package:custodia/ui/stocktakes_page.dart';
 import 'package:custodia/ui/checklists_page.dart';
 import 'package:custodia/ui/loans_page.dart';
@@ -14,25 +16,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fakes.dart';
 
 /// Shows one screen on its own, on a desktop unless told otherwise.
-void screenTest(String name, Widget screen, FakeServer server, Future<void> Function(WidgetTester) body) =>
-    testWidgets(name, (tester) async {
-      tester.view
-        ..physicalSize = const Size(1100, 1400)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final session = sessionFor(server, signedIn);
-      await session.start();
-      await tester.pumpWidget(
-        SessionScope(
-          session: session,
-          child: MaterialApp(home: Scaffold(body: screen)),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await body(tester);
-      await tester.pumpWidget(const SizedBox());
-      session.dispose();
-    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+void screenTest(
+  String name,
+  Widget screen,
+  FakeServer server,
+  Future<void> Function(WidgetTester) body, {
+  Size size = const Size(1100, 1400),
+  double text = 1,
+}) => testWidgets(name, (tester) async {
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  tester.platformDispatcher.textScaleFactorTestValue = text;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  final session = sessionFor(server, signedIn);
+  await session.start();
+  await tester.pumpWidget(
+    SessionScope(
+      session: session,
+      child: MaterialApp(home: Scaffold(body: screen)),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await body(tester);
+  await tester.pumpWidget(const SizedBox());
+  session.dispose();
+}, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
 Map<String, Object?> sent(FakeServer server, String path) => jsonDecode(server.requests.lastWhere((r) => r.url.path == path).body);
 
@@ -305,6 +315,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(lending.requests.singleWhere((r) => r.url.path == '/api/loans/l1/return').headers['if-match'], '"3"');
   });
+
+  final fixing = FakeServer()..permissions = const ['assets.read', 'structure.read', 'maintenance.write'];
+  Map<String, Object?> job(String status) => {
+    'id': 'j1',
+    'version': 4,
+    'assetId': 'asset-1',
+    'assetTag': 'IT-1',
+    'assetName': 'Van',
+    'kind': 'Repair',
+    'status': status,
+    'title': 'Flat tyre',
+    'supplier': 'Harbour Tools',
+    'openedAt': '2026-12-01T00:00:00Z',
+  };
+  final plan = {
+    'id': 'p1',
+    'version': 2,
+    'assetId': 'asset-1',
+    'assetTag': 'IT-1',
+    'assetName': 'Van',
+    'kind': 'Service',
+    'name': 'Oil change',
+    'nextDue': '2026-12-01',
+    'isOverdue': true,
+    'intervalMonths': 6,
+    'isActive': true,
+  };
+  Object page(Object item) => {
+    'items': [item],
+    'total': 1,
+  };
+  fixing.replies.addAll({
+    'GET /api/maintenance/jobs': (_) => page(job('Open')),
+    'GET /api/maintenance/jobs/j1': (_) => job('Open'),
+    'GET /api/maintenance/plans': (_) => page(plan),
+  });
+  screenTest('maintenance work and plans are filtered tables', const MaintenancePage(), fixing, (tester) async {
+    Map<String, String> asked(String what) => fixing.requests.lastWhere((r) => r.url.path == '/api/maintenance/$what').url.queryParameters;
+    expect(asked('jobs')['status'], 'Open');
+    expect(find.widgetWithText(TextButton, 'Finish'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+    await tester.pumpAndSettle();
+    expect(asked('jobs').containsKey('status'), false);
+    await tester.tap(find.text('Flat tyre'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel work'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plans'));
+    await tester.pumpAndSettle();
+    expect(find.text('Every 6 months'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'Overdue'));
+    await tester.pumpAndSettle();
+    expect(asked('plans')['overdue'], 'true');
+  });
+
+  for (final (name, screen, server) in [
+    ('Loans', const LoansPage() as Widget, lending),
+    ('Checklists', const ChecklistsPage(), starting),
+    ('Maintenance', const MaintenancePage(), fixing),
+  ]) {
+    screenTest(
+      '$name fits a phone with large text',
+      screen,
+      server,
+      (tester) async {
+        expect(find.byType(CompactRow), findsWidgets);
+        expect(tester.takeException(), isNull);
+      },
+      size: const Size(360, 740),
+      text: 1.6,
+    );
+  }
 
   screenTest('the open loan follows a change made from its row', const LoansPage(), lending, (tester) async {
     tester.view.physicalSize = const Size(1500, 1000); // wide enough for the side panel

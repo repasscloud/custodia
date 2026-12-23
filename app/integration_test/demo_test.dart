@@ -35,6 +35,8 @@ void main() {
     Future<void> settle([int milliseconds = 1200]) async {
       for (var i = 0; i < milliseconds ~/ 100; i++) {
         await tester.pump(const Duration(milliseconds: 100));
+        // Moves on early once nothing is moving or loading, after long enough for a search to start and be answered.
+        if (i >= 6 && !tester.binding.hasScheduledFrame && find.byType(CircularProgressIndicator).evaluate().isEmpty) return;
       }
     }
 
@@ -145,7 +147,37 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await settle();
 
-    for (final page in ['Loans', 'Checklists', 'Maintenance', 'Reports', 'Import', 'Setup', 'Users and seats']) {
+    /// Opens a row, keeps a picture of its details, then closes them.
+    Future<void> row(Finder what, String name) async {
+      await tester.tap(what.first);
+      await settle(2000);
+      expect(find.byTooltip('Close'), findsOneWidget);
+      await picture(name);
+      await tester.tap(find.byTooltip('Close'));
+      await settle();
+    }
+
+    await go('Loans');
+    final lent = tester.widget<TagLabel>(find.byType(TagLabel).last).tag;
+    await tester.enterText(find.byType(TextField), lent);
+    await settle();
+    expect(find.text('1 found'), findsOneWidget);
+    await tester.tap(find.text('All'));
+    await settle();
+    await row(find.byType(TagLabel).last, 'loan');
+    await go('Checklists');
+    await row(find.byType(ProgressBar), 'checklist');
+    await tester.tap(find.text('Kits'));
+    await settle();
+    expect(find.text('New office employee'), findsOneWidget);
+    await picture('kits');
+    await go('Maintenance');
+    await tester.tap(find.text('Plans'));
+    await settle(2000);
+    await picture('plans');
+    await row(find.byType(TagLabel).last, 'plan');
+
+    for (final page in ['Reports', 'Import', 'Setup', 'Users and seats']) {
       await go(page);
       if (page != 'Reports') continue;
       await tester.tap(find.text('Asset register'));

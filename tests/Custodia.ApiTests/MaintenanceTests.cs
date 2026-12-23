@@ -58,6 +58,40 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
     private async Task<MaintenancePlanDto> Plan(Guid asset) => (await _admin.GetFromJsonAsync<Page<MaintenancePlanDto>>($"/api/maintenance/plans?assetId={asset}&includeInactive=true", Ct))!.Items.Single();
 
     [Fact]
+    public async Task Plans_and_work_are_searched_filtered_and_sorted()
+    {
+        var key = "W" + Guid.NewGuid().ToString("N")[..6];
+        Guid mine = await Node("departments"), other = await Node("suppliers");
+        var acme = (await Read<NodeDto>(await _admin.PostAsJsonAsync("/api/suppliers", new NodeInput($"{key} Acme"), Ct))).Id;
+        Guid a = await Asset(department: mine), b = await Asset();
+        async Task<MaintenancePlanDto> Add(Guid asset, string name, string kind, int due, Guid supplier) => await Read<MaintenancePlanDto>(await _admin.PostAsJsonAsync(
+            $"/api/assets/{asset}/maintenance-plans", new MaintenancePlanInput(kind, $"{key} {name}", Today.AddDays(due), 6, supplier), Ct));
+        var late = await Add(a, "late", "Service", -2, acme);
+        await Add(b, "soon", "Inspection", 5, other);
+        await Open(new(a, Kind: "Repair", Title: $"{key} cracked", SupplierId: acme));
+        var gone = await Open(new(b, Kind: "Repair", Title: $"{key} wobbly", SupplierId: other));
+        await Read<MaintenanceJobDto>(await Close(gone, null));
+
+        async Task<string> Plans(string query, HttpClient? client = null) => string.Join(",",
+            (await (client ?? _admin).GetFromJsonAsync<Page<MaintenancePlanDto>>($"/api/maintenance/plans?search={key}&{query}", Ct))!.Items.Select(p => p.Name[(key.Length + 1)..]));
+        async Task<string> Jobs(string query, HttpClient? client = null) => string.Join(",",
+            (await (client ?? _admin).GetFromJsonAsync<Page<MaintenanceJobDto>>($"/api/maintenance/jobs?search={key}&{query}", Ct))!.Items.Select(j => j.Title[(key.Length + 1)..]));
+        Assert.Equal("late,soon", await Plans(""));
+        Assert.Equal("soon,late", await Plans("sort=name&descending=true"));
+        foreach (var query in new[] { "overdue=true", "kind=Service", $"supplierId={acme}" }) Assert.Equal("late", await Plans(query));
+        Assert.Equal("cracked,wobbly", await Jobs("sort=title&descending=false"));
+        Assert.Equal("wobbly", await Jobs("status=Cancelled"));
+        Assert.Equal("cracked", await Jobs($"supplierId={acme}"));
+        Assert.Equal("late", string.Join(",", (await _admin.GetFromJsonAsync<Page<MaintenancePlanDto>>($"/api/maintenance/plans?search={key}%20acme", Ct))!.Items.Select(p => p.Name[(key.Length + 1)..])));
+        await Refused(await _admin.GetAsync("/api/maintenance/jobs?sort=nope", Ct), "cannot be sorted");
+
+        var manager = await api.As("Department Manager", mine);
+        Assert.Equal(("late", "cracked"), (await Plans("", manager), await Jobs("", manager)));
+        Assert.Equal(late.Id, (await manager.GetFromJsonAsync<MaintenancePlanDto>($"/api/maintenance/plans/{late.Id}", Ct))!.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.GetAsync($"/api/maintenance/jobs/{gone.Id}", Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Finished_work_sets_the_next_due_date()
     {
         var asset = await Asset();

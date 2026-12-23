@@ -21,7 +21,8 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | CSV and Excel import with preview, errors and undo | API and app |
 | Customer-written reports, 9 included; Excel, CSV, PDF | API, app and web |
 | Photos, PDFs, scanning, QR and barcode labels | API and app |
-| Stocktakes, loans, kits, checklists, maintenance, reminders, daily email | API and app |
+| Stocktakes, reminders, daily email | API and app |
+| Loans, checklists, kits and maintenance as searchable, filtered tables | API and app |
 | [Standalone register](standalone.md) with backup | Windows and macOS app |
 | Docker deployment, separate database upgrades | PostgreSQL and SQL Server |
 
