@@ -7,6 +7,7 @@ using Custodia.Domain.CustomFields;
 using Custodia.Domain.Importing;
 using Custodia.Domain.Licensing;
 using Custodia.Domain.Organisation;
+using Custodia.Domain.Reporting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -46,6 +47,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<ImportPreset> ImportPresets => Set<ImportPreset>();
+    public DbSet<ReportSetting> ReportSettings => Set<ReportSetting>();
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -176,6 +178,12 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
         {
             e.Property(p => p.Name).HasMaxLength(100);
             e.HasIndex(p => new { p.OrganisationId, p.Name }).IsUnique();
+        });
+        model.Entity<ReportSetting>(e =>
+        {
+            e.Property(r => r.Slug).HasMaxLength(60);
+            e.Property(r => r.ContentHash).HasMaxLength(64);
+            e.HasIndex(r => new { r.OrganisationId, r.Slug }).IsUnique();
         });
         model.Entity<Seat>(e =>
         {

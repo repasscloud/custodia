@@ -1,0 +1,20 @@
+name: Missing, stolen and damaged
+description: Assets that need follow-up.
+dataset: assets
+groupBy: status
+columns:
+  - field: tag
+    label: Asset tag
+  - field: name
+  - field: serialNumber
+  - field: location
+  - field: custodian
+  - field: updatedAt
+    label: Last changed
+filters:
+  - field: status
+    op: in
+    values: [Missing, Stolen, Damaged]
+sort:
+  - field: updatedAt
+    descending: true

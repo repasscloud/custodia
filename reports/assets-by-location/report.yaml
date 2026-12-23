@@ -1,0 +1,20 @@
+name: Assets by location
+description: What should be in each place. Useful for a walk-through.
+dataset: assets
+groupBy: location
+columns:
+  - field: tag
+    label: Asset tag
+  - field: name
+  - field: serialNumber
+  - field: status
+  - field: custodian
+parameters:
+  - name: location
+    label: Location (blank for all)
+filters:
+  - field: location
+    op: eq
+    parameter: location
+sort:
+  - field: tag

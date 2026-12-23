@@ -1,0 +1,27 @@
+name: Warranty expiring
+description: Assets whose warranty ends by the chosen date.
+dataset: assets
+columns:
+  - field: warrantyExpiry
+  - field: tag
+    label: Asset tag
+  - field: name
+  - field: supplier
+  - field: purchaseDate
+  - field: location
+  - field: custodian
+parameters:
+  - name: before
+    label: Expiring by
+    type: date
+    default: today+90
+    required: true
+filters:
+  - field: warrantyExpiry
+    op: gte
+    value: today
+  - field: warrantyExpiry
+    op: lte
+    parameter: before
+sort:
+  - field: warrantyExpiry
