@@ -15,14 +15,13 @@
 - Bulk upload/edit, scanning, direct camera photos, custodian/location tracking, maintenance, audits.
 - No depreciation or general-ledger accounting in initial release.
 
+- Settled in [ADR 0001](adr/0001-foundation-decisions.md), [0002 seats](adr/0002-concurrent-seats.md) and [0003 reports](adr/0003-custom-reports.md): API built first, one seat per person, React/Vite webapp, customer-authored reports without raw SQL.
+
 ## Proposed / open
-- Web stack: React/Vite TypeScript (versus alternative).
 - Initial DB support PG and SQL Server; MySQL/MariaDB/Oracle/Db2 after tested.
 - Flutter single app with adaptive desktop/mobile features or separate Dart packages.
 - Webapp serving model and whether mobile outside VPN requires customer-provided public ingress.
 - Standalone licensing experience, optional offline mode for mobile companion and conflict resolution.
-- Whether same person on desktop+mobile counts as one seat or two concurrent sessions.
-- Horizontal multi-node API seat lease source of truth.
 - SSO provider support, organisation/scoping model, custom field search representation.
 - Final naming, major-version rights, maintenance eligibility, final AUD prices.
 - Exact licence server protocol extension: must not break existing repass-v1 customers.
