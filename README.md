@@ -4,7 +4,7 @@
 
 Custodia is a privacy-first, commercial asset and equipment management platform developed by RePass Cloud Pty Ltd for offices, universities, construction, government, schools and other organisations.
 
-> **Planning repository** — the documentation and GitHub issue backlog describe intended work; the Flutter apps, API, webapp and Docker images are not yet implemented.
+> **Early development** — the .NET solution is scaffolded with health and OpenAPI endpoints only. Everything else in this document describes intended work until its GitHub issue is closed.
 
 ## Product components
 
@@ -50,6 +50,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - [Roadmap](docs/roadmap.md)
 - [Commercial model](docs/commercial.md)
 - [Decisions and questions](docs/decisions.md)
+- [Architecture decision records](docs/adr)
 - [Development guidance](CLAUDE.md)
 
 Clone: `git clone https://github.com/repasscloud/custodia.git`

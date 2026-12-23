@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Custodia.Domain/Custodia.Domain.csproj" />
+    <ProjectReference Include="../../src/Custodia.Contracts/Custodia.Contracts.csproj" />
+  </ItemGroup>
+</Project>

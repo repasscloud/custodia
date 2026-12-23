@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Custodia.Api/Custodia.Api.csproj" />
+    <Project Path="src/Custodia.Application/Custodia.Application.csproj" />
+    <Project Path="src/Custodia.Contracts/Custodia.Contracts.csproj" />
+    <Project Path="src/Custodia.Domain/Custodia.Domain.csproj" />
+    <Project Path="src/Custodia.Infrastructure/Custodia.Infrastructure.csproj" />
+    <Project Path="src/Custodia.Migrations.PostgreSql/Custodia.Migrations.PostgreSql.csproj" />
+    <Project Path="src/Custodia.Migrations.SqlServer/Custodia.Migrations.SqlServer.csproj" />
+    <Project Path="src/Custodia.Migrator/Custodia.Migrator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Custodia.ApiTests/Custodia.ApiTests.csproj" />
+    <Project Path="tests/Custodia.UnitTests/Custodia.UnitTests.csproj" />
+  </Folder>
+</Solution>
