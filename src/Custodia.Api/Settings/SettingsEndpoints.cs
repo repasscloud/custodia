@@ -130,7 +130,7 @@ public static class SettingsEndpoints
             throw new DomainException("A group has a role or department that no longer exists.", "Groups");
         // Turning it off must work even while the provider is down.
         if (settings.Enabled) await provider.DiscoverAsync(settings, ct, again: true);
-        await store.SaveAsync(current.OrganisationId, settings, ct);
+        await store.SaveAsync(current.OrganisationId, settings, old.Version, ct);
         return Results.NoContent();
     }
 

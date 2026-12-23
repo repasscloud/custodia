@@ -14,8 +14,8 @@ namespace Custodia.Migrations.PostgreSql.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "ExternalId",
                 table: "Users",
-                type: "character varying(150)",
-                maxLength: 150,
+                type: "character varying(255)",
+                maxLength: 255,
                 nullable: true);
 
             migrationBuilder.AddColumn<string>(

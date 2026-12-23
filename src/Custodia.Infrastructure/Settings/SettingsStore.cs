@@ -49,7 +49,7 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
         return saved with { Value = saved.Value is null ? null : saved.Value with { Secret = saved.Secret } };
     }
 
-    public Task SaveAsync(Guid organisationId, SsoSettings settings, CancellationToken ct) => Save(organisationId, Sso, settings with { Secret = null }, settings.Secret, ct);
+    public Task SaveAsync(Guid organisationId, SsoSettings settings, int version, CancellationToken ct) => Save(organisationId, Sso, settings with { Secret = null }, settings.Secret, version, ct);
 
     /// <summary>A bucket whose secret can no longer be read comes back with an access key and no secret.</summary>
     public async Task<Saved<SavedStorage>> SavedStorageAsync(CancellationToken ct)

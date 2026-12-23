@@ -107,6 +107,18 @@ public sealed class SingleSignOnTests(ApiFixture api, SignInProvider provider) :
     }
 
     [Fact]
+    public async Task Ids_that_differ_only_by_case_are_different_people_and_may_be_long()
+    {
+        var id = NewId() + new string('x', 255 - NewId().Length); // the longest the standard allows
+        Assert.Equal(255, id.Length);
+        Dictionary<string, object> Named(string sub, string name) => new() { ["sub"] = sub, ["name"] = name, ["groups"] = new[] { "viewers" } };
+        var lower = await SignedIn(Named(id, "Lower"));
+        var upper = await SignedIn(Named(id.ToUpperInvariant(), "Upper"));
+        Assert.NotEqual(lower.User.Id, upper.User.Id);
+        Assert.Equal(lower.User.Id, (await SignedIn(Named(id, "Lower"))).User.Id);
+    }
+
+    [Fact]
     public async Task The_same_name_as_a_local_account_does_not_open_it()
     {
         var local = await api.AddUser("System Administrator");

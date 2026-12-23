@@ -175,7 +175,10 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(u => u.PasswordHash).HasMaxLength(500);
             e.HasIndex(u => new { u.OrganisationId, u.NormalisedUserName }).IsUnique();
             e.Property(u => u.ExternalIssuer).HasMaxLength(250);
-            e.Property(u => u.ExternalId).HasMaxLength(150);
+            e.Property(u => u.ExternalId).HasMaxLength(255); // the longest that OpenID Connect allows
+            // The provider's IDs differ by case alone, and most SQL Server databases ignore case. PostgreSQL never does.
+            if (Database.IsSqlServer())
+                foreach (var name in new[] { nameof(User.ExternalIssuer), nameof(User.ExternalId) }) e.Property(name).UseCollation("Latin1_General_100_BIN2");
             e.HasIndex(u => new { u.ExternalIssuer, u.ExternalId }).IsUnique();
             Reference<User, Role>(e, nameof(User.RoleId));
             Reference<User, Department>(e, nameof(User.DepartmentScopeId));
