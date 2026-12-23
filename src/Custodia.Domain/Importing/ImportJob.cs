@@ -9,12 +9,13 @@ public sealed class ImportJob : Entity
 {
     private ImportJob() { }
 
-    public ImportJob(Guid organisationId, string fileName, Guid createdBy, DateTimeOffset now)
+    public ImportJob(Guid organisationId, string fileName, Guid createdBy, DateTimeOffset now, string storedIn)
     {
         OrganisationId = organisationId;
         FileName = Guard.Required(Path.GetFileName(fileName), "File name", 200);
         CreatedBy = createdBy;
         CreatedAt = now;
+        StoredIn = storedIn;
     }
 
     public Guid OrganisationId { get; private set; }
@@ -27,6 +28,8 @@ public sealed class ImportJob : Entity
     public int Updated { get; private set; }
     public int Skipped { get; private set; }
 
+    /// <summary>The storage that holds the spreadsheet. Empty is the server's folder.</summary>
+    public string StoredIn { get; private set; } = "";
     public string StorageKey => $"imports/{Id:N}";
     public string AuditSource => $"import:{Id}";
 

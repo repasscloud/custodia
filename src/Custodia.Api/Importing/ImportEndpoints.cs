@@ -49,7 +49,7 @@ public static class ImportEndpoints
 
     private static ImportPresetDto Map(ImportPreset p) => new(p.Id, p.Version, p.Name, JsonSerializer.Deserialize<ImportOptions>(p.OptionsJson)!);
 
-    private static async Task<IResult> Upload(IFormFile file, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct)
+    private static async Task<IResult> Upload(IFormFile file, AssetContext x, AssetImporter importer, FileStorage storage, CancellationToken ct)
     {
         if (file.Length > SpreadsheetReader.MaxFileBytes) throw new DomainException($"The file is larger than {SpreadsheetReader.MaxFileBytes / 1024 / 1024} MB.");
         using var buffer = new MemoryStream();
@@ -57,7 +57,8 @@ public static class ImportEndpoints
         var sheet = SpreadsheetReader.Read(buffer.ToArray());
         var (targets, suggested) = await importer.SuggestAsync(sheet, ct);
 
-        var job = new ImportJob(x.Current.OrganisationId, file.FileName, x.Current.Required.Id, x.Now);
+        var files = storage.Current;
+        var job = new ImportJob(x.Current.OrganisationId, file.FileName, x.Current.Required.Id, x.Now, files.Location);
         buffer.Position = 0;
         await files.SaveAsync(job.StorageKey, buffer, ct);
         x.Db.Add(job);
@@ -72,7 +73,7 @@ public static class ImportEndpoints
                select new ImportJobDto(j.Id, j.FileName, u.DisplayName, j.CreatedAt, j.Status.ToString(), j.Created, j.Updated, j.Skipped, j.CommittedAt))
             .Take(100).ToListAsync(ct);
 
-    private static async Task<ImportResult> Run(Guid id, ImportOptions options, bool commit, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct)
+    private static async Task<ImportResult> Run(Guid id, ImportOptions options, bool commit, AssetContext x, AssetImporter importer, FileStorage storage, CancellationToken ct)
     {
         var job = await x.Db.ImportJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id, ct) ?? throw ApiException.NotFound("Import");
         // A repeated commit, for example after a lost connection, reports the first result and changes nothing.
@@ -82,7 +83,7 @@ public static class ImportEndpoints
                 : throw new DomainException("This import has already been completed.");
 
         using var buffer = new MemoryStream();
-        await using (var stored = await files.OpenAsync(job.StorageKey, ct)) await stored.CopyToAsync(buffer, ct);
+        await using (var stored = await storage.At(job.StoredIn).OpenAsync(job.StorageKey, ct)) await stored.CopyToAsync(buffer, ct);
         var sheet = SpreadsheetReader.Read(buffer.ToArray());
         var scope = await x.ScopeAsync(ct);
         x.Current.Source = job.AuditSource;
@@ -102,15 +103,15 @@ public static class ImportEndpoints
         return result with { Status = tracked.Status.ToString() };
     }
 
-    private static Task<ImportResult> Preview(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct) =>
-        Run(id, options, commit: false, x, importer, files, ct);
+    private static Task<ImportResult> Preview(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, FileStorage storage, CancellationToken ct) =>
+        Run(id, options, commit: false, x, importer, storage, ct);
 
-    private static Task<ImportResult> Commit(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct) =>
-        Run(id, options, commit: true, x, importer, files, ct);
+    private static Task<ImportResult> Commit(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, FileStorage storage, CancellationToken ct) =>
+        Run(id, options, commit: true, x, importer, storage, ct);
 
-    private static async Task<IResult> ErrorsCsv(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, IFileStore files, CancellationToken ct)
+    private static async Task<IResult> ErrorsCsv(Guid id, ImportOptions options, AssetContext x, AssetImporter importer, FileStorage storage, CancellationToken ct)
     {
-        var result = await Run(id, options, commit: false, x, importer, files, ct);
+        var result = await Run(id, options, commit: false, x, importer, storage, ct);
         static string Quote(string? value) => $"\"{SpreadsheetSafety.Csv(value).Replace("\"", "\"\"")}\"";
         var csv = new StringBuilder("Row,Asset tag,Column,Problem\r\n");
         foreach (var e in result.Errors) csv.Append($"{e.Row},{Quote(e.Tag)},{Quote(e.Column)},{Quote(e.Message)}\r\n");

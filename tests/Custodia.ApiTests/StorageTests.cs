@@ -1,0 +1,181 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using Amazon.Runtime;
+using Amazon.S3;
+using Custodia.Contracts;
+using Custodia.Infrastructure.Storage;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace Custodia.ApiTests;
+
+/// <summary>A real S3-compatible server that checks keys and signatures.</summary>
+public sealed class S3Server : IAsyncLifetime
+{
+    public const string Key = "custodia-test", Secret = "custodia-test-secret";
+    private readonly IContainer _container = new ContainerBuilder("rustfs/rustfs:1.1.0")
+        .WithEnvironment("RUSTFS_ACCESS_KEY", Key).WithEnvironment("RUSTFS_SECRET_KEY", Secret).WithPortBinding(9000, assignRandomHostPort: true)
+        .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(9000)).Build();
+    public string Address => $"http://{_container.Hostname}:{_container.GetMappedPublicPort(9000)}";
+    public AmazonS3Client Client { get; private set; } = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _container.StartAsync();
+        Client = new AmazonS3Client(new BasicAWSCredentials(Key, Secret), new AmazonS3Config { ServiceURL = Address, ForcePathStyle = true, AuthenticationRegion = "us-east-1" });
+        for (var i = 0; ; i++)
+            try { await Client.ListBucketsAsync(); return; }
+            catch (Exception) when (i < 60) { await Task.Delay(500); }
+    }
+
+    public async Task<string> NewBucket()
+    {
+        var name = "b" + Guid.NewGuid().ToString("N");
+        await Client.PutBucketAsync(new Amazon.S3.Model.PutBucketRequest { BucketName = name, UseClientRegion = false });
+        return name;
+    }
+
+    public async Task<string[]> Files(string bucket) =>
+        ((await Client.ListObjectsV2Async(new() { BucketName = bucket })).S3Objects ?? []).Select(o => o.Key).ToArray();
+
+    public Dictionary<string, string> Settings(string bucket, string provider = "S3", string secret = Secret) => new()
+    {
+        ["Storage:Provider"] = provider, ["Storage:S3:Endpoint"] = Address, ["Storage:S3:AllowHttp"] = "true", ["Storage:S3:Bucket"] = bucket,
+        ["Storage:S3:Prefix"] = "custodia", ["Storage:S3:AccessKey"] = Key, ["Storage:S3:SecretKey"] = secret,
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        Client?.Dispose();
+        await _container.DisposeAsync();
+    }
+}
+
+public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<ApiFixture>, IClassFixture<S3Server>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private static readonly byte[] Pdf = [.. "%PDF-1.7 stored"u8];
+
+    private static async Task<Guid> NewAsset(HttpClient admin)
+    {
+        var category = await (await admin.PostAsJsonAsync("/api/categories", new NodeInput("C" + Guid.NewGuid().ToString("N")), Ct)).Content.ReadFromJsonAsync<NodeDto>(Ct);
+        var status = (await admin.GetFromJsonAsync<List<StatusDto>>("/api/statuses", Ct))!.Single(s => s.Name == "Available").Id;
+        var saved = await admin.PostAsJsonAsync("/api/assets", new AssetInput(Guid.NewGuid().ToString("N"), "Camera", category!.Id, status), Ct);
+        return (await saved.Content.ReadFromJsonAsync<RecordVersion>(Ct))!.Id;
+    }
+
+    private static Task<HttpResponseMessage> Send(HttpClient client, Guid asset) => client.PostAsync($"/api/assets/{asset}/attachments",
+        new MultipartFormDataContent { { new ByteArrayContent(Pdf), "file", "a.pdf" }, { new StringContent("Document"), "kind" } }, Ct);
+
+    private static async Task<Guid> Upload(HttpClient client, Guid asset)
+    {
+        var response = await Send(client, asset);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<AttachmentDto>(Ct))!.Id;
+    }
+
+    private static Task<HttpResponseMessage> Get(HttpClient client, Guid id) => client.GetAsync($"/api/attachments/{id}/content", Ct);
+
+    private static async Task Refused(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains("storage_unavailable", body);
+        Assert.DoesNotContain(S3Server.Key, body);
+    }
+
+    [Fact]
+    public async Task Changing_storage_only_affects_new_files()
+    {
+        var (first, second) = (await s3.NewBucket(), await s3.NewBucket());
+        await api.RestartAsync([]);
+        var admin = await api.As("System Administrator");
+        var asset = await NewAsset(admin);
+        var inFolder = await Upload(admin, asset);
+
+        await api.RestartAsync(s3.Settings(first));
+        admin = await api.As("System Administrator");
+        var inFirst = await Upload(admin, asset);
+        Assert.Equal([$"custodia/attachments/{inFirst:N}"], await s3.Files(first));
+        Assert.Empty(Directory.GetFiles(Path.Combine(api.Files, "attachments"), $"{inFirst:N}*"));
+
+        // A second bucket, with the first kept as older storage.
+        var settings = s3.Settings(second);
+        foreach (var (key, value) in s3.Settings(first)) if (key.StartsWith("Storage:S3:")) settings[key.Replace(":S3:", ":Older:0:")] = value;
+        await api.RestartAsync(settings);
+        admin = await api.As("System Administrator");
+        var inSecond = await Upload(admin, asset);
+        foreach (var id in new[] { inFolder, inFirst, inSecond })
+            Assert.Equal(Pdf, await (await Get(admin, id)).Content.ReadAsByteArrayAsync(Ct));
+
+        // Deleting reaches the storage that holds the file.
+        var delete = new HttpRequestMessage(HttpMethod.Delete, $"/api/attachments/{inFirst}");
+        delete.Headers.IfMatch.Add(new EntityTagHeaderValue("\"1\""));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.SendAsync(delete, Ct)).StatusCode);
+        Assert.Empty(await s3.Files(first));
+
+        // Back to the folder: the bucket stays readable while its settings remain, and says so when they are gone.
+        await api.RestartAsync(s3.Settings(second, "FileSystem"));
+        admin = await api.As("System Administrator");
+        Assert.Equal(HttpStatusCode.OK, (await Get(admin, inSecond)).StatusCode);
+        await Upload(admin, asset);
+        Assert.Single(await s3.Files(second));
+        await api.RestartAsync([]);
+        admin = await api.As("System Administrator");
+        await Refused(await Get(admin, inSecond));
+        Assert.Equal(HttpStatusCode.OK, (await Get(admin, inFolder)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Missing_files_and_refused_keys_are_reported_and_keep_no_record()
+    {
+        var bucket = await s3.NewBucket();
+        await api.RestartAsync(s3.Settings(bucket));
+        var admin = await api.As("System Administrator");
+        var asset = await NewAsset(admin);
+        var lost = await Upload(admin, asset);
+        await s3.Client.DeleteObjectAsync(bucket, $"custodia/attachments/{lost:N}", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, (await Get(admin, lost)).StatusCode);
+
+        foreach (var settings in new[] { s3.Settings(bucket, secret: "wrong"), s3.Settings("no-such-bucket") })
+        {
+            await api.RestartAsync(settings);
+            admin = await api.As("System Administrator");
+            await Refused(await Send(admin, asset));
+            Assert.Single((await admin.GetFromJsonAsync<List<AttachmentDto>>($"/api/assets/{asset}/attachments", Ct))!);
+        }
+    }
+
+    [Fact]
+    public async Task Imports_are_kept_in_the_bucket()
+    {
+        var bucket = await s3.NewBucket();
+        await api.RestartAsync(s3.Settings(bucket));
+        var admin = await api.As("System Administrator");
+        var form = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes("Asset tag,Name,Category\nS3-1,Camera,Cameras\n")), "file", "a.csv" } };
+        var upload = (await (await admin.PostAsync("/api/imports", form, Ct)).Content.ReadFromJsonAsync<ImportUpload>(Ct))!;
+        Assert.Equal([$"custodia/imports/{upload.Id:N}"], await s3.Files(bucket));
+        var preview = await admin.PostAsJsonAsync($"/api/imports/{upload.Id}/preview", new ImportOptions(upload.SuggestedMapping, CreateMissing: true), Ct);
+        Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("must use https", "Endpoint=http://storage.local")]
+    [InlineData("must look like", "Endpoint=storage.local")]
+    [InlineData("must look like", "Endpoint=https://key:secret@storage.local")]
+    [InlineData("needs a region")]
+    [InlineData("neither", "Region=ap-southeast-2", "AccessKey=only-half")]
+    public void Unsafe_or_incomplete_settings_stop_the_server(string problem, params string[] settings)
+    {
+        var values = settings.Select(s => s.Split('=', 2)).ToDictionary(s => $"Storage:S3:{s[0]}", s => (string?)s[1]);
+        values["Storage:S3:Bucket"] = "files";
+        values["Storage:Provider"] = "S3";
+        var e = Assert.Throws<StorageException>(() => StorageSettings.Read(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
+        Assert.Contains(problem, e.Message);
+        Assert.DoesNotContain("only-half", e.Message);
+    }
+}

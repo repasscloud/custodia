@@ -1,4 +1,5 @@
 using Custodia.Domain.Common;
+using Custodia.Infrastructure.Storage;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -32,11 +33,13 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> log) : IExc
                 (409, "duplicate", "Another record already uses this value.", null),
             DbUpdateException { InnerException: { } inner } when IsForeignKey(inner) =>
                 (409, "in_use", "A linked record does not exist, or this record is still in use.", null),
+            StorageException e => (503, "storage_unavailable", e.Message, null),
             BadHttpRequestException e => (e.StatusCode, "bad_request", "The request could not be read.", (string?)null),
             _ => (500, "server_error", "Something went wrong on the server.", null),
         };
         // Details stay in the server log; clients never see exception text for unexpected errors.
         if (status == 500) log.LogError(error, "Unhandled error");
+        if (error is StorageException) log.LogError(error, "File storage failed");
 
         context.Response.StatusCode = status;
         await context.Response.WriteAsJsonAsync(Problem(status, code, message, field), options: null,
