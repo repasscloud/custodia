@@ -122,11 +122,15 @@ public static class AttachmentEndpoints
     {
         var attachment = await LoadAsync(id, x, ct);
         http.RequireMatch(attachment);
+        await using var transaction = await x.Db.Database.BeginTransactionAsync(ct);
+        // Changes nothing, but holds the asset's row, so people choosing at the same moment take turns and one main photo is left.
+        await x.Db.Assets.Where(a => a.Id == attachment.AssetId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Version, a => a.Version), ct);
         foreach (var other in await x.Db.Attachments.Where(a => a.AssetId == attachment.AssetId && a.IsMain && a.Id != id).ToListAsync(ct))
             other.SetMain(false);
         attachment.SetMain(true);
         x.Db.Audit(attachment.OrganisationId, "main_photo_chosen", "Asset", attachment.AssetId, new { attachment.Id, attachment.FileName });
         await x.Db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Results.Ok(new RecordVersion(attachment.Id, attachment.Version));
     }
 
