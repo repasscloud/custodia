@@ -160,6 +160,24 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     }
 
     [Fact]
+    public async Task Settings_read_during_a_change_come_with_their_own_version()
+    {
+        Assert.Equal(204, (await Put("email", Mailgun with { Days = 1 }, 0)).Status);
+        using var done = new CancellationTokenSource();
+        var readers = Enumerable.Range(0, 4).Select(async _ =>
+        {
+            var seen = new List<(int Version, int Days)>();
+            while (!done.IsCancellationRequested) { var email = (await Get()).Email; seen.Add((email.Version, email.Days)); }
+            return seen;
+        }).ToList();
+        for (var version = 1; version < 60; version++) Assert.Equal(204, (await Put("email", Mailgun with { Days = version + 1 }, version)).Status);
+        await done.CancelAsync();
+        var all = (await Task.WhenAll(readers)).SelectMany(r => r).ToList();
+        Assert.True(all.Distinct().Count() > 5, "The reads did not overlap the changes.");
+        Assert.All(all, read => Assert.Equal(read.Version, read.Days)); // each change set the days to its own version
+    }
+
+    [Fact]
     public async Task A_server_without_a_key_folder_refuses_passwords()
     {
         await Restart(new() { ["Secrets:KeyPath"] = "" });
