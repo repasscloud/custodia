@@ -1,6 +1,8 @@
 using Custodia.Domain.Assets;
+using Custodia.Domain.Common;
 using Custodia.Domain.CustomFields;
 using Custodia.Domain.Organisation;
+using Custodia.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -144,5 +146,15 @@ public sealed class PersistenceTests(DatabaseServer server) : IAsyncLifetime
         await using var db = _database.Open();
         db.Remove(await db.AssetCategories.SingleAsync(c => c.Id == _category, Ct));
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
+    }
+
+    [Fact]
+    public async Task First_administrator_is_created_once()
+    {
+        await using var db = _database.Open();
+        await FirstAdministrator.CreateAsync(db, "First-Admin", ApiFixture.Password, Ct);
+        var user = await db.Users.SingleAsync(Ct);
+        Assert.True(PasswordHasher.Verify(ApiFixture.Password, user.PasswordHash));
+        await Assert.ThrowsAsync<DomainException>(() => FirstAdministrator.CreateAsync(db, "Second", ApiFixture.Password, Ct));
     }
 }

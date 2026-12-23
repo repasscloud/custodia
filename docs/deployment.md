@@ -33,3 +33,5 @@
 Settings: `Database__Provider` (`PostgreSQL` or `SqlServer`), `Database__ConnectionString`, `Organisation__Name` (first run only).
 
 Exit codes: 0 up to date, 1 failed, 2 database is newer than this release, 3 migrations pending (`status` only). Take a backup first.
+
+First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASSWORD`, then run `Custodia.Migrator create-admin <user name>`. It works only while no System Administrator exists.

@@ -22,10 +22,10 @@ public sealed class SystemEndpointTests(WebApplicationFactory<Program> factory)
     }
 
     [Fact]
-    public async Task Unknown_route_is_404_problem_json()
+    public async Task Unknown_route_does_not_reveal_anything_to_strangers()
     {
-        var response = await factory.CreateClient().GetAsync("/api/nope", TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var response = await factory.CreateClient().GetAsync("/nope", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 }
