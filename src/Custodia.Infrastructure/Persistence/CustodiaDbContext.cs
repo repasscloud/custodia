@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Custodia.Domain.Access;
 using Custodia.Domain.Assets;
+using Custodia.Domain.Attachments;
 using Custodia.Domain.Audit;
 using Custodia.Domain.Common;
 using Custodia.Domain.CustomFields;
@@ -45,6 +46,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<ImportPreset> ImportPresets => Set<ImportPreset>();
     public DbSet<ReportSetting> ReportSettings => Set<ReportSetting>();
@@ -165,6 +167,17 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(s => s.DeviceName).HasMaxLength(200);
             e.HasIndex(s => s.TokenHash).IsUnique();
             e.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<Attachment>(e =>
+        {
+            e.Property(a => a.FileName).HasMaxLength(200);
+            e.Property(a => a.ContentType).HasMaxLength(100);
+            e.Property(a => a.Caption).HasMaxLength(500);
+            e.Property(a => a.Sha256).HasMaxLength(64);
+            e.Ignore(a => a.StorageKey).Ignore(a => a.ThumbnailKey);
+            e.HasIndex(a => new { a.AssetId, a.UploadId }).IsUnique();
+            Reference<Attachment, Asset>(e, nameof(Attachment.AssetId));
+            Reference<Attachment, User>(e, nameof(Attachment.AddedBy));
         });
         model.Entity<ImportJob>(e =>
         {

@@ -69,7 +69,7 @@ public sealed class Role : MutableEntity
 public static class Permissions
 {
     public const string AssetsRead = "assets.read", AssetsWrite = "assets.write", AssetsArchive = "assets.archive",
-        AssetsAssign = "assets.assign", AssetsImport = "assets.import", StructureRead = "structure.read",
+        AssetsAssign = "assets.assign", AttachmentsWrite = "attachments.write", AssetsImport = "assets.import", StructureRead = "structure.read",
         StructureWrite = "structure.write", FieldsWrite = "fields.write", MaintenanceWrite = "maintenance.write",
         StocktakeRun = "stocktake.run", StocktakeApprove = "stocktake.approve", ReportsRun = "reports.run",
         ReportsManage = "reports.manage", AuditRead = "audit.read", UsersManage = "users.manage",
@@ -77,7 +77,7 @@ public static class Permissions
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
-        AssetsRead, AssetsWrite, AssetsArchive, AssetsAssign, AssetsImport, StructureRead, StructureWrite, FieldsWrite,
+        AssetsRead, AssetsWrite, AssetsArchive, AssetsAssign, AttachmentsWrite, AssetsImport, StructureRead, StructureWrite, FieldsWrite,
         MaintenanceWrite, StocktakeRun, StocktakeApprove, ReportsRun, ReportsManage, AuditRead, UsersManage, SystemManage,
     };
 }
@@ -91,11 +91,11 @@ public static class DefaultRoles
     [
         (SystemAdministrator, [.. Permissions.All]),
         ("Asset Administrator", [.. Permissions.All.Except([Permissions.UsersManage, Permissions.SystemManage])]),
-        ("Asset Manager", [.. Viewer, Permissions.AssetsWrite, Permissions.AssetsAssign, Permissions.AssetsImport,
+        ("Asset Manager", [.. Viewer, Permissions.AssetsWrite, Permissions.AssetsAssign, Permissions.AttachmentsWrite, Permissions.AssetsImport,
             Permissions.MaintenanceWrite, Permissions.StocktakeRun]),
-        ("Department Manager", [.. Viewer, Permissions.AssetsWrite, Permissions.AssetsAssign]),
-        ("Maintenance Officer", [.. Viewer, Permissions.MaintenanceWrite]),
-        ("Stocktake Officer", [.. Viewer, Permissions.StocktakeRun]),
+        ("Department Manager", [.. Viewer, Permissions.AssetsWrite, Permissions.AssetsAssign, Permissions.AttachmentsWrite]),
+        ("Maintenance Officer", [.. Viewer, Permissions.MaintenanceWrite, Permissions.AttachmentsWrite]),
+        ("Stocktake Officer", [.. Viewer, Permissions.StocktakeRun, Permissions.AttachmentsWrite]),
         ("Standard User", [Permissions.AssetsRead, Permissions.StructureRead, Permissions.AssetsAssign]),
         ("Read-only User", Viewer),
     ];
