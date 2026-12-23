@@ -16,3 +16,8 @@
 - Errors are `application/problem+json` with a stable `code`. Match on `code`, never on the text.
 - Updates send `If-Match: "<version>"`. Missing: 428 `version_required`. Out of date: 409 `conflict`.
 - Sign-in returns a random bearer token. Only its hash is stored, and it can be revoked at any time.
+- `GET /api/assets` filters by status, category, location, department, custodian, condition, warranty date and custom fields (`?field.{id}=value`). Location, department and category filters include everything below them. `search` needs every word to match.
+- Users limited to a department see other assets as 404, exactly as if they did not exist.
+- `POST /api/assets/bulk` changes up to 1,000 assets and succeeds or fails as a whole.
+- On an asset update, leaving out `fields` keeps custom values; sending a blank value clears one.
+- Deleting a record that is in use returns 409 `in_use`. Mark it inactive instead.

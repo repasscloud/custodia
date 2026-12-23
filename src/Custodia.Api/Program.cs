@@ -1,7 +1,10 @@
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Custodia.Api.Access;
+using Custodia.Api.Assets;
 using Custodia.Api.Http;
+using Custodia.Api.Structure;
+using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
@@ -12,6 +15,7 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddOpenApi();
 builder.Services.AddCustodiaAccess();
 builder.Services.AddCustodiaDatabase(builder.Configuration);
+builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<AssetContext>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddRateLimiter(o =>
@@ -47,6 +51,8 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapCapabilities();
 app.MapAccess();
+app.MapStructure();
+app.MapAssets();
 
 app.Run();
 
