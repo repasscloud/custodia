@@ -187,6 +187,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(a => a.ContentType).HasMaxLength(100);
             e.Property(a => a.Caption).HasMaxLength(500);
             e.Property(a => a.Sha256).HasMaxLength(64);
+            e.Property(a => a.StoredIn).HasMaxLength(500).HasDefaultValue("");
             e.Ignore(a => a.StorageKey).Ignore(a => a.ThumbnailKey);
             e.HasIndex(a => new { a.AssetId, a.UploadId }).IsUnique();
             Reference<Attachment, Asset>(e, nameof(Attachment.AssetId));
@@ -196,6 +197,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
         {
             e.Property(j => j.FileName).HasMaxLength(200);
             e.Property(j => j.Status).IsConcurrencyToken();
+            e.Property(j => j.StoredIn).HasMaxLength(500).HasDefaultValue("");
             e.Ignore(j => j.StorageKey).Ignore(j => j.AuditSource);
             e.HasIndex(j => new { j.OrganisationId, j.CreatedAt });
             Reference<ImportJob, User>(e, nameof(ImportJob.CreatedBy));

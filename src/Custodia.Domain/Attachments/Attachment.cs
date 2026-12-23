@@ -10,10 +10,10 @@ public sealed class Attachment : MutableEntity
     private Attachment() { }
 
     public Attachment(Guid organisationId, Guid assetId, Guid uploadId, string fileName, string contentType, long size, string sha256,
-        bool hasThumbnail, Guid? addedBy)
+        bool hasThumbnail, Guid? addedBy, string storedIn)
     {
-        (OrganisationId, AssetId, UploadId, ContentType, Size, Sha256, HasThumbnail, AddedBy) =
-            (organisationId, assetId, uploadId, contentType, size, sha256, hasThumbnail, addedBy);
+        (OrganisationId, AssetId, UploadId, ContentType, Size, Sha256, HasThumbnail, AddedBy, StoredIn) =
+            (organisationId, assetId, uploadId, contentType, size, sha256, hasThumbnail, addedBy, storedIn);
         FileName = Guard.Required(fileName, "File name", 200);
     }
 
@@ -32,6 +32,8 @@ public sealed class Attachment : MutableEntity
     /// <summary>Someone chose this as the asset's main photo. Until then the first photo is used.</summary>
     public bool IsMain { get; private set; }
 
+    /// <summary>The storage that holds this file, so it still opens after new files start going somewhere else. Empty is the server's folder.</summary>
+    public string StoredIn { get; private set; } = "";
     public string StorageKey => $"attachments/{Id:N}";
     public string ThumbnailKey => $"attachments/{Id:N}-thumbnail";
 

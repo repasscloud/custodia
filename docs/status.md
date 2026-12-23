@@ -23,6 +23,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |
 | Stocktakes, reminders, daily email | API and app |
 | Loans, checklists, kits and maintenance as searchable, filtered tables | API and app |
+| Files in a server folder, a mounted network share, or S3-compatible storage | API |
 | [Standalone register](standalone.md) with backup | Windows and macOS app |
 | Docker deployment, separate database upgrades | PostgreSQL and SQL Server |
 
@@ -42,6 +43,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - Camera scanning and taking photos on a real phone. Simulators have no usable camera.
 - Labels on a real printer. A barcode reader read them from the PDF.
 - Email through a real mail server; only a local test server was used.
+- Files on Amazon S3 itself or on an SMB share. S3 storage was tested against RustFS, a compatible server, in every test run.
 - Safari, Firefox and screen readers.
 - Restoring a server backup from start to finish, and long-running load.
 
@@ -52,4 +54,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Single sign-on; S3 storage; MySQL, MariaDB, Oracle and Db2; offline phone edits; saved import mappings; ready-made field sets per industry; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.
+Single sign-on; MySQL, MariaDB, Oracle and Db2; offline phone edits; saved import mappings; ready-made field sets per industry; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.

@@ -5,6 +5,7 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="ZXing.Net" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Testcontainers" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.MsSql" />
   </ItemGroup>

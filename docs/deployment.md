@@ -45,6 +45,46 @@ First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASS
 
 No release image has been published yet.
 
+## File storage
+Photos, PDFs and uploaded spreadsheets go to one of these. Changing it affects **new files only**: each file remembers where it is, so older ones keep opening while their storage is still set up.
+
+**Server folder (default).** Files go to `Storage__RootPath`, which is `/data/files` in the container. Include it in your backups.
+
+**Network share (SMB or NFS).** Mount the share on the server and use folder storage. Custodia does not sign in to shares itself. With Docker on Linux, replace the `./data/files` volume with one like this, and keep the password out of the Compose file:
+
+```yaml
+services:
+  api:
+    volumes: ['files:/data/files']
+volumes:
+  files:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: //fileserver/custodia
+      o: username=${SMB_USER},password=${SMB_PASSWORD},uid=1654,gid=1654,file_mode=0600,dir_mode=0700,vers=3.1.1,seal
+```
+
+The container runs as user 1654, so the share must be writable by that user ID. Copy existing files to the share before switching, because folder storage is one place. Docker keeps these options, password included, where administrators of the server can read them. Give that account access to this share only.
+
+**S3 or a compatible service.** Create a private bucket first. Custodia needs `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on it, and nothing else.
+
+| Setting | Meaning |
+| --- | --- |
+| `Storage__Provider` | `S3`. Leave out, or use `FileSystem`, for the folder |
+| `Storage__S3__Bucket` | Bucket name |
+| `Storage__S3__Region` | Needed for Amazon, for example `ap-southeast-2` |
+| `Storage__S3__Endpoint` | Address of a compatible service. Leave out for Amazon |
+| `Storage__S3__AccessKey`, `Storage__S3__SecretKey` | Leave both out to use the server's own AWS role |
+| `Storage__S3__Prefix` | Optional folder inside the bucket |
+| `Storage__S3__PathStyle` | `false` if a compatible service needs the bucket in the host name |
+| `Storage__S3__AllowHttp` | `true` allows an address without HTTPS. Private networks only |
+
+- Keep the `/data/files` volume after switching. Older files are still there.
+- To change buckets, move the old values to `Storage__Older__0__Bucket`, `Storage__Older__0__Region` and so on. To go back to the folder, set the provider to `FileSystem` and leave the `Storage__S3__` values.
+- Back up the bucket and the database together. Turning on versioning in the bucket protects against accidental deletion.
+- If storage cannot be reached, photos fail with a clear message and the rest of Custodia keeps working.
+
 ## Reminder email (optional)
 Custodia can send one plain-text email a day through your own mail server. Set `Reminders__Host`, `Reminders__From` and `Reminders__To` (comma separated). Optional: `Reminders__Port` (587), `Reminders__Security` (`StartTls`, `SslOnConnect` or `None`), `Reminders__UserName`, `Reminders__Password`, `Reminders__Hour` (7, in your time zone) and `Reminders__Days` (14). With several API servers, only one email is sent. Without these settings nothing is sent, and reminders still appear in the apps.
 

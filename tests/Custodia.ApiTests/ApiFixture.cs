@@ -25,6 +25,8 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
     public string Files { get; } = Directory.CreateTempSubdirectory("custodia-files-").FullName;
     /// <summary>Null means unlimited. Set before the fixture starts.</summary>
     public int? Seats { get; init; }
+    /// <summary>Extra server settings.</summary>
+    public Dictionary<string, string> Settings { get; init; } = [];
     public void InstallLicence(int? seats) => File.WriteAllBytes(_licencePath, TestLicences.Create(seats));
     public void RemoveLicence() => File.Delete(_licencePath);
     public TestDatabase Database { get; private set; } = null!;
@@ -33,8 +35,21 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
     {
         Database = await server.CreateAsync();
         InstallLicence(Seats);
-        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        _factory = Start();
+    }
+
+    /// <summary>Stops the server and starts it with other settings on the same database, as an administrator would. Clients must be made again.</summary>
+    public async Task RestartAsync(Dictionary<string, string> settings)
+    {
+        await _factory.DisposeAsync();
+        Settings.Clear();
+        foreach (var (key, value) in settings) Settings[key] = value;
+        _factory = Start();
+    }
+
+    private WebApplicationFactory<Program> Start() => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
+            foreach (var (key, value) in Settings) b.UseSetting(key, value);
             b.UseSetting("Database:Provider", Database.Provider);
             b.UseSetting("Database:ConnectionString", Database.Connection);
             b.UseSetting("Sessions:SignInsPerMinute", "10000");
@@ -44,7 +59,6 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
             b.UseSetting("Reports:RootPath", Reports);
             b.ConfigureTestServices(s => s.AddSingleton(new LicenceVerifier([TestLicences.Key])));
         });
-    }
 
     public HttpClient Anonymous(string? version = "2026-12")
     {

@@ -30,7 +30,7 @@ builder.Services.AddCustodiaDatabase(builder.Configuration);
 builder.Services.AddCustodiaLicensing(builder.Configuration);
 builder.Services.AddCustodiaReports(builder.Configuration);
 builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<ScanLookup>().AddScoped<CustodyService>().AddScoped<AssetContext>().AddScoped<AssetImporter>();
-builder.Services.AddSingleton<IFileStore>(FileSystemStore.From(builder.Configuration));
+builder.Services.AddSingleton(new FileStorage(StorageSettings.Read(builder.Configuration)));
 builder.Services.AddSingleton(s => OrganisationCalendar.From(s.GetRequiredService<TimeProvider>(), builder.Configuration));
 builder.Services.AddSingleton(SmtpSettings.Read(builder.Configuration)).AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<ReminderService>().AddScoped<ReminderDigest>().AddHostedService<ReminderWorker>();

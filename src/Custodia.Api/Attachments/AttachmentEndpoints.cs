@@ -25,10 +25,10 @@ public static class AttachmentEndpoints
         group.MapPost("/assets/{assetId:guid}/attachments", Upload).DisableAntiforgery().Requires(Permissions.AttachmentsWrite)
             // A little above the file limit, to leave room for the rest of the form.
             .WithMetadata(new RequestSizeLimitAttribute(UploadInspector.MaxBytes + 64 * 1024));
-        group.MapGet("/attachments/{id:guid}/content", (Guid id, HttpResponse response, IFileStore files, AssetContext x, CancellationToken ct) =>
-            Content(id, thumbnail: false, response, files, x, ct)).Requires(Permissions.AssetsRead);
-        group.MapGet("/attachments/{id:guid}/thumbnail", (Guid id, HttpResponse response, IFileStore files, AssetContext x, CancellationToken ct) =>
-            Content(id, thumbnail: true, response, files, x, ct)).Requires(Permissions.AssetsRead);
+        group.MapGet("/attachments/{id:guid}/content", (Guid id, HttpResponse response, FileStorage storage, AssetContext x, CancellationToken ct) =>
+            Content(id, thumbnail: false, response, storage, x, ct)).Requires(Permissions.AssetsRead);
+        group.MapGet("/attachments/{id:guid}/thumbnail", (Guid id, HttpResponse response, FileStorage storage, AssetContext x, CancellationToken ct) =>
+            Content(id, thumbnail: true, response, storage, x, ct)).Requires(Permissions.AssetsRead);
         group.MapPut("/attachments/{id:guid}", Update).Requires(Permissions.AttachmentsWrite);
         group.MapPost("/attachments/{id:guid}/main", MakeMain).Requires(Permissions.AttachmentsWrite);
         group.MapDelete("/attachments/{id:guid}", Delete).Requires(Permissions.AssetsWrite);
@@ -53,7 +53,7 @@ public static class AttachmentEndpoints
     }
 
     private static async Task<IResult> Upload(Guid assetId, IFormFile file, [FromForm] string kind, [FromForm] string? caption, [FromForm] Guid? uploadId,
-        IFileStore files, AssetContext x, CancellationToken ct)
+        FileStorage storage, AssetContext x, CancellationToken ct)
     {
         var asset = await x.LoadAsync(assetId, ct);
         var upload = uploadId ?? Guid.CreateVersion7();
@@ -66,10 +66,11 @@ public static class AttachmentEndpoints
         await file.CopyToAsync(buffer, ct);
         var clean = await UploadInspector.InspectAsync(buffer.ToArray(), ct);
 
+        var files = storage.Current;
         var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
         if (clean.ContentType == "image/jpeg") name = Path.ChangeExtension(name, ".jpg");
         var attachment = new Attachment(asset.OrganisationId, assetId, upload, name, clean.ContentType, clean.Content.Length,
-            Convert.ToHexStringLower(SHA256.HashData(clean.Content)), clean.Thumbnail is not null, x.Current.Id);
+            Convert.ToHexStringLower(SHA256.HashData(clean.Content)), clean.Thumbnail is not null, x.Current.Id, files.Location);
         attachment.Describe(AssetWriter.ParseEnum<AttachmentKind>(kind, "Kind"), caption);
 
         // Files first: a leftover file is harmless, but a record without its file is a broken photo.
@@ -83,7 +84,7 @@ public static class AttachmentEndpoints
         }
         catch (Exception e)
         {
-            await RemoveFiles(files, attachment);
+            await RemoveFiles(storage, attachment);
             // The same upload arriving twice at once: both succeed, and only one is kept.
             x.Db.ChangeTracker.Clear();
             if (e is DbUpdateException && await Existing() is { } winner) return Results.Ok(winner);
@@ -94,12 +95,12 @@ public static class AttachmentEndpoints
         Task<AttachmentDto?> Existing() => Project(x, x.Db.Attachments.AsNoTracking().Where(a => a.AssetId == assetId && a.UploadId == upload)).SingleOrDefaultAsync(ct);
     }
 
-    private static async Task<IResult> Content(Guid id, bool thumbnail, HttpResponse response, IFileStore files, AssetContext x, CancellationToken ct)
+    private static async Task<IResult> Content(Guid id, bool thumbnail, HttpResponse response, FileStorage storage, AssetContext x, CancellationToken ct)
     {
         var attachment = await LoadAsync(id, x, ct);
         if (thumbnail && !attachment.HasThumbnail) throw ApiException.NotFound("Thumbnail");
         Stream stream;
-        try { stream = await files.OpenAsync(thumbnail ? attachment.ThumbnailKey : attachment.StorageKey, ct); }
+        try { stream = await storage.At(attachment.StoredIn).OpenAsync(thumbnail ? attachment.ThumbnailKey : attachment.StorageKey, ct); }
         catch (IOException) { throw ApiException.NotFound("The stored file"); }
         response.Headers.XContentTypeOptions = "nosniff";
         response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
@@ -129,21 +130,21 @@ public static class AttachmentEndpoints
         return Results.Ok(new RecordVersion(attachment.Id, attachment.Version));
     }
 
-    private static async Task<IResult> Delete(Guid id, HttpRequest http, IFileStore files, AssetContext x, CancellationToken ct)
+    private static async Task<IResult> Delete(Guid id, HttpRequest http, FileStorage storage, AssetContext x, CancellationToken ct)
     {
         var attachment = await LoadAsync(id, x, ct);
         http.RequireMatch(attachment);
         x.Db.Remove(attachment);
         x.Db.Audit(attachment.OrganisationId, "attachment_deleted", "Asset", attachment.AssetId, new { attachment.Id, attachment.FileName, attachment.Sha256 });
         await x.Db.SaveChangesAsync(ct);
-        await RemoveFiles(files, attachment);
+        await RemoveFiles(storage, attachment);
         return Results.NoContent();
     }
 
-    private static async Task RemoveFiles(IFileStore files, Attachment attachment)
+    private static async Task RemoveFiles(FileStorage storage, Attachment attachment)
     {
         foreach (var key in new[] { attachment.StorageKey, attachment.ThumbnailKey })
-            try { await files.DeleteAsync(key, CancellationToken.None); }
-            catch (IOException) { /* An unreferenced file is only wasted space. */ }
+            try { await storage.At(attachment.StoredIn).DeleteAsync(key, CancellationToken.None); }
+            catch (Exception e) when (e is IOException or StorageException) { /* An unreferenced file is only wasted space. */ }
     }
 }
