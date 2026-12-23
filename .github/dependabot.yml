@@ -4,10 +4,12 @@ updates:
     directory: /
     target-branch: dev
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
   - package-ecosystem: nuget
     directory: /
     target-branch: dev
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     ignore:
       # Stay on the .NET 10 LTS line.
       - dependency-name: 'Microsoft.EntityFrameworkCore*'
