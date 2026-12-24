@@ -165,8 +165,9 @@ class _ImportPageState extends State<ImportPage> {
     if (!await confirm(context, 'Undo this import?', detail.join('\n\n'), 'Undo import')) return;
     await _run(() async {
       final done = await api.post(path) as Json;
-      if (mounted)
+      if (mounted) {
         say(context, 'Import undone: ${done['restored']} put back, ${done['archived']} archived, ${done['skipped']} left as they are');
+      }
       await reload();
     });
   }
