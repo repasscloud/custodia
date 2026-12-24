@@ -1,0 +1,26 @@
+name: deployment
+# The real image beside real services: an SMB share, S3 storage, an encrypted mail server and both databases.
+on:
+  pull_request:
+    paths: ['src/**', 'web/**', 'reports/**', 'deploy/**', 'tests/deployment/**', '*.props', 'global.json', '.github/workflows/deployment.yml']
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: deployment-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: test (${{ matrix.database }}, ${{ matrix.storage }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { database: PostgreSQL, storage: SMB }
+          - { database: SqlServer, storage: S3 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tests/deployment/run.sh ${{ matrix.database }} ${{ matrix.storage }}

@@ -123,6 +123,7 @@ The API lists every provider it supports, how it can send through each, and whic
 | Postmark | 587, 2525, 25 | Not offered | Set by the kind of stream |
 | Microsoft 365 | 587 | Not offered | Always `smtp.office365.com` |
 
+- **A mail server with a certificate from your own authority:** mount the authority's certificate in the container and set `SSL_CERT_FILE` to its path. Public certificates keep working.
 - With a named service, only its own servers and these ports are accepted, so its password cannot go elsewhere.
 - Email without encryption is only for a mail server on a private network that needs no password.
 - Settings saved by an earlier version, or set in the environment, keep their server and port. A password without encryption is now refused everywhere, and so are the `Auto` and `StartTlsWhenAvailable` values of `Reminders__Security`. **Check these before upgrading.**

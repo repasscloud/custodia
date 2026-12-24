@@ -1,0 +1,72 @@
+# Tests the real image as a customer would run it, beside real services. Start it with run.sh, not directly.
+# Everything here is throwaway, and the password is made up for each run. Only the API is published, and only to this computer.
+x-custodia: &custodia
+  image: custodia-deployment-test:local
+  environment:
+    Database__Provider: ${DATABASE}
+    Database__ConnectionString: ${CONNECTION}
+    Organisation__Name: Deployment test
+    SSL_CERT_FILE: /config/ca.pem # how a customer trusts their own certificate authority
+  networks: [test]
+services:
+  postgresql:
+    image: postgres:18-alpine
+    profiles: [PostgreSQL]
+    environment: { POSTGRES_DB: custodia, POSTGRES_USER: custodia, POSTGRES_PASSWORD: '${PASSWORD}' }
+    healthcheck: { test: ['CMD-SHELL', 'pg_isready -U custodia -d custodia -h 127.0.0.1'], interval: 2s, timeout: 3s, retries: 60 }
+    networks: [test]
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    profiles: [SqlServer]
+    environment: { ACCEPT_EULA: 'Y', MSSQL_SA_PASSWORD: '${PASSWORD}' }
+    healthcheck: { test: ['CMD-SHELL', '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P ${PASSWORD} -Q "SELECT 1"'], interval: 3s, timeout: 5s, retries: 60 }
+    networks: [test]
+  # A Windows-style share that insists on encryption, mounted the way docs/deployment.md says.
+  smb:
+    profiles: [SMB]
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM alpine:3.23
+        RUN apk add --no-cache samba-server samba-client samba-common-tools && adduser -D -H custodia && mkdir /share && chown custodia /share
+        COPY smb.conf /etc/samba/smb.conf
+    environment: { PASSWORD: '${PASSWORD}' }
+    command: ['sh', '-c', 'printf "%s\n%s\n" "$$PASSWORD" "$$PASSWORD" | smbpasswd -a -s custodia && exec smbd --foreground --no-process-group --debug-stdout']
+    healthcheck: { test: ['CMD-SHELL', 'smbclient -U custodia%${PASSWORD} -c ls //127.0.0.1/custodia'], interval: 2s, timeout: 5s, retries: 30 }
+    networks: [test]
+  s3:
+    image: rustfs/rustfs:1.1.0
+    profiles: [S3]
+    environment: { RUSTFS_ACCESS_KEY: custodia-test, RUSTFS_SECRET_KEY: '${PASSWORD}' }
+    networks: [test]
+  aws:
+    image: amazon/aws-cli:2.44.8
+    profiles: [tools]
+    environment: { AWS_ACCESS_KEY_ID: custodia-test, AWS_SECRET_ACCESS_KEY: '${PASSWORD}', AWS_DEFAULT_REGION: us-east-1, AWS_ENDPOINT_URL: 'http://s3:9000' }
+    networks: [test]
+  mail:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_SMTP_TLS_CERT: /certs/mail.pem
+      MP_SMTP_TLS_KEY: /certs/mail.key
+      MP_SMTP_REQUIRE_STARTTLS: 'true'
+      MP_SMTP_AUTH: custodia:${PASSWORD}
+    volumes: ['${WORK}/certs:/certs:ro']
+    networks: { test: { aliases: [other-name] } }
+  migrate:
+    <<: *custodia
+    command: ['migrator/Custodia.Migrator.dll']
+    healthcheck: { disable: true }
+    volumes: ['${WORK}/certs/ca.pem:/config/ca.pem:ro']
+  seed:
+    <<: *custodia
+    command: ['migrator/Custodia.Migrator.dll', 'seed-demo']
+    healthcheck: { disable: true }
+    volumes: ['${WORK}/certs/ca.pem:/config/ca.pem:ro']
+  api:
+    <<: *custodia
+    ports: ['127.0.0.1:${PORT:-8090}:8080']
+    volumes: ['data:/data', '${WORK}/certs/ca.pem:/config/ca.pem:ro', '../../deploy/demo/demo-licence.json:/config/licence.json:ro']
+networks: { test: {} }
+volumes: { data: {} }

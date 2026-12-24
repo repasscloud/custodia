@@ -40,6 +40,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Standalone: add, photo, backup, restore, move to a server | macOS |
 | Web app: sign in, search, edit, report, phone width | Chrome |
 | Demo from a clean clone, 27 checks | Docker on macOS |
+| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart and a storage outage ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
 
 ## Not tested
 - The Windows app is built on every change, but nobody has used it.
@@ -47,8 +48,8 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - Labels on a real printer. A barcode reader read them from the PDF.
 - Single sign-on with a real Entra ID or Okta account. It was tested with Dex, a real OpenID Connect provider, on macOS, Android and the web. On iPhone the code builds, but the sign-in sheet has not been used. On Windows it is covered by unit tests only.
 - Importing people from a real Entra ID directory. It was tested with an imitation of Microsoft's service, with 340 people.
-- Email through a real mail service. SMTP was tested with a local server, and Microsoft 365 with imitated replies only.
-- Files on Amazon S3 itself or on an SMB share. S3 storage was tested against RustFS, a compatible server, in every test run.
+- Email through a real mail service. SMTP was tested with local servers, and the services' own APIs with imitated replies only.
+- Files on Amazon S3 itself, or a share on a Windows server. Tests use RustFS, a compatible S3 server, and Samba.
 - Safari, Firefox and screen readers.
 - Restoring a server backup from start to finish, and long-running load.
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Custodia.Domain.Common;
@@ -180,7 +181,7 @@ public interface IEmailSender
 /// <summary>Uses only the mail service the customer set up.</summary>
 public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSender
 {
-    /// <summary>For tests only, whose mail server has its own certificate. Otherwise null: the system decides, and nothing can turn that off.</summary>
+    /// <summary>For tests only, whose mail server has its own certificate. Otherwise null, and nothing can turn the check off.</summary>
     internal RemoteCertificateValidationCallback? TestCertificate { get; init; }
 
     public async Task<string?> SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
@@ -213,7 +214,7 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
         if (settings.Stream is not null) message.Headers.Add("X-PM-Message-Stream", settings.Stream);
         var token = microsoft ? await graph.SmtpTokenAsync(new(settings.TenantId!, settings.ClientId!, settings.Secret), ct) : null;
         using var client = new SmtpClient { Timeout = 20_000 };
-        if (TestCertificate is not null) client.ServerCertificateValidationCallback = TestCertificate;
+        client.ServerCertificateValidationCallback = TestCertificate ?? ((_, _, chain, errors) => IsTrusted(errors, (chain?.ChainStatus ?? []).Select(s => s.Status)));
         try
         {
             if (settings.Security == SecureSocketOptions.None) await client.ConnectAsync(await OpenAsync(settings, ct), settings.Host!, settings.Port, settings.Security, ct);
@@ -257,6 +258,14 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { socket.Dispose(); throw new TimeoutException(); }
         catch { socket.Dispose(); throw; }
     }
+
+    /// <summary>
+    /// The system must trust the certificate. One thing is let through: not being able to ask whether it was revoked. A customer's own authority often
+    /// has nowhere to ask, and firewalls block the question. One that is known to be revoked is still refused.
+    /// </summary>
+    internal static bool IsTrusted(SslPolicyErrors errors, IEnumerable<X509ChainStatusFlags> problems) => errors == SslPolicyErrors.None
+        || (errors == SslPolicyErrors.RemoteCertificateChainErrors && problems.Aggregate(X509ChainStatusFlags.NoError, (all, one) => all | one) is var found
+            && found != X509ChainStatusFlags.NoError && (found & ~(X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation)) == 0);
 
     internal static bool IsPrivate(IPAddress? address)
     {

@@ -6,4 +6,6 @@ Expected validation once scaffolds exist: `flutter analyze`, `flutter test`, `do
 
 `dotnet test` starts a database in Docker each time. To save that wait, start one yourself and set `CUSTODIA_TEST_PROVIDER` and `CUSTODIA_TEST_CONNECTION`. Test runs leave their databases there, so use a throwaway server.
 
+`tests/deployment/run.sh PostgreSQL SMB` and `tests/deployment/run.sh SqlServer S3` test the finished Docker image beside real services in containers, and remove them afterwards. GitHub runs both on every change that affects the image.
+
 Use clean design boundaries: domain/application/infrastructure/API, shared Flutter services with local and remote adapters, customer-operated storage, and server-verified licensing. No vendor asset-data hosting.
