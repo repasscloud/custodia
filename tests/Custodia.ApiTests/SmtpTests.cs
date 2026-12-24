@@ -68,6 +68,17 @@ public sealed class SmtpTests
     }
 
     [Fact]
+    public async Task Postmark_gets_its_token_as_user_and_password_and_the_stream_as_a_header()
+    {
+        using var certificate = MailServer.NewCertificate();
+        using var server = new MailServer(certificate);
+        await Send(To(server, SecureSocketOptions.StartTls, user: null) with { Provider = EmailProvider.Postmark, Secret = "the-token", Stream = "asset-reminders" }, trusted: true);
+        var text = await server.Received;
+        Assert.Contains("AUTH PLAIN " + Convert.ToBase64String("\0the-token\0the-token"u8), text);
+        Assert.Contains("X-PM-Message-Stream: asset-reminders", text);
+    }
+
+    [Fact]
     public async Task A_relay_on_this_network_needs_no_encryption_or_password()
     {
         using var server = new MailServer();
@@ -97,7 +108,7 @@ public sealed class SmtpTests
     private static EmailSettings Hosted(EmailProvider provider, string host, int port, SecureSocketOptions security) => new()
     {
         Method = EmailMethod.Smtp, Provider = provider, Host = host, Port = port, Security = security, From = "custodia@example.com", UserName = "someone", Secret = "the-password",
-        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider == EmailProvider.SendGrid ? "Global" : "US",
+        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider switch { EmailProvider.SendGrid => "Global", EmailProvider.Postmark => host.Contains("broadcasts") ? "Broadcast" : "Transactional", _ => "US" },
     };
 
     [Theory]
@@ -116,8 +127,8 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.amazonaws.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 465, SecureSocketOptions.StartTls, "Security")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 587, SecureSocketOptions.None, "Security")]
-    [InlineData(EmailProvider.Postmark, "smtp.postmarkapp.com.example.com", 587, SecureSocketOptions.StartTls, "Host")]
-    [InlineData(EmailProvider.Postmark, "smtp.sendgrid.net", 587, SecureSocketOptions.StartTls, "Host")]
+    [InlineData(EmailProvider.AmazonSes, "smtp.sendgrid.net.example.com", 587, SecureSocketOptions.StartTls, "Host")]
+    [InlineData(EmailProvider.AmazonSes, "smtp.sendgrid.net", 587, SecureSocketOptions.StartTls, "Host")]
     [InlineData(EmailProvider.AmazonSes, "email-smtp.x.amazonaws.com.example.com", 587, SecureSocketOptions.StartTls, "Host")]
     public void Anything_else_is_refused_and_names_the_field(EmailProvider provider, string host, int port, SecureSocketOptions security, string field) =>
         Assert.Equal(field, Assert.Throws<DomainException>(() => Hosted(provider, host, port, security).Checked()).Field);

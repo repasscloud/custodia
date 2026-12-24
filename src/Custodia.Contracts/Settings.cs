@@ -35,11 +35,12 @@ public sealed record SsoSettingsInput(bool Enabled, string Name, string Authorit
 /// <param name="Version">Send it back in If-Match. 0 when nothing has been saved.</param>
 /// <param name="ManagedByServer">Set in the server's environment, so it cannot be changed here.</param>
 /// <param name="Method">Off, Smtp, Api (the provider's own web API) or Microsoft365 (Microsoft Graph).</param>
-/// <param name="Region">Where the account is, for providers with regions. It decides the host.</param>
+/// <param name="Region">Where the account is, or for Postmark over SMTP, Transactional or Broadcast. It decides the host.</param>
+/// <param name="Stream">Postmark's message stream. Null is its usual one.</param>
 /// <param name="Domain">Mailgun's sending domain.</param>
 /// <param name="Provider">Null when email is off. Worked out from the mail server if it was saved by an older version.</param>
 public sealed record EmailSettingsDto(int Version, bool ManagedByServer, string Method, string? Host, int Port, string Security, string? UserName,
-    string? TenantId, string? ClientId, bool HasSecret, string? From, string? To, int Hour, int Days, string? Provider, string? Region, string? Domain);
+    string? TenantId, string? ClientId, bool HasSecret, string? From, string? To, int Hour, int Days, string? Provider, string? Region, string? Domain, string? Stream);
 
 /// <param name="Methods">The recommended one is first.</param>
 public sealed record EmailProviderDto(string Provider, IReadOnlyList<EmailMethodDto> Methods);
@@ -57,7 +58,7 @@ public sealed record EmailRegionDto(string Region, string Host);
 /// <param name="Secret">The SMTP password or client secret. Blank keeps the saved one, if the server and account are unchanged.</param>
 public sealed record EmailSettingsInput(string Method, string? Host = null, int? Port = null, string? Security = null, string? UserName = null,
     string? TenantId = null, string? ClientId = null, string? Secret = null, string? From = null, string? To = null, int? Hour = null, int? Days = null, string? Provider = null,
-    string? Region = null, string? Domain = null);
+    string? Region = null, string? Domain = null, string? Stream = null);
 public sealed record EmailTestRequest(string To);
 
 /// <param name="Kind">Folder or S3.</param>
