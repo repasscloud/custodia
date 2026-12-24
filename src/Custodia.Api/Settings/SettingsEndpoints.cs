@@ -87,6 +87,10 @@ public static class SettingsEndpoints
             else if (settings.UserName is not null || settings.UsedProvider == EmailProvider.Postmark || settings.Method is EmailMethod.Api or EmailMethod.Microsoft365)
                 throw new DomainException("Enter the password or secret again, because the server or account changed.", "Secret");
         }
+        // Apps that do not know about providers leave these out. That must not change how email is sent.
+        if (settings.Provider is null && old.Value is { Provider: not null } known && settings.Method == known.Method && settings.UserName == known.UserName
+            && string.Equals(settings.Host, known.Host, StringComparison.OrdinalIgnoreCase))
+            settings = (settings with { Provider = known.Provider, Region = known.Region, Domain = known.Domain, Stream = known.Stream }).WithHost();
         await store.SaveAsync(current.OrganisationId, settings.Checked(), old.Version, ct);
         return Results.NoContent();
     }

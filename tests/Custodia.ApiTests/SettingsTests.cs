@@ -186,6 +186,28 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     }
 
     [Fact]
+    public async Task An_app_that_does_not_know_about_providers_keeps_the_provider_and_stream()
+    {
+        var named = Mailgun with { Provider = "Postmark", Region = "Transactional", Host = null, UserName = null, Stream = "alerts" };
+        Assert.Equal(204, (await Put("email", named, 0)).Status);
+        async Task<(string?, string?, string?)> Kept() { var e = (await Get()).Email; return (e.Provider, e.Region, e.Stream); }
+
+        var older = Mailgun with { Host = "smtp.postmarkapp.com", UserName = null, Secret = null, Hour = 9 };
+        Assert.Equal(204, (await Put("email", older, 1)).Status);
+        Assert.Equal(("Postmark", "Transactional", "alerts"), await Kept());
+        // A new token, and another port.
+        Assert.Equal(204, (await Put("email", older with { UserName = "new-token", Secret = "new-token", Port = 2525 }, 2)).Status);
+        Assert.Equal(("Postmark", "Transactional", "alerts"), await Kept());
+        // An app that does know can still remove it, and another mail server does not inherit it.
+        Assert.Equal(204, (await Put("email", named with { Port = 2525, Secret = null, Stream = null }, 3)).Status);
+        Assert.Null((await Get()).Email.Stream);
+        Assert.Equal(204, (await Put("email", named, 4)).Status);
+        Assert.Equal(204, (await Put("email", Mailgun with { Host = "mail.example.com" }, 5)).Status);
+        Assert.Null((await Get()).Email.Stream);
+        Assert.Null((await Get()).Email.Region);
+    }
+
+    [Fact]
     public async Task A_saved_secret_is_not_reused_for_another_provider_or_method()
     {
         var both = Mailgun with { Provider = "Mailgun", Region = "US", TenantId = Guid.NewGuid().ToString(), ClientId = Guid.NewGuid().ToString() };
