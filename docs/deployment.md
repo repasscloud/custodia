@@ -39,7 +39,8 @@ First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASS
 ## Docker (implemented)
 - **Try it:** `docker compose -f deploy/demo/compose.yaml up --build --wait`, then use `http://localhost:8080`. Accounts: `admin`, `manager`, `stocktake` and `viewer`. Their password is generated on first start: `docker compose -f deploy/demo/compose.yaml logs seed`. Demo builds only.
 - **Deploy it:** `deploy/examples` has a Compose file and settings template. It keeps the database, files, reports and configuration in folders you own, and runs migrations only when you ask.
-- **Upgrade:** back up `data` and `config`, change `CUSTODIA_IMAGE`, run the `migrate` service, then `docker compose up -d`. To go back, restore the backup and the previous image tag.
+- **Back up and restore:** follow [these steps](backup.md).
+- **Upgrade:** [back up](backup.md) first, change `CUSTODIA_IMAGE`, run the `migrate` service, then `docker compose up -d`. To go back, restore the backup with the previous image tag.
 - **SQL Server or an existing database:** remove the `db` service and set `Database__Provider` and `Database__ConnectionString`.
 - **Seats:** `Seats__HeartbeatTimeoutMinutes` (5, allowed 2 to 30) and `Seats__IdleTimeoutMinutes` (30, allowed 5 to 240).
 

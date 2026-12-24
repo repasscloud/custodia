@@ -50,6 +50,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - [Bulk import](docs/import.md)
 - [Writing your own reports](docs/reports.md)
 - [Deployment](docs/deployment.md)
+- [Back up and restore a server](docs/backup.md)
 - [Standalone mode](docs/standalone.md)
 - [Security and privacy](docs/security.md)
 - [Roadmap](docs/roadmap.md)

@@ -40,7 +40,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Standalone: add, photo, backup, restore, move to a server | macOS |
 | Web app: sign in, search, edit, report, phone width | Chrome |
 | Demo from a clean clone, 27 checks | Docker on macOS |
-| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart and a storage outage ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
+| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, a storage outage, and [backup and restore](backup.md) ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
 
 ## Not tested
 - The Windows app is built on every change, but nobody has used it.
@@ -51,7 +51,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - Email through a real mail service. SMTP was tested with local servers, and the services' own APIs with imitated replies only.
 - Files on Amazon S3 itself, or a share on a Windows server. Tests use RustFS, a compatible S3 server, and Samba.
 - Safari, Firefox and screen readers.
-- Restoring a server backup from start to finish, and long-running load.
+- Restoring a large server backup, and long-running load.
 
 ## Before the first customer
 1. **Licences.** The server checks signed licences offline, but only with test keys. The licence server must be able to issue Custodia licences ([contract](licensing-contract.md)). Standalone has no licence check.
