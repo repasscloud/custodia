@@ -39,6 +39,8 @@ public sealed partial record EmailSettings
     public string? UserName { get; init; }
     public string? TenantId { get; init; }
     public string? ClientId { get; init; }
+    /// <summary>For Microsoft 365: sign in with the server's certificate instead of a client secret.</summary>
+    public bool UseCertificate { get; init; }
     /// <summary>The SMTP password, the provider's API key, or the Microsoft app's client secret. For temporary Amazon keys see <see cref="WithSession"/>.</summary>
     public string? Secret { get; init; }
     public string? From { get; init; }
@@ -57,7 +59,8 @@ public sealed partial record EmailSettings
 
     /// <summary>Postmark's one token is both user name and password. A user name is not kept secret, so it is left out and filled in when sending.</summary>
     public EmailSettings WithoutTokenAsUser() => Method == EmailMethod.Smtp && UsedProvider == EmailProvider.Postmark && UserName is not null && UserName == Secret ? this with { UserName = null } : this;
-    [JsonIgnore] public string? LoginName => UserName ?? (Method == EmailMethod.Smtp && UsedProvider == EmailProvider.Postmark ? Secret : null);
+    [JsonIgnore] public string? LoginName => UserName ?? (Method != EmailMethod.Smtp ? null : UsedProvider == EmailProvider.Postmark ? Secret
+        : Provider == EmailProvider.Microsoft365 && MailboxAddress.TryParse(From ?? "", out var from) ? from.Address : null);
 
     /// <summary>Amazon SES through its API, as the identity the server's host gives it, such as an instance role.</summary>
     [JsonIgnore] public bool UsesServerIdentity => Method == EmailMethod.Api && Provider == EmailProvider.AmazonSes && UserName is null;
@@ -72,11 +75,11 @@ public sealed partial record EmailSettings
 
     private EmailSettings Placed()
     {
-        if (Provider is not { } provider || EmailProviders.Find(provider, Method) is not { } route) return this with { Region = null, Domain = null, Stream = null, ConfigurationSet = null };
+        if (Provider is not { } provider || EmailProviders.Find(provider, Method) is not { } route) return this with { Region = null, Domain = null, Stream = null, ConfigurationSet = null, UseCertificate = false };
         // Settings saved before a provider had regions only name the host.
         var place = route.Regions?.FirstOrDefault(r => Region is null ? string.Equals(r.Host, Host, StringComparison.OrdinalIgnoreCase) : string.Equals(r.Region, Region, StringComparison.OrdinalIgnoreCase));
-        var settings = this with { Host = route.Regions is not null ? place?.Host : Method == EmailMethod.Api ? route.Host : Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null, UserName = route.FixedUser ?? UserName,
-            Stream = route.Optional.Contains("stream") ? Stream : null, ConfigurationSet = route.Optional.Contains("configurationSet") ? ConfigurationSet : null };
+        var settings = this with { Host = route.Regions is not null ? place?.Host : Method == EmailMethod.Api || provider == EmailProvider.Microsoft365 ? route.Host : Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null, UserName = route.FixedUser ?? UserName,
+            Stream = route.Optional.Contains("stream") ? Stream : null, ConfigurationSet = route.Optional.Contains("configurationSet") ? ConfigurationSet : null, UseCertificate = route.Optional.Contains("useCertificate") && UseCertificate };
         return Method == EmailMethod.Api ? settings with { UserName = route.Optional.Contains("userName") ? UserName : null, TenantId = null, ClientId = null, Port = 587, Security = SecureSocketOptions.StartTls } : settings;
     }
 
@@ -92,12 +95,13 @@ public sealed partial record EmailSettings
             throw new DomainException("Enter one or more email addresses separated by commas.", "To");
         if (Hour is < 0 or > 23) throw new DomainException("The hour must be from 0 to 23.", "Hour");
         if (Days is < 0 or > 366) throw new DomainException("The days ahead must be from 0 to 366.", "Days");
-        if (Method == EmailMethod.Microsoft365)
+        if (Method == EmailMethod.Microsoft365 || Provider == EmailProvider.Microsoft365)
         {
             if (!MicrosoftApp.IsDirectoryId(TenantId)) throw new DomainException("Enter the directory (tenant) ID from Entra ID.", "TenantId");
             if (!Guid.TryParse(ClientId, out _)) throw new DomainException("Enter the application (client) ID from Entra ID.", "ClientId");
-            if (string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the client secret.", "Secret");
-            return this with { Host = null, UserName = null };
+            if (string.IsNullOrEmpty(Secret) && !UseCertificate) throw new DomainException("Enter the client secret.", "Secret");
+            if (Method == EmailMethod.Microsoft365) return this with { Host = null, UserName = null, Secret = UseCertificate ? null : Secret };
+            if (UserName is not null && !MailboxAddress.TryParse(UserName, out _)) throw new DomainException("Enter the address of the mailbox that signs in, or leave it out.", "UserName");
         }
         if (Provider is { } regional && EmailProviders.Find(regional, Method)!.Regions is { } regions && Region is null)
             throw new DomainException($"Choose the region: {string.Join(", ", regions.Select(r => r.Region))}.", "Region");
@@ -127,12 +131,13 @@ public sealed partial record EmailSettings
         // Settings from before providers are left as they are, so an upgrade never stops email that works.
         if (Provider is { } hosted && EmailProviders.Find(hosted, Method)!.Ports is { } ports)
         {
-            if (EmailProviders.OwnerOf(Host) != hosted) throw new DomainException($"{Host} is not one of {hosted}'s mail servers. Correct it, or choose another mail server.", "Host");
+            if (hosted != EmailProvider.Microsoft365 && EmailProviders.OwnerOf(Host) != hosted) throw new DomainException($"{Host} is not one of {hosted}'s mail servers. Correct it, or choose another mail server.", "Host");
             if (ports.FirstOrDefault(p => p.Port == Port) is not { } port)
                 throw new DomainException($"{hosted} accepts only these ports: {string.Join(", ", ports.Select(p => p.Port))}.", "Port");
             if (port.Security != Security)
                 throw new DomainException($"Port {Port} needs {(port.Security == SecureSocketOptions.StartTls ? "STARTTLS" : "TLS from the start")}.", "Security");
         }
+        if (Provider == EmailProvider.Microsoft365) return this with { Secret = UseCertificate ? null : Secret };
         if ((UserName is not null || Provider == EmailProvider.Postmark) && string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the password.", "Secret");
         if (Provider == EmailProvider.AmazonSes && AwsSecret().IsMatch(Secret!))
             throw new DomainException("This looks like an AWS secret access key. Enter the SMTP password that Amazon SES made for this region.", "Secret");
@@ -185,7 +190,7 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
         var recipients = new InternetAddressList(InternetAddressList.Parse(to).Mailboxes.DistinctBy(m => m.Address, StringComparer.OrdinalIgnoreCase));
         if (settings.Method == EmailMethod.Microsoft365)
         {
-            if (settings.Secret is null) throw Lost();
+            if (settings.Secret is null && !settings.UseCertificate) throw Lost();
             await graph.SendMailAsync(new(settings.TenantId!, settings.ClientId!, settings.Secret), MailboxAddress.Parse(settings.From).Address,
                 recipients.Mailboxes.Select(m => m.Address), subject, text, ct);
             return null; // Microsoft gives none
@@ -195,7 +200,9 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
             if (settings.Secret is null && !settings.UsesServerIdentity) throw Lost();
             return await apis.SendAsync(settings, [.. recipients.Mailboxes], subject, text, ct);
         }
-        if ((settings.UserName is not null || settings.UsedProvider == EmailProvider.Postmark) && settings.Secret is null) throw Lost();
+        var microsoft = settings.Provider == EmailProvider.Microsoft365;
+        if ((settings.UserName is not null || microsoft || settings.UsedProvider == EmailProvider.Postmark) && settings.Secret is null && !settings.UseCertificate) throw Lost();
+        if (microsoft && settings.Security != SecureSocketOptions.StartTls) throw new IntegrationException("Microsoft 365 needs STARTTLS.");
         // Checked here as well, because the environment is not checked when it is read.
         if (settings.Security is not (SecureSocketOptions.StartTls or SecureSocketOptions.SslOnConnect or SecureSocketOptions.None))
             throw new IntegrationException("Encryption must be StartTls, SslOnConnect or None. The others could send email unencrypted without saying so.");
@@ -204,17 +211,27 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
         message.From.Add(MailboxAddress.Parse(settings.From));
         message.To.AddRange(recipients);
         if (settings.Stream is not null) message.Headers.Add("X-PM-Message-Stream", settings.Stream);
+        var token = microsoft ? await graph.SmtpTokenAsync(new(settings.TenantId!, settings.ClientId!, settings.Secret), ct) : null;
         using var client = new SmtpClient { Timeout = 20_000 };
         if (TestCertificate is not null) client.ServerCertificateValidationCallback = TestCertificate;
         try
         {
             if (settings.Security == SecureSocketOptions.None) await client.ConnectAsync(await OpenAsync(settings, ct), settings.Host!, settings.Port, settings.Security, ct);
             else await client.ConnectAsync(settings.Host!, settings.Port, settings.Security, ct);
-            if (settings.LoginName is { } user) await client.AuthenticateAsync(user, settings.Secret!, ct);
+            if (token is not null) await client.AuthenticateAsync(new SaslMechanismOAuth2(settings.LoginName!, token), ct);
+            else if (settings.LoginName is { } user) await client.AuthenticateAsync(user, settings.Secret!, ct);
             await client.SendAsync(new SmtpSendRequest(message), ct);
             await client.DisconnectAsync(true, ct);
             return message.MessageId;
         }
+        catch (AuthenticationException e) when (microsoft)
+        {
+            throw new IntegrationException(e.Message.Contains("SmtpClientAuthentication is disabled", StringComparison.OrdinalIgnoreCase)
+                ? "Authenticated SMTP is turned off for this mailbox or organisation. Sending with Microsoft Graph works without it. Otherwise an Exchange administrator can turn it on for this one mailbox."
+                : $"Microsoft refused the app for the mailbox {settings.LoginName}. Check that the app has the SMTP.SendAsApp permission, is registered in Exchange and has access to that mailbox.", e);
+        }
+        catch (SmtpCommandException e) when (microsoft && (e.Message.Contains("SendAsDenied", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("5.7.60", StringComparison.Ordinal)))
+        { throw new IntegrationException($"Microsoft does not let {settings.LoginName} send as {settings.From}. Use that mailbox's own address, or give it Send As permission.", e); }
         catch (AuthenticationException e) { throw new IntegrationException("The mail server refused the user name or password.", e); }
         catch (SslHandshakeException e) { throw new IntegrationException("A secure connection to the mail server could not be made. Check the port, the encryption choice and its certificate.", e); }
         catch (NotSupportedException e) { throw new IntegrationException("The mail server does not offer that kind of encryption or sign-in.", e); }

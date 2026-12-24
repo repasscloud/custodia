@@ -100,7 +100,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         foreach (var provider in providers)
             foreach (var method in new[] { "Smtp", "Api", "Microsoft365" })
             {
-                var input = new EmailSettingsInput(method, provider.Methods.FirstOrDefault(m => m.Method == method)?.Host ?? "smtp.example.com", UserName: "someone", TenantId: Guid.NewGuid().ToString(), ClientId: Guid.NewGuid().ToString(),
+                var input = new EmailSettingsInput(method, provider.Methods.FirstOrDefault(m => m.Method == method)?.Host ?? "smtp.example.com", UserName: "someone@example.com", TenantId: Guid.NewGuid().ToString(), ClientId: Guid.NewGuid().ToString(),
                     Secret: Password, From: "custodia@example.com", Provider: provider.Provider,
                     Region: provider.Methods.FirstOrDefault(m => m.Method == method)?.Regions.FirstOrDefault()?.Region, Domain: "mg.example.com");
                 var listed = provider.Methods.SingleOrDefault(m => m.Method == method);
@@ -203,6 +203,26 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal(422, (await Put("email", keys with { Secret = null, SessionToken = null, Region = "us-east-1" }, 2)).Status);
         Assert.Equal(204, (await Put("email", keys with { UserName = null, Secret = null, SessionToken = null, Region = "us-east-1" }, 2)).Status);
         Assert.Equal((null, "us-east-1", false), ((await Get()).Email.UserName, (await Get()).Email.Region, (await Get()).Email.HasSecret));
+    }
+
+    [Fact]
+    public async Task Microsoft_365_can_use_smtp_or_the_servers_certificate()
+    {
+        var input = new EmailSettingsInput("Smtp", Provider: "Microsoft365", TenantId: "contoso.example.com", ClientId: Guid.NewGuid().ToString(), Secret: Password, From: "custodia@example.com");
+        Assert.Equal(204, (await Put("email", input, 0)).Status);
+        Assert.Equal(("smtp.office365.com", input.TenantId, true, false), ((await Get()).Email.Host, (await Get()).Email.TenantId, (await Get()).Email.HasSecret, (await Get()).HasMicrosoftCertificate));
+        // An app that only knows mail servers keeps the rest.
+        Assert.Equal(204, (await Put("email", Mailgun with { Host = "smtp.office365.com", UserName = null, Secret = null, Hour = 9 }, 1)).Status);
+        Assert.Equal(("Microsoft365", input.TenantId, true, 9), ((await Get()).Email.Provider, (await Get()).Email.TenantId, (await Get()).Email.HasSecret, (await Get()).Email.Hour));
+        Assert.Equal(422, (await Put("email", input with { Secret = null, Method = "Microsoft365" }, 2)).Status); // another method needs it again
+        var (status, body) = await Put("email", input with { UseCertificate = true }, 2);
+        Assert.Equal(422, status);
+        Assert.Contains("UseCertificate", body, StringComparison.OrdinalIgnoreCase);
+
+        await Restart(new() { ["Microsoft:CertificatePath"] = "/certificates/custodia.pem" });
+        Assert.True((await Get()).HasMicrosoftCertificate);
+        Assert.Equal(204, (await Put("email", input with { UseCertificate = true, Method = "Microsoft365", Secret = null }, 2)).Status);
+        Assert.Equal((true, false), ((await Get()).Email.UseCertificate, (await Get()).Email.HasSecret)); // the old secret is gone
     }
 
     [Fact]

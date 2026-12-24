@@ -121,17 +121,35 @@ The API lists every provider it supports, how it can send through each, and whic
 | SendGrid | 587, 2525, 25 | 465 | Set by the region: Global or EU |
 | Amazon SES | 587, 2587, 25 | 465, 2465 | Set by the AWS region |
 | Postmark | 587, 2525, 25 | Not offered | Set by the kind of stream |
+| Microsoft 365 | 587 | Not offered | Always `smtp.office365.com` |
 
 - With a named service, only its own servers and these ports are accepted, so its password cannot go elsewhere.
 - Email without encryption is only for a mail server on a private network that needs no password.
 - Settings saved by an earlier version, or set in the environment, keep their server and port. A password without encryption is now refused everywhere, and so are the `Auto` and `StartTlsWhenAvailable` values of `Reminders__Security`. **Check these before upgrading.**
 
-**Microsoft 365.** Use this instead of SMTP, because Microsoft is retiring SMTP passwords.
-1. In Entra ID, register an app and create a client secret. Note its expiry date: email stops when it expires.
-2. Give it permission to send from one mailbox only, with [app roles in Exchange Online](https://learn.microsoft.com/exchange/permissions-exo/application-rbac): the role is `Application Mail.Send`. Changes can take up to two hours.
+**Microsoft 365.** There are two ways. Both use an app that you register in Entra ID, and neither uses a person's password. Set up only the one you need.
+
+*Microsoft Graph (recommended).* It needs no mail protocol turned on, and the app can be limited to sending.
+1. In Entra ID, register an app. Create a client secret and note its expiry date, because email stops when it expires. Or use a certificate, as described below.
+2. Let it send from one mailbox only, with [app roles in Exchange Online](https://learn.microsoft.com/exchange/permissions-exo/application-rbac): the role is `Application Mail.Send`. Changes can take up to two hours.
 3. In Custodia, enter the directory ID, application ID, secret and mailbox.
 
-Granting `Mail.Send` as an application permission in Entra ID also works, but lets the app send as anyone in your organisation. Do not grant both: the wider one applies. For Microsoft's national clouds, set `Microsoft__LoginUrl` and `Microsoft__GraphUrl`.
+Do not also grant `Mail.Send` as an application permission in Entra ID. It lets the app send as anyone in your organisation, and the wider permission wins.
+
+*SMTP with OAuth.* Only for organisations that must use SMTP. Custodia connects to `smtp.office365.com` on port 587, always encrypted, with a new token for each email.
+1. Register an app as above. Give it the application permission `SMTP.SendAsApp` under **Office 365 Exchange Online**, and approve it. It does not need `Mail.Send`.
+2. In Exchange Online PowerShell, register the app and give it the one mailbox. Use the object ID from **Enterprise applications**, not from App registrations:
+   ```powershell
+   New-ServicePrincipal -AppId <application ID> -ObjectId <object ID>
+   $app = Get-ServicePrincipal | Where-Object AppId -eq '<application ID>'
+   Add-MailboxPermission -Identity custodia@example.com -User $app.Identity -AccessRights FullAccess
+   ```
+   Full access includes reading, so use a mailbox that is only for Custodia.
+3. If Custodia says authenticated SMTP is turned off, an Exchange administrator can turn it on for that one mailbox: `Set-CASMailbox -Identity custodia@example.com -SmtpClientAuthenticationDisabled $false`. Custodia never changes your organisation's settings. Microsoft's security defaults also block it, which is a good reason to use Graph instead.
+
+*A certificate instead of a secret.* It works with both ways. Mount a certificate with its RSA private key where only the container's user (1654) can read it, and set `Microsoft__CertificatePath`. Use a `.pem` file holding both, or a `.pfx` with `Microsoft__CertificatePassword`. Upload only the public part to the app in Entra ID, then choose the certificate in Custodia. A renewed file is used without a restart.
+
+For Microsoft's national clouds, use Graph and set `Microsoft__LoginUrl` and `Microsoft__GraphUrl`.
 
 **From the environment.** SMTP only: `Reminders__Host`, `Reminders__From` and `Reminders__To` (comma separated). Optional: `Reminders__Port` (587), `Reminders__Security` (`StartTls`, `SslOnConnect` or `None`), `Reminders__UserName`, `Reminders__Password`, `Reminders__Hour` (7, in your time zone) and `Reminders__Days` (14).
 

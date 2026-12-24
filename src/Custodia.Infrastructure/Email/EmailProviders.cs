@@ -54,7 +54,10 @@ public static partial class EmailProviders
         // Not regions, but the same idea: the kind of stream decides the host. The user name is only for a stream's own access key.
         Optional(Regional(Hosted(EmailProvider.Postmark, "smtp.postmarkapp.com", [587, 2525, 25], []),
             new("Transactional", "smtp.postmarkapp.com"), new(Broadcast, "smtp-broadcasts.postmarkapp.com")), "userName", "stream"),
-        new(EmailProvider.Microsoft365, EmailMethod.Microsoft365, ["tenantId", "clientId", "secret", "from"], Everywhere),
+        new(EmailProvider.Microsoft365, EmailMethod.Microsoft365, ["tenantId", "clientId", "secret", "from"], ["useCertificate", .. Everywhere]),
+        // The user name is only for a mailbox that sends as another address.
+        new(EmailProvider.Microsoft365, EmailMethod.Smtp, ["tenantId", "clientId", "secret", "from"], ["useCertificate", "userName", .. Everywhere], "smtp.office365.com",
+            [new(587, SecureSocketOptions.StartTls)]),
         new(EmailProvider.Custom, EmailMethod.Smtp, ["host", "from"], ["port", "security", "userName", "secret", .. Everywhere]),
     ];
 
