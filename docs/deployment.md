@@ -101,6 +101,19 @@ Custodia can send one plain-text email a day about overdue and upcoming work, th
 
 The API lists every provider it supports, how it can send through each, and which settings are needed (`emailProviders` in `GET /api/settings`). It refuses any other combination. Settings saved by an earlier version keep working unchanged: the provider shown is worked out from the mail server. Changing the provider, method, server or account always needs the password or secret again.
 
+**SMTP ports and encryption.** Use port 587 with STARTTLS unless your network blocks it. Custodia stops if the server offers no encryption or its certificate is not valid, and that check cannot be turned off.
+
+| Service | STARTTLS | TLS from the start | Other server names |
+| --- | --- | --- | --- |
+| Mailgun | 587, 2525, 25 | 465 | `smtp.eu.mailgun.org`, `smtp.au.mailgun.org` |
+| SendGrid | 587, 2525, 25 | 465 | `smtp.eu.sendgrid.net` |
+| Amazon SES | 587, 2587, 25 | 465, 2465 | `email-smtp.<region>.amazonaws.com` |
+| Postmark | 587, 2525, 25 | Not offered | `smtp-broadcasts.postmarkapp.com` |
+
+- With a named service, only its own servers and these ports are accepted, so its password cannot go elsewhere.
+- Email without encryption is only for a mail server on a private network that needs no password.
+- Settings saved by an earlier version, or set in the environment, keep their server and port. A password without encryption is now refused everywhere, and so are the `Auto` and `StartTlsWhenAvailable` values of `Reminders__Security`. **Check these before upgrading.**
+
 **Microsoft 365.** Use this instead of SMTP, because Microsoft is retiring SMTP passwords.
 1. In Entra ID, register an app and create a client secret. Note its expiry date: email stops when it expires.
 2. Give it permission to send from one mailbox only, with [app roles in Exchange Online](https://learn.microsoft.com/exchange/permissions-exo/application-rbac): the role is `Application Mail.Send`. Changes can take up to two hours.

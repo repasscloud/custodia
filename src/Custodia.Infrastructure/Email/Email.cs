@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Text.Json.Serialization;
 using Custodia.Domain.Common;
@@ -63,6 +65,15 @@ public sealed record EmailSettings
         if (Port is < 1 or > 65535) throw new DomainException("The port must be from 1 to 65535.", "Port");
         if (Provider is { } chosen && UserName is null && EmailProviders.Find(chosen, Method)!.Required.Contains("userName"))
             throw new DomainException("Enter the user name.", "UserName");
+        // Settings from before providers are left as they are, so an upgrade never stops email that works.
+        if (Provider is { } hosted && EmailProviders.Find(hosted, Method)!.Ports is { } ports)
+        {
+            if (EmailProviders.OwnerOf(Host) != hosted) throw new DomainException($"{Host} is not one of {hosted}'s mail servers. Correct it, or choose another mail server.", "Host");
+            if (ports.FirstOrDefault(p => p.Port == Port) is not { } port)
+                throw new DomainException($"{hosted} accepts only these ports: {string.Join(", ", ports.Select(p => p.Port))}.", "Port");
+            if (port.Security != Security)
+                throw new DomainException($"Port {Port} needs {(port.Security == SecureSocketOptions.StartTls ? "STARTTLS" : "TLS from the start")}.", "Security");
+        }
         if (UserName is not null && string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the password.", "Secret");
         if (UserName is not null && Security == SecureSocketOptions.None) throw new DomainException("A password cannot be sent without encryption. Choose STARTTLS or TLS.", "Security");
         return this with { Secret = UserName is null ? null : Secret, TenantId = null, ClientId = null };
@@ -93,6 +104,9 @@ public interface IEmailSender { Task SendAsync(EmailSettings settings, string to
 /// <summary>Uses only the mail service the customer set up.</summary>
 public sealed class EmailSender(MicrosoftGraph graph) : IEmailSender
 {
+    /// <summary>For tests only, whose mail server has its own certificate. Otherwise null: the system decides, and nothing can turn that off.</summary>
+    internal RemoteCertificateValidationCallback? TestCertificate { get; init; }
+
     public async Task SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
     {
         if (settings.Method == EmailMethod.Off || settings.From is null) throw new IntegrationException("Email is not set up.");
@@ -105,13 +119,19 @@ public sealed class EmailSender(MicrosoftGraph graph) : IEmailSender
             return;
         }
         if (settings.UserName is not null && settings.Secret is null) throw Lost();
+        // Checked here as well, because the environment is not checked when it is read.
+        if (settings.Security is not (SecureSocketOptions.StartTls or SecureSocketOptions.SslOnConnect or SecureSocketOptions.None))
+            throw new IntegrationException("Encryption must be StartTls, SslOnConnect or None. The others could send email unencrypted without saying so.");
+        if (settings is { Security: SecureSocketOptions.None, UserName: not null }) throw new IntegrationException("A password cannot be sent without encryption. Choose STARTTLS or TLS.");
         var message = new MimeMessage { Subject = subject, Body = new TextPart("plain") { Text = text } };
         message.From.Add(MailboxAddress.Parse(settings.From));
         message.To.AddRange(recipients);
         using var client = new SmtpClient { Timeout = 20_000 };
+        if (TestCertificate is not null) client.ServerCertificateValidationCallback = TestCertificate;
         try
         {
-            await client.ConnectAsync(settings.Host!, settings.Port, settings.Security, ct);
+            if (settings.Security == SecureSocketOptions.None) await client.ConnectAsync(await OpenAsync(settings, ct), settings.Host!, settings.Port, settings.Security, ct);
+            else await client.ConnectAsync(settings.Host!, settings.Port, settings.Security, ct);
             if (settings.UserName is not null) await client.AuthenticateAsync(settings.UserName, settings.Secret!, ct);
             await client.SendAsync(new SmtpSendRequest(message), ct);
             await client.DisconnectAsync(true, ct);
@@ -122,6 +142,34 @@ public sealed class EmailSender(MicrosoftGraph graph) : IEmailSender
         catch (SmtpCommandException e) { throw new IntegrationException($"The mail server refused the message: {(e.Message.Length > 200 ? e.Message[..200] : e.Message)}", e); }
         catch (Exception e) when (e is SocketException or IOException or ProtocolException or TimeoutException)
         { throw new IntegrationException("The mail server could not be reached. Check its name and port.", e); }
+    }
+
+    /// <summary>Without encryption, the address really connected to must be private. Checking the name alone would not do: it can lead elsewhere next time.</summary>
+    private static async Task<Socket> OpenAsync(EmailSettings settings, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(settings.Host!, settings.Port, limit.Token);
+            // Settings from before providers, and the environment, may keep a relay that this rule would stop.
+            if (settings.Provider is not null && !IsPrivate((socket.RemoteEndPoint as IPEndPoint)?.Address))
+                throw new IntegrationException("Email without encryption is only allowed to a mail server on a private network. Choose STARTTLS or TLS.");
+            return socket;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { socket.Dispose(); throw new TimeoutException(); }
+        catch { socket.Dispose(); throw; }
+    }
+
+    internal static bool IsPrivate(IPAddress? address)
+    {
+        if (address is null) return false;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (IPAddress.IsLoopback(address)) return true;
+        if (address.AddressFamily == AddressFamily.InterNetworkV6) return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal;
+        var b = address.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] is >= 64 and < 128);
     }
 
     private static IntegrationException Lost() => new("The saved email password cannot be read, because the server's encryption key has changed. Enter it again.");

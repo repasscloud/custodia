@@ -44,7 +44,9 @@ public sealed record EmailProviderDto(string Provider, IReadOnlyList<EmailMethod
 /// <param name="Required">Names of the settings that must be filled in. The secret may be left out when a saved one is kept.</param>
 /// <param name="Optional">Names of the other settings that apply. Anything else is ignored.</param>
 /// <param name="Host">The usual mail server, if there is one.</param>
-public sealed record EmailMethodDto(string Method, IReadOnlyList<string> Required, IReadOnlyList<string> Optional, string? Host);
+/// <param name="Ports">The only ports that work, with the encryption each needs. The recommended one is first. Empty when any port may be used.</param>
+public sealed record EmailMethodDto(string Method, IReadOnlyList<string> Required, IReadOnlyList<string> Optional, string? Host, IReadOnlyList<EmailPortDto> Ports);
+public sealed record EmailPortDto(int Port, string Security);
 
 /// <param name="Provider">Left out by older apps, and then worked out from the mail server.</param>
 /// <param name="Secret">The SMTP password or client secret. Blank keeps the saved one, if the server and account are unchanged.</param>

@@ -57,7 +57,8 @@ public static class SettingsEndpoints
                 sso.Value is null ? null : on.RedirectUrl, on.SessionHours, [.. on.Groups.Select(g => new SsoGroupDto(g.Group, g.Name, g.RoleId, g.DepartmentId))]),
             new(people.Version, people.Value?.TenantId, people.Value?.ClientId, people.Value?.Secret is not null, people.Value?.Daily ?? false,
                 [.. (people.Value?.Groups ?? []).Select(g => new DirectoryGroupDto(g.Id, g.Name))], last is null ? null : DirectoryEndpoints.Describe(last)),
-            [.. EmailProviders.Routes.GroupBy(r => r.Provider).Select(g => new EmailProviderDto(g.Key.ToString(), [.. g.Select(r => new EmailMethodDto(r.Method.ToString(), r.Required, r.Optional, r.Host))]))]);
+            [.. EmailProviders.Routes.GroupBy(r => r.Provider).Select(g => new EmailProviderDto(g.Key.ToString(), [.. g.Select(r => new EmailMethodDto(r.Method.ToString(), r.Required, r.Optional, r.Host,
+                [.. (r.Ports ?? []).Select(p => new EmailPortDto(p.Port, p.Security.ToString()))]))]))]);
     }
 
     private static async Task<IResult> SaveEmail(EmailSettingsInput input, HttpRequest http, SettingsStore store, CurrentUserContext current, CancellationToken ct)
