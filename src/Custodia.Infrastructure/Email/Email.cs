@@ -12,6 +12,7 @@ using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Configuration;
 using MimeKit;
+using MimeKit.Utils;
 
 namespace Custodia.Infrastructure.Email;
 
@@ -213,6 +214,8 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
         var body = new BodyBuilder { TextBody = mail.Text, HtmlBody = mail.Html };
         foreach (var file in mail.Attachments) body.Attachments.Add(file.Name, file.Content, ContentType.Parse(file.ContentType));
         var mime = new MimeMessage { Subject = mail.Subject, Body = body.ToMessageBody() };
+        // Otherwise the ID holds this computer's own name, for every recipient to see.
+        mime.MessageId = MimeUtils.GenerateMessageId(mail.From.Domain);
         mime.From.Add(mail.From);
         if (mail.ReplyTo is not null) mime.ReplyTo.Add(mail.ReplyTo);
         mime.To.AddRange(mail.To);
