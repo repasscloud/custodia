@@ -9,9 +9,10 @@ public enum EmailProvider { Mailgun, SendGrid, AmazonSes, Postmark, Microsoft365
 
 /// <param name="Required">Setting names as the API spells them.</param>
 /// <param name="Host">The usual mail server, if there is one.</param>
+/// <param name="FixedUser">A user name that is the same for everyone, so nobody is asked for it.</param>
 /// <param name="Regions">When there are any, the region decides the host.</param>
 /// <param name="Ports">The only ones the provider offers, from its documentation. Null allows any.</param>
-public sealed record EmailRoute(EmailProvider Provider, EmailMethod Method, string[] Required, string[] Optional, string? Host = null, EmailPort[]? Ports = null, EmailRegion[]? Regions = null);
+public sealed record EmailRoute(EmailProvider Provider, EmailMethod Method, string[] Required, string[] Optional, string? Host = null, EmailPort[]? Ports = null, EmailRegion[]? Regions = null, string? FixedUser = null);
 
 public sealed record EmailPort(int Port, SecureSocketOptions Security);
 public sealed record EmailRegion(string Region, string Host);
@@ -28,7 +29,10 @@ public static partial class EmailProviders
             Regions: [new("US", "api.mailgun.net"), new("EU", "api.eu.mailgun.net"), new("AU", "api.au.mailgun.net")]),
         Regional(Hosted(EmailProvider.Mailgun, "smtp.mailgun.org", [587, 2525, 25], [465]),
             new("US", "smtp.mailgun.org"), new("EU", "smtp.eu.mailgun.org"), new("AU", "smtp.au.mailgun.org")),
-        Hosted(EmailProvider.SendGrid, "smtp.sendgrid.net", [587, 2525, 25], [465]),
+        new(EmailProvider.SendGrid, EmailMethod.Api, ["region", "secret", "from"], Everywhere,
+            Regions: [new("Global", "api.sendgrid.com"), new("EU", "api.eu.sendgrid.com")]),
+        WithFixedUser(Regional(Hosted(EmailProvider.SendGrid, "smtp.sendgrid.net", [587, 2525, 25], [465]),
+            new("Global", "smtp.sendgrid.net"), new("EU", "smtp.eu.sendgrid.net")), "apikey"),
         Hosted(EmailProvider.AmazonSes, "email-smtp.us-east-1.amazonaws.com", [587, 2587, 25], [465, 2465]),
         Hosted(EmailProvider.Postmark, "smtp.postmarkapp.com", [587, 2525, 25], []),
         new(EmailProvider.Microsoft365, EmailMethod.Microsoft365, ["tenantId", "clientId", "secret", "from"], Everywhere),
@@ -41,6 +45,8 @@ public static partial class EmailProviders
 
     private static EmailRoute Regional(EmailRoute route, params EmailRegion[] regions) =>
         route with { Required = [.. route.Required.Select(r => r == "host" ? "region" : r)], Host = null, Regions = regions };
+
+    private static EmailRoute WithFixedUser(EmailRoute route, string user) => route with { Required = [.. route.Required.Where(r => r != "userName")], FixedUser = user };
 
     public static EmailRoute? Find(EmailProvider provider, EmailMethod method) => Routes.FirstOrDefault(r => r.Provider == provider && r.Method == method);
 

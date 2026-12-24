@@ -103,12 +103,14 @@ The API lists every provider it supports, how it can send through each, and whic
 
 **Mailgun's API.** Recommended over SMTP. In Mailgun, add and verify your sending domain, then create a **domain sending key**, which can only send from that domain. Custodia needs the region (US, EU or AU), the domain and the key. The region must be the one the domain was created in. Mailgun's SMTP user name and password are different and do not work here.
 
+**SendGrid's API.** Recommended over SMTP. Verify a sender address or domain in SendGrid, then create an API key with **Restricted Access** and only **Mail Send** turned on. Choose `EU` only for a SendGrid EU subuser, and `Global` otherwise. The same key works for SMTP, and Custodia fills in the user name.
+
 **SMTP ports and encryption.** Use port 587 with STARTTLS unless your network blocks it. Custodia stops if the server offers no encryption or its certificate is not valid, and that check cannot be turned off.
 
 | Service | STARTTLS | TLS from the start | Other server names |
 | --- | --- | --- | --- |
 | Mailgun | 587, 2525, 25 | 465 | Set by the region: US, EU or AU |
-| SendGrid | 587, 2525, 25 | 465 | `smtp.eu.sendgrid.net` |
+| SendGrid | 587, 2525, 25 | 465 | Set by the region: Global or EU |
 | Amazon SES | 587, 2587, 25 | 465, 2465 | `email-smtp.<region>.amazonaws.com` |
 | Postmark | 587, 2525, 25 | Not offered | `smtp-broadcasts.postmarkapp.com` |
 

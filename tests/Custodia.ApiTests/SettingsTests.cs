@@ -115,7 +115,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
                 {
                     var without = field switch
                     {
-                        "host" => input with { Host = null }, "region" => input with { Region = "Mars" }, "domain" => input with { Domain = "nowhere" }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null, UserName = "someone new", ClientId = Guid.NewGuid().ToString(), Domain = "other.example.com" },
+                        "host" => input with { Host = null }, "region" => input with { Region = "Mars" }, "domain" => input with { Domain = "nowhere" }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null, UserName = "someone new", ClientId = Guid.NewGuid().ToString(), Domain = "other.example.com", Region = listed.Regions.LastOrDefault()?.Region },
                         "tenantId" => input with { TenantId = null }, "clientId" => input with { ClientId = null }, "from" => input with { From = null }, _ => throw new InvalidOperationException(field),
                     };
                     (status, body) = await Put("email", without, version);
@@ -137,7 +137,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     public async Task Settings_from_before_providers_keep_working(string host, string provider)
     {
         // An older app sends no provider, and an older server saved none.
-        var older = Mailgun with { Host = host };
+        var older = Mailgun with { Host = host, UserName = provider == "SendGrid" ? "apikey" : Mailgun.UserName };
         Assert.Equal(204, (await Put("email", older, 0)).Status);
         await using var db = api.Database.Open();
         var values = System.Text.Json.Nodes.JsonNode.Parse(await db.ServerSettings.Select(s => s.Values).SingleAsync(Ct))!.AsObject();
@@ -149,7 +149,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal((provider, "Smtp", host, true), (email.Provider, email.Method, email.Host, email.HasSecret));
         // Both an older and a newer app can change something else and keep the password.
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 8 }, 1)).Status);
-        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : "US" }, 2)).Status);
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider == "SendGrid" ? "Global" : "US" }, 2)).Status);
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 3)).Status);
         Assert.True((await Get()).Email.HasSecret);
     }
