@@ -165,6 +165,18 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('what was typed is still there after changing the way of sending and back', (tester) async {
+    final server = await open(tester);
+    await choose(tester, 'Mailgun');
+    await tester.enterText(box('SMTP user name'), 'new@mg.example.com');
+    await answer(tester, 'Way to send', 'Web API');
+    await answer(tester, 'Way to send', 'SMTP mail server');
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('new@mg.example.com')), findsOneWidget);
+    await submit(tester);
+    expect(sent(server, '/api/settings/email')['userName'], 'new@mg.example.com');
+    await close(tester);
+  });
+
   testWidgets('another service does not see the saved details, and the port is only asked for when wanted', (tester) async {
     final server = await open(tester);
     await choose(tester, 'SendGrid');

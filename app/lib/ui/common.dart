@@ -547,7 +547,7 @@ class _FormDialogState extends State<FormDialog> {
       onChanged: (v) => setState(() => _values[a] = v),
     ),
     _ => TextFormField(
-      initialValue: a.initial?.toString(),
+      initialValue: _values[a]?.toString(), // not a.initial: a hidden question may come back
       obscureText: a.secret,
       maxLines: a.lines,
       autofocus: a == widget.asks.first,
