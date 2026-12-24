@@ -92,6 +92,19 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     }
 
     [Fact]
+    public async Task The_apps_tests_use_the_real_list_of_providers()
+    {
+        static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+        var file = Path.Combine(Path.GetDirectoryName(Here())!, "../../app/test/email_providers.json");
+        using var answer = JsonDocument.Parse(await _admin.GetStringAsync("/api/settings", Ct));
+        var list = answer.RootElement.GetProperty("emailProviders");
+        // After changing the list on purpose, run this with UPDATE_APP_LIST=1 and then the app's tests.
+        if (Environment.GetEnvironmentVariable("UPDATE_APP_LIST") == "1") await File.WriteAllTextAsync(file, list.GetRawText() + "\n", Ct);
+        using var kept = JsonDocument.Parse(await File.ReadAllTextAsync(file, Ct));
+        Assert.True(JsonElement.DeepEquals(kept.RootElement, list), "The list of email providers changed. Update app/test/email_providers.json.");
+    }
+
+    [Fact]
     public async Task Every_listed_provider_and_method_can_be_saved_and_nothing_else()
     {
         var providers = (await Get()).EmailProviders;
