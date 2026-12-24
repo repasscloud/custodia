@@ -42,6 +42,7 @@ First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASS
 - **Back up and restore:** follow [these steps](backup.md).
 - **Upgrade:** [back up](backup.md) first, change `CUSTODIA_IMAGE`, run the `migrate` service, then `docker compose up -d`. To go back, restore the backup with the previous image tag.
 - **SQL Server or an existing database:** remove the `db` service and set `Database__Provider` and `Database__ConnectionString`.
+- **If the server cannot start,** for example because of a wrong setting, the container stops with an error code and `docker compose logs api` gives the reason. With `restart: unless-stopped`, Docker keeps trying.
 - **Seats:** `Seats__HeartbeatTimeoutMinutes` (5, allowed 2 to 30) and `Seats__IdleTimeoutMinutes` (30, allowed 5 to 240).
 
 No release image has been published yet.

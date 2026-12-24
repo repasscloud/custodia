@@ -41,6 +41,7 @@ Asset register with categories/custom fields and relationships; people and custo
 ## Start here
 
 - [Status and demo](docs/status.md)
+- [Changelog](CHANGELOG.md)
 - [Product requirements](docs/product-requirements.md)
 - [Architecture](docs/architecture.md)
 - [Licensing integration](docs/licensing.md)

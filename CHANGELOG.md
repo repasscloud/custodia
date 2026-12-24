@@ -1,0 +1,30 @@
+# Changelog
+
+What changed for people who use or run Custodia. Every pull request that adds, changes or fixes something adds a line under **Unreleased**. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## Unreleased
+No version has been released yet, so this is everything so far.
+
+### Added
+- **Assets:** a register with custom fields, categories, locations and departments, photos and documents, search and filters. (#46, #50, #74)
+- **Import** from CSV and Excel, with a preview and undo. (#48)
+- **Loans,** reservations, kits, and onboarding and return checklists. (#53, #72)
+- **Maintenance** plans and repair jobs, with reminders and a daily email. (#54, #73)
+- **Stocktakes,** scanning, and printable QR and barcode labels. (#51, #52)
+- **Reports** that customers can write themselves, and a dashboard. (#49)
+- **Apps:** desktop and mobile, a web app for searching, editing and reports, and a standalone register on one computer with backup. (#56, #57, #58, #59)
+- **Access:** roles and permissions, concurrent seats with an offline licence check, single sign-on with groups mapped to roles, and importing people from Entra ID. (#45, #47, #77, #78)
+- **Server settings** for email and storage in the app, each with a test and encrypted passwords. (#76)
+- **File storage** in a server folder, a mounted network share, or S3 and compatible services. (#75)
+- **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
+- **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
+
+### Changed
+- `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
+- A daily email is tried again only when it certainly was not sent. (#105)
+- An email password is refused if the connection is not encrypted, and `Reminders__Security` no longer accepts `Auto` or `StartTlsWhenAvailable`. (#94)
+
+### Fixed
+- The Docker container stops when the server crashes, instead of hanging at full CPU. (#109)
+- Files for Amazon S3 always go to Amazon, even if the server has `AWS_ENDPOINT_URL` or an `endpoint_url` in its AWS profile. [Check this before upgrading](docs/deployment.md#file-storage). (#107)
+- The app no longer shows or returns the Postmark token. (#99)

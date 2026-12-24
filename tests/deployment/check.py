@@ -64,6 +64,17 @@ def sign_in():
     token = b["token"]
 
 
+def crash(image):
+    """Starts a server with a setting it cannot use. Returns its exit code, or None if it is still there after 30 seconds."""
+    name = f"{os.environ['COMPOSE_PROJECT_NAME']}-crash"
+    try:
+        done = subprocess.run(["docker", "run", "--rm", "--name", name, "--env", "Storage__Provider=Nonsense", image], capture_output=True, text=True, timeout=30)
+        return done.returncode if "Storage__Provider must be" in done.stderr else f"another problem: {done.stderr[-500:]}"
+    except subprocess.TimeoutExpired:
+        subprocess.run(["docker", "rm", "--force", name], capture_output=True)
+
+
+code = crash("custodia-deployment-test:local"); check("a server that crashes stops its container", code == 134, code)
 sign_in()
 asset = call("GET", "/api/assets?pageSize=1")[1]["items"][0]["id"]
 
@@ -122,6 +133,8 @@ def email_works():
 
 before, picture = call("GET", "/api/assets?pageSize=1")[1]["total"], content(photo)[1]
 compose("stop", "api")
+code = json.loads(subprocess.run(["docker", "inspect", "--format", "{{json .State.ExitCode}}", compose("ps", "--all", "--quiet", "api").strip()], check=True, capture_output=True).stdout)
+check("a normal stop is clean", code == 0, code)
 if DATABASE == "PostgreSQL":
     dump = compose("exec", "-T", db, "pg_dump", "-U", "custodia", "-Fc", "custodia", binary=True)
 else:
