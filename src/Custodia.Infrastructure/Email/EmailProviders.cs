@@ -9,10 +9,12 @@ public enum EmailProvider { Mailgun, SendGrid, AmazonSes, Postmark, Microsoft365
 
 /// <param name="Required">Setting names as the API spells them.</param>
 /// <param name="Host">The usual mail server, if there is one.</param>
+/// <param name="Regions">When there are any, the region decides the host.</param>
 /// <param name="Ports">The only ones the provider offers, from its documentation. Null allows any.</param>
-public sealed record EmailRoute(EmailProvider Provider, EmailMethod Method, string[] Required, string[] Optional, string? Host = null, EmailPort[]? Ports = null);
+public sealed record EmailRoute(EmailProvider Provider, EmailMethod Method, string[] Required, string[] Optional, string? Host = null, EmailPort[]? Ports = null, EmailRegion[]? Regions = null);
 
 public sealed record EmailPort(int Port, SecureSocketOptions Security);
+public sealed record EmailRegion(string Region, string Host);
 
 /// <summary>The one list of what Custodia can send through. A route is added here only once the sender supports it.</summary>
 public static partial class EmailProviders
@@ -22,7 +24,10 @@ public static partial class EmailProviders
     /// <summary>In the order to offer them, with each provider's recommended method first.</summary>
     public static readonly IReadOnlyList<EmailRoute> Routes =
     [
-        Hosted(EmailProvider.Mailgun, "smtp.mailgun.org", [587, 2525, 25], [465]),
+        new(EmailProvider.Mailgun, EmailMethod.Api, ["region", "domain", "secret", "from"], Everywhere,
+            Regions: [new("US", "api.mailgun.net"), new("EU", "api.eu.mailgun.net"), new("AU", "api.au.mailgun.net")]),
+        Regional(Hosted(EmailProvider.Mailgun, "smtp.mailgun.org", [587, 2525, 25], [465]),
+            new("US", "smtp.mailgun.org"), new("EU", "smtp.eu.mailgun.org"), new("AU", "smtp.au.mailgun.org")),
         Hosted(EmailProvider.SendGrid, "smtp.sendgrid.net", [587, 2525, 25], [465]),
         Hosted(EmailProvider.AmazonSes, "email-smtp.us-east-1.amazonaws.com", [587, 2587, 25], [465, 2465]),
         Hosted(EmailProvider.Postmark, "smtp.postmarkapp.com", [587, 2525, 25], []),
@@ -33,6 +38,9 @@ public static partial class EmailProviders
     private static EmailRoute Hosted(EmailProvider provider, string host, int[] startTls, int[] tls) =>
         new(provider, EmailMethod.Smtp, ["host", "userName", "secret", "from"], ["port", "security", .. Everywhere], host,
             [.. startTls.Select(p => new EmailPort(p, SecureSocketOptions.StartTls)), .. tls.Select(p => new EmailPort(p, SecureSocketOptions.SslOnConnect))]);
+
+    private static EmailRoute Regional(EmailRoute route, params EmailRegion[] regions) =>
+        route with { Required = [.. route.Required.Select(r => r == "host" ? "region" : r)], Host = null, Regions = regions };
 
     public static EmailRoute? Find(EmailProvider provider, EmailMethod method) => Routes.FirstOrDefault(r => r.Provider == provider && r.Method == method);
 

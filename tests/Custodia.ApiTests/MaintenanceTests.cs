@@ -177,11 +177,12 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
     {
         public List<string> Sent { get; } = [];
         public bool Broken { get; set; }
-        public async Task SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
+        public async Task<string?> SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
         {
             await Task.Delay(100, ct);
             if (Broken) throw new IOException("mail server down");
             lock (Sent) Sent.Add(subject + "\n" + text);
+            return null;
         }
     }
 
@@ -209,7 +210,7 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
     {
         using var server = new MailServer();
         var settings = new EmailSettings { Method = EmailMethod.Smtp, Host = "127.0.0.1", Port = server.Port, Security = SecureSocketOptions.None, From = "custodia@example.com" };
-        await new EmailSender(null!).SendAsync(settings, "a@example.com, b@example.com", "Subject here", "Body here", Ct);
+        await new EmailSender(null!, null!).SendAsync(settings, "a@example.com, b@example.com", "Subject here", "Body here", Ct);
         var text = await server.Received;
         Assert.All(new[] { "Subject here", "Body here", "RCPT TO:<a@example.com>", "RCPT TO:<b@example.com>" }, part => Assert.Contains(part, text));
     }

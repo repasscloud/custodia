@@ -38,6 +38,8 @@ builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<Sca
 builder.Services.AddSingleton(StorageSettings.Read(builder.Configuration)).AddSingleton<S3Clients>().AddScoped<FileStorage>();
 builder.Services.AddSingleton(s => OrganisationCalendar.From(s.GetRequiredService<TimeProvider>(), builder.Configuration));
 builder.Services.AddSingleton(EmailSettings.Read(builder.Configuration)).AddTransient<IEmailSender, EmailSender>();
+// Never follows a redirect, which could carry an API key to another address.
+builder.Services.AddHttpClient<EmailApis>(c => c.Timeout = TimeSpan.FromSeconds(30)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient<MicrosoftGraph>(c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<ISecretProtector, SecretProtector>().AddScoped<SettingsStore>();
 builder.Services.AddScoped<ReminderService>().AddScoped<ReminderDigest>().AddHostedService<ReminderWorker>();

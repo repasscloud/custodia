@@ -50,7 +50,7 @@ public static class SettingsEndpoints
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,
             new(savedEmail.Version, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
-                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString()),
+                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString(), email.Region, email.Domain),
             new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
                 bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older),
             new(sso.Version, on.Enabled, Text(on.Name), Text(on.Authority), Text(on.ClientId), on.Secret is not null, on.Scopes, on.GroupsClaim, Text(on.PublicUrl),
@@ -58,7 +58,8 @@ public static class SettingsEndpoints
             new(people.Version, people.Value?.TenantId, people.Value?.ClientId, people.Value?.Secret is not null, people.Value?.Daily ?? false,
                 [.. (people.Value?.Groups ?? []).Select(g => new DirectoryGroupDto(g.Id, g.Name))], last is null ? null : DirectoryEndpoints.Describe(last)),
             [.. EmailProviders.Routes.GroupBy(r => r.Provider).Select(g => new EmailProviderDto(g.Key.ToString(), [.. g.Select(r => new EmailMethodDto(r.Method.ToString(), r.Required, r.Optional, r.Host,
-                [.. (r.Ports ?? []).Select(p => new EmailPortDto(p.Port, p.Security.ToString()))]))]))]);
+                [.. (r.Ports ?? []).Select(p => new EmailPortDto(p.Port, p.Security.ToString()))],
+                [.. (r.Regions ?? []).Select(p => new EmailRegionDto(p.Region, p.Host))]))]))]);
     }
 
     private static async Task<IResult> SaveEmail(EmailSettingsInput input, HttpRequest http, SettingsStore store, CurrentUserContext current, CancellationToken ct)
@@ -76,12 +77,12 @@ public static class SettingsEndpoints
                 _ => throw new DomainException("Encryption must be StartTls, SslOnConnect or None.", "Security"),
             },
             UserName = Text(input.UserName), TenantId = Text(input.TenantId), ClientId = Text(input.ClientId),
-            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14,
-        };
+            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(),
+        }.WithHost();
         if (settings.Secret is null && old.Value is { Secret: not null } before)
         {
             if (settings.SameAccount(before)) settings = settings with { Secret = before.Secret };
-            else if (settings.UserName is not null || settings.Method == EmailMethod.Microsoft365)
+            else if (settings.UserName is not null || settings.Method is EmailMethod.Api or EmailMethod.Microsoft365)
                 throw new DomainException("Enter the password or secret again, because the server or account changed.", "Secret");
         }
         await store.SaveAsync(current.OrganisationId, settings.Checked(), old.Version, ct);
