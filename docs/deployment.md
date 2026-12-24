@@ -99,6 +99,8 @@ Custodia can send one plain-text email a day about overdue and upcoming work, th
 
 **Mail services.** Choose Mailgun, SendGrid, Amazon SES, Postmark or another SMTP server in the app. For Amazon SES, change the region in the server name and use SMTP credentials, not AWS access keys. Verify your sending domain with the service first.
 
+The API lists every provider it supports, how it can send through each, and which settings are needed (`emailProviders` in `GET /api/settings`). It refuses any other combination. Settings saved by an earlier version keep working unchanged: the provider shown is worked out from the mail server. Changing the provider, method, server or account always needs the password or secret again.
+
 **Microsoft 365.** Use this instead of SMTP, because Microsoft is retiring SMTP passwords.
 1. In Entra ID, register an app and create a client secret. Note its expiry date: email stops when it expires.
 2. Give it permission to send from one mailbox only, with [app roles in Exchange Online](https://learn.microsoft.com/exchange/permissions-exo/application-rbac): the role is `Application Mail.Send`. Changes can take up to two hours.

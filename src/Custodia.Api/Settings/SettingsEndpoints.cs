@@ -50,13 +50,14 @@ public static class SettingsEndpoints
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,
             new(savedEmail.Version, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
-                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days),
+                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString()),
             new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
                 bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older),
             new(sso.Version, on.Enabled, Text(on.Name), Text(on.Authority), Text(on.ClientId), on.Secret is not null, on.Scopes, on.GroupsClaim, Text(on.PublicUrl),
                 sso.Value is null ? null : on.RedirectUrl, on.SessionHours, [.. on.Groups.Select(g => new SsoGroupDto(g.Group, g.Name, g.RoleId, g.DepartmentId))]),
             new(people.Version, people.Value?.TenantId, people.Value?.ClientId, people.Value?.Secret is not null, people.Value?.Daily ?? false,
-                [.. (people.Value?.Groups ?? []).Select(g => new DirectoryGroupDto(g.Id, g.Name))], last is null ? null : DirectoryEndpoints.Describe(last)));
+                [.. (people.Value?.Groups ?? []).Select(g => new DirectoryGroupDto(g.Id, g.Name))], last is null ? null : DirectoryEndpoints.Describe(last)),
+            [.. EmailProviders.Routes.GroupBy(r => r.Provider).Select(g => new EmailProviderDto(g.Key.ToString(), [.. g.Select(r => new EmailMethodDto(r.Method.ToString(), r.Required, r.Optional, r.Host))]))]);
     }
 
     private static async Task<IResult> SaveEmail(EmailSettingsInput input, HttpRequest http, SettingsStore store, CurrentUserContext current, CancellationToken ct)
@@ -66,7 +67,8 @@ public static class SettingsEndpoints
         http.RequireMatch(old.Version);
         var settings = new EmailSettings
         {
-            Method = AssetWriter.ParseEnum<EmailMethod>(input.Method, "Method"), Host = Text(input.Host), Port = input.Port ?? 587,
+            Method = AssetWriter.ParseEnum<EmailMethod>(input.Method, "Method"),
+            Provider = Text(input.Provider) is { } provider ? AssetWriter.ParseEnum<EmailProvider>(provider, "Provider") : null, Host = Text(input.Host), Port = input.Port ?? 587,
             Security = input.Security switch
             {
                 null or "" or "StartTls" => SecureSocketOptions.StartTls, "SslOnConnect" => SecureSocketOptions.SslOnConnect, "None" => SecureSocketOptions.None,

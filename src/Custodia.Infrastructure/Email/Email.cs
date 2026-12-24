@@ -17,6 +17,8 @@ public enum EmailMethod { Off, Smtp, Microsoft365 }
 public sealed record EmailSettings
 {
     public EmailMethod Method { get; init; }
+    /// <summary>As chosen. Null when an older version or the environment set it up: see <see cref="UsedProvider"/>.</summary>
+    public EmailProvider? Provider { get; init; }
     public string? Host { get; init; }
     public int Port { get; init; } = 587;
     /// <summary>StartTls (default), SslOnConnect, or None for a trusted relay on the same network.</summary>
@@ -33,16 +35,18 @@ public sealed record EmailSettings
     public int Hour { get; init; } = 7;
     public int Days { get; init; } = 14;
 
+    [JsonIgnore] public EmailProvider? UsedProvider => Method == EmailMethod.Off ? null : Provider ?? EmailProviders.Guess(Method, Host);
     [JsonIgnore] public bool SendsReminders => Method != EmailMethod.Off && !string.IsNullOrWhiteSpace(From) && !string.IsNullOrWhiteSpace(To);
 
     /// <summary>A stored secret is only ever sent to the place it was entered for. Changing the server or account needs it typed again.</summary>
     public bool SameAccount(EmailSettings other) =>
-        (Method, Host, Port, Security, UserName, TenantId, ClientId) == (other.Method, other.Host, other.Port, other.Security, other.UserName, other.TenantId, other.ClientId);
+        (UsedProvider, Method, Host, Port, Security, UserName, TenantId, ClientId) == (other.UsedProvider, other.Method, other.Host, other.Port, other.Security, other.UserName, other.TenantId, other.ClientId);
 
     /// <summary>Returns this when usable, otherwise throws with the field to fix.</summary>
     public EmailSettings Checked()
     {
         if (Method == EmailMethod.Off) return new() { Hour = Hour, Days = Days };
+        if (Provider is { } provider && EmailProviders.Find(provider, Method) is null) throw new DomainException($"Custodia cannot send through {provider} that way. Choose another method.", "Method");
         if (!MailboxAddress.TryParse(From ?? "", out _)) throw new DomainException("Enter the address that Custodia sends from.", "From");
         if (!string.IsNullOrWhiteSpace(To) && (!InternetAddressList.TryParse(To, out var list) || list.Count is 0 or > 50 || list.Mailboxes.Count() != list.Count))
             throw new DomainException("Enter one or more email addresses separated by commas.", "To");
@@ -57,6 +61,8 @@ public sealed record EmailSettings
         }
         if (Uri.CheckHostName(Host) == UriHostNameType.Unknown) throw new DomainException("Enter the mail server's name, such as smtp.example.com.", "Host");
         if (Port is < 1 or > 65535) throw new DomainException("The port must be from 1 to 65535.", "Port");
+        if (Provider is { } chosen && UserName is null && EmailProviders.Find(chosen, Method)!.Required.Contains("userName"))
+            throw new DomainException("Enter the user name.", "UserName");
         if (UserName is not null && string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the password.", "Secret");
         if (UserName is not null && Security == SecureSocketOptions.None) throw new DomainException("A password cannot be sent without encryption. Choose STARTTLS or TLS.", "Security");
         return this with { Secret = UserName is null ? null : Secret, TenantId = null, ClientId = null };
@@ -79,7 +85,7 @@ public sealed record EmailSettings
     }
 
     /// <summary>Never the secret, even in a log.</summary>
-    public override string ToString() => $"{Method} {Host ?? TenantId}";
+    public override string ToString() => $"{UsedProvider} {Method} {Host ?? TenantId}";
 }
 
 public interface IEmailSender { Task SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct); }
