@@ -97,7 +97,7 @@ public sealed class SmtpTests
     private static EmailSettings Hosted(EmailProvider provider, string host, int port, SecureSocketOptions security) => new()
     {
         Method = EmailMethod.Smtp, Provider = provider, Host = host, Port = port, Security = security, From = "custodia@example.com", UserName = "someone", Secret = "the-password",
-        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : "US",
+        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider == EmailProvider.SendGrid ? "Global" : "US",
     };
 
     [Theory]
@@ -116,7 +116,7 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.amazonaws.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 465, SecureSocketOptions.StartTls, "Security")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 587, SecureSocketOptions.None, "Security")]
-    [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net.example.com", 587, SecureSocketOptions.StartTls, "Host")]
+    [InlineData(EmailProvider.Postmark, "smtp.postmarkapp.com.example.com", 587, SecureSocketOptions.StartTls, "Host")]
     [InlineData(EmailProvider.Postmark, "smtp.sendgrid.net", 587, SecureSocketOptions.StartTls, "Host")]
     [InlineData(EmailProvider.AmazonSes, "email-smtp.x.amazonaws.com.example.com", 587, SecureSocketOptions.StartTls, "Host")]
     public void Anything_else_is_refused_and_names_the_field(EmailProvider provider, string host, int port, SecureSocketOptions security, string field) =>

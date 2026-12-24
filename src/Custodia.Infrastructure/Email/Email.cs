@@ -54,7 +54,7 @@ public sealed record EmailSettings
     {
         if (Provider is not { } provider || EmailProviders.Find(provider, Method) is not { } route) return this with { Region = null, Domain = null };
         var place = route.Regions?.FirstOrDefault(r => string.Equals(r.Region, Region, StringComparison.OrdinalIgnoreCase));
-        var settings = this with { Host = route.Regions is null ? Host : place?.Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null };
+        var settings = this with { Host = route.Regions is null ? Host : place?.Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null, UserName = route.FixedUser ?? UserName };
         return Method == EmailMethod.Api ? settings with { UserName = null, TenantId = null, ClientId = null, Port = 587, Security = SecureSocketOptions.StartTls } : settings;
     }
 
@@ -140,7 +140,8 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
     public async Task<string?> SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
     {
         if (settings.Method == EmailMethod.Off || settings.From is null) throw new IntegrationException("Email is not set up.");
-        var recipients = InternetAddressList.Parse(to);
+        // Some providers refuse a message that names someone twice.
+        var recipients = new InternetAddressList(InternetAddressList.Parse(to).Mailboxes.DistinctBy(m => m.Address, StringComparer.OrdinalIgnoreCase));
         if (settings.Method == EmailMethod.Microsoft365)
         {
             if (settings.Secret is null) throw Lost();

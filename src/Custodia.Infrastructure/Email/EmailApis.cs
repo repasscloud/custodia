@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Custodia.Domain.Common;
@@ -14,6 +15,7 @@ public sealed class EmailApis(HttpClient http)
     public Task<string?> SendAsync(EmailSettings settings, IReadOnlyList<MailboxAddress> to, string subject, string text, CancellationToken ct) => settings.Provider switch
     {
         EmailProvider.Mailgun => MailgunAsync(settings, to, subject, text, ct),
+        EmailProvider.SendGrid => SendGridAsync(settings, to, subject, text, ct),
         _ => throw new IntegrationException("Email is not set up."),
     };
 
@@ -42,6 +44,33 @@ public sealed class EmailApis(HttpClient http)
             420 or 429 => "Mailgun is limiting how much you send. Try again later.",
             >= 500 => $"Mailgun has a problem ({(int)status}). Try again later.",
             _ => $"Mailgun refused the message ({(int)status}).{said}",
+        });
+    }
+
+    private async Task<string?> SendGridAsync(EmailSettings settings, IReadOnlyList<MailboxAddress> to, string subject, string text, CancellationToken ct)
+    {
+        static object Person(MailboxAddress m) => string.IsNullOrEmpty(m.Name) ? new { email = m.Address } : new { email = m.Address, name = m.Name };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3/mail/send")
+        {
+            Content = JsonContent.Create(new
+            {
+                personalizations = new[] { new { to = to.Select(Person) } },
+                from = Person(MailboxAddress.Parse(settings.From!)), subject, content = new[] { new { type = "text/plain", value = text } },
+            }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Secret);
+        var (status, body, headers) = await Exchange("SendGrid", request, ct);
+        if (status == HttpStatusCode.Accepted) return headers.TryGetValues("X-Message-Id", out var ids) ? ids.FirstOrDefault() : null;
+        var said = Said(body.ValueKind == JsonValueKind.Object && body.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Array
+            ? string.Join(" ", errors.EnumerateArray().Select(e => Text(e, "message"))) : null, settings);
+        throw new IntegrationException((int)status switch
+        {
+            401 => $"SendGrid refused the API key. Check the key and the region.{said}",
+            403 => $"SendGrid did not allow this. Check that the key has Mail Send access and that the sender address or its domain is verified.{said}",
+            413 => "SendGrid says the message is too large.",
+            429 => "SendGrid is limiting how much you send. Try again later.",
+            >= 500 => $"SendGrid has a problem ({(int)status}). Try again later.",
+            _ => $"SendGrid refused the message ({(int)status}).{said}",
         });
     }
 
