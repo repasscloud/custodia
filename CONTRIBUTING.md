@@ -1,6 +1,6 @@
 # Contributing
 
-Private commercial repository. Start with README, requirements, architecture, decisions and roadmap. Use feature branches and PRs for implementation changes. Each PR should name its tracked issue, document impacts to schema/contracts and include tests for security, permissions and concurrency where relevant.
+This is commercial software with public source. It is not open source: see the notice in [README](README.md). Start with README, requirements, architecture, decisions and roadmap. Use feature branches and PRs for implementation changes. Each PR should name its tracked issue, document impacts to schema/contracts and include tests for security, permissions and concurrency where relevant.
 
 Expected validation once scaffolds exist: `flutter analyze`, `flutter test`, `dotnet test`, web lint/tests, provider integration tests, and container image build. Do not claim these commands already work in this bootstrap repository.
 

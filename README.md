@@ -60,4 +60,4 @@ Asset register with categories/custom fields and relationships; people and custo
 
 Clone: `git clone https://github.com/repasscloud/custodia.git`
 
-© RePass Cloud Pty Ltd. All rights reserved. Private commercial source; no open-source licence granted.
+© RePass Cloud Pty Ltd. All rights reserved. The source is public to read, but no open-source licence is granted.
