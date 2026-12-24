@@ -1,7 +1,7 @@
 # Bulk import
 
 1. **Upload** a CSV or XLSX file: `POST /api/imports` (form field `file`). Limits: 20 MB, 20,000 rows, 200 columns. The first row must be the header, and only the first sheet is read.
-2. **Map** columns. The response suggests a mapping; correct it and save it as a preset if the layout repeats.
+2. **Map** columns. The response suggests a mapping; correct it, and choose **Save this layout** to use it again. Saved layouts are shared by everyone who can import. They remember the options too, but never "leave problem rows out", which you choose for each file.
 3. **Preview**: `POST /api/imports/{id}/preview`. Nothing is saved. Returns counts, a sample, records that would be created, and every problem with its spreadsheet row number. `errors.csv` gives the problems as a file.
 4. **Commit**: `POST /api/imports/{id}/commit`. All valid rows are saved together or none are. Repeating a commit is safe.
 5. **Undo**: `POST /api/imports/{id}/undo` archives assets the import created, if none has changed since. Imports that also updated existing assets cannot be undone automatically.

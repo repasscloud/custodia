@@ -110,6 +110,88 @@ void main() {
     },
   );
 
+  Map<String, Object?> layout(int version, Map<String, String> mapping) => {
+    'id': 'p1',
+    'version': version,
+    'name': 'Head office',
+    'options': {
+      'mapping': mapping,
+      'mode': 'Update',
+      'createMissing': false,
+      'dateFormat': 'dd/MM/yyyy',
+      'defaultCategoryId': 'gone',
+      'defaultStatusId': 's1',
+      'skipInvalidRows': true,
+    },
+  };
+  // This file has no Colour column, and the server no longer has the field that Name went into.
+  final layouts = FakeServer()..permissions = const ['assets.read', 'structure.read', 'assets.import'];
+  layouts.replies.addAll({
+    'POST /api/imports': importing.replies['POST /api/imports']!,
+    'POST /api/imports/i1/preview': (_) => result('Uploaded', 0),
+    'GET /api/import-presets': (_) => [
+      layout(4, {'TAG': 'tag', 'Name': 'field:gone', 'Bought': 'purchaseDate', 'Colour': 'notes'}),
+    ],
+    'PUT /api/import-presets/p1': (_) => layout(5, {'Tag': 'tag'}),
+    'POST /api/import-presets': (_) => layout(1, {'Tag': 'tag'}),
+  });
+  Future<void> upload(WidgetTester tester) async {
+    await tester.tap(find.text('Choose file'));
+    await tester.pumpAndSettle();
+  }
+
+  Widget importPage() => ImportPage(
+    pickFile: () async => XFile.fromData(Uint8List.fromList(utf8.encode('Tag,Name')), name: 'assets.csv', path: 'assets.csv'),
+  );
+  Future<void> press(WidgetTester tester, String text) async {
+    await tester.tap(find.text(text).last);
+    await tester.pumpAndSettle();
+  }
+
+  screenTest('a saved layout fills in the columns this file has, and never skips problem rows by itself', importPage(), layouts, (
+    tester,
+  ) async {
+    await upload(tester);
+    await press(tester, 'Saved layout');
+    await press(tester, 'Head office');
+    expect(find.textContaining('Not in this file: Colour'), findsOneWidget);
+    await press(tester, 'Check the file');
+    expect(sent(layouts, '/api/imports/i1/preview'), {
+      'mapping': {'Tag': 'tag', 'Bought': 'purchaseDate'},
+      'mode': 'Update',
+      'createMissing': false,
+      'dateFormat': 'dd/MM/yyyy',
+      'defaultCategoryId': null,
+      'defaultStatusId': 's1',
+      'skipInvalidRows': false,
+    });
+  });
+
+  screenTest('saved layouts fit a phone with large text', importPage(), layouts, size: const Size(360, 3000), text: 1.6, (tester) async {
+    await upload(tester);
+    await press(tester, 'Saved layout');
+    await press(tester, 'Head office');
+    expect(find.text('Delete layout'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  screenTest('saving a layout under a name in use replaces it only after a yes', importPage(), layouts, (tester) async {
+    await upload(tester);
+    await press(tester, 'Save this layout');
+    await tester.enterText(find.byType(TextFormField).last, 'head OFFICE');
+    await press(tester, 'Save');
+    expect(find.text('Replace this layout?'), findsOneWidget);
+    await press(tester, 'Replace');
+    final put = layouts.requests.lastWhere((r) => r.method == 'PUT');
+    expect(put.headers['If-Match'], '"4"');
+    expect(jsonDecode(put.body)['options']['mapping'], {'Tag': 'tag', 'Name': 'name'});
+    await press(tester, 'Save this layout');
+    await tester.enterText(find.byType(TextFormField).last, 'Depot');
+    await press(tester, 'Save');
+    final post = layouts.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/api/import-presets');
+    expect(jsonDecode(post.body)['name'], 'Depot');
+  });
+
   final counting = FakeServer()..permissions = const ['assets.read', 'structure.read', 'stocktake.run'];
   final progress = {
     'expected': 500,

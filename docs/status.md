@@ -61,4 +61,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Languages other than English; Importing people from Okta; MySQL, MariaDB, Oracle and Db2; offline phone edits; saved import mappings; ready-made field sets per industry; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.
+Languages other than English; Importing people from Okta; MySQL, MariaDB, Oracle and Db2; offline phone edits; ready-made field sets per industry; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.

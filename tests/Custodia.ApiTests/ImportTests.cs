@@ -182,6 +182,27 @@ public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
     }
 
     [Fact]
+    public async Task A_preset_can_be_replaced_but_not_over_a_change_nobody_saw()
+    {
+        ImportOptions Options(string column) => new(new Dictionary<string, string> { [column] = "tag" });
+        var created = await _admin.PostAsJsonAsync("/api/import-presets", new ImportPresetInput(_p, Options("Old")), Ct);
+        var preset = (await created.Content.ReadFromJsonAsync<ImportPresetDto>(Ct))!;
+        async Task<HttpResponseMessage> Replace(ImportPresetInput input, int version, HttpClient? client = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/import-presets/{preset.Id}") { Content = JsonContent.Create(input) };
+            request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+            return await (client ?? _admin).SendAsync(request, Ct);
+        }
+
+        var replaced = (await (await Replace(new(_p, Options("New")), preset.Version)).Content.ReadFromJsonAsync<ImportPresetDto>(Ct))!;
+        Assert.Equal((preset.Version + 1, "tag"), (replaced.Version, replaced.Options.Mapping["New"]));
+        Assert.Equal(HttpStatusCode.Conflict, (await Replace(new(_p, Options("Late")), preset.Version)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Replace(new(_p, Options("No")), replaced.Version, await api.As("Standard User"))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Replace(new(_p, null!), replaced.Version)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await _admin.PostAsJsonAsync("/api/import-presets", new ImportPresetInput(_p + "x", new(null!)), Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Ten_thousand_rows_import_in_reasonable_time()
     {
         var csv = new StringBuilder("Tag,Name,Category,Location,Serial\n");
