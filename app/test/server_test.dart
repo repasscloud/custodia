@@ -8,6 +8,7 @@ import 'package:custodia/ui/email_panel.dart';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'fakes.dart';
 
@@ -325,6 +326,24 @@ void main() {
       expect(splitSender(from), (name, address));
       expect(joinSender(name, address), from);
     }
+  });
+
+  testWidgets('replies can go elsewhere, and a test shows its message ID', (tester) async {
+    final server = await open(tester, email: email({'provider': 'Mailgun', 'replyTo': 'help@example.com'}));
+    expect(find.text('help@example.com'), findsOneWidget);
+    await choose(tester, 'Mailgun');
+    await tester.enterText(box('Send replies to (optional)'), 'desk@example.com');
+    await submit(tester);
+    expect(sent(server, '/api/settings/email')['replyTo'], 'desk@example.com');
+    server.replies['POST /api/settings/email/test'] = (_) =>
+        http.Response(jsonEncode({'delivery': 'Accepted', 'messageId': 'abc.123'}), 200);
+    await tester.tap(find.text('Send a test'));
+    await tester.pumpAndSettle();
+    await tester.enterText(box('Send to'), 'me@example.com');
+    await tester.tap(find.text('Send test'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Message ID: abc.123'), findsOneWidget);
+    await close(tester);
   });
 
   testWidgets('a failed test says why', (tester) async {

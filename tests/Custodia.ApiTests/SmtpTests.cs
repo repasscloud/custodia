@@ -20,7 +20,7 @@ public sealed class SmtpTests
     };
 
     private static Task Send(EmailSettings settings, bool trusted = false) =>
-        new EmailSender(null!, null!) { TestCertificate = trusted ? (_, _, _, _) => true : null }.SendAsync(settings, "a@example.com", "Subject here", "Body here", Ct);
+        new EmailSender(null!, null!) { TestCertificate = trusted ? (_, _, _, _) => true : null }.SendAsync(settings, new("a@example.com", "Subject here", "Body here"), Ct);
 
     private static async Task<string> Refused(EmailSettings settings) => (await Assert.ThrowsAsync<IntegrationException>(() => Send(settings))).Message;
 

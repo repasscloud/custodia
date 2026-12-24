@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using Custodia.Contracts;
+using Custodia.Domain.Common;
 using Custodia.Infrastructure.Persistence;
 using Custodia.Infrastructure.Email;
 using Custodia.Infrastructure.Reminders;
@@ -176,12 +177,12 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
     private sealed class Outbox : IEmailSender
     {
         public List<string> Sent { get; } = [];
-        public bool Broken { get; set; }
-        public async Task<string?> SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
+        public Exception? Broken { get; set; }
+        public async Task<string?> SendAsync(EmailSettings settings, EmailMessage message, CancellationToken ct)
         {
             await Task.Delay(100, ct);
-            if (Broken) throw new IOException("mail server down");
-            lock (Sent) Sent.Add(subject + "\n" + text);
+            lock (Sent) Sent.Add(message.Subject + "\n" + message.Text);
+            if (Broken is not null) throw Broken;
             return null;
         }
     }
@@ -190,19 +191,80 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
     public async Task Daily_email_is_sent_once_even_with_several_servers_and_retried_after_a_failure()
     {
         await Plan(await Asset(), -2);
-        var outbox = new Outbox { Broken = true };
-        async Task<bool> Server()
+        var outbox = new Outbox();
+        Task<bool> Server() => Digest(outbox, TimeProvider.System);
+        foreach (var failure in new[] { Failure.Temporary, Failure.Refused })
         {
-            await using var db = api.Database.Open();
-            var calendar = new OrganisationCalendar(TimeProvider.System, TimeZoneInfo.Utc);
-            return await new ReminderDigest(db, new ReminderService(db, calendar), calendar, outbox, TimeProvider.System).SendAsync(
-                new EmailSettings { Method = EmailMethod.Smtp, From = "a@example.com", To = "b@example.com" }, Ct);
+            outbox.Broken = new IntegrationException("not sent", null, failure);
+            await Assert.ThrowsAsync<IntegrationException>(Server);
         }
-        await Assert.ThrowsAsync<IOException>(Server);
-        outbox.Broken = false;
+        outbox.Broken = null;
+        outbox.Sent.Clear();
         Assert.Equal(1, (await Task.WhenAll(Server(), Server(), Server())).Count(sent => sent));
         Assert.False(await Server());
         Assert.Contains("OVERDUE", Assert.Single(outbox.Sent));
+    }
+
+    private async Task<bool> Digest(Outbox outbox, TimeProvider clock)
+    {
+        await using var db = api.Database.Open();
+        var calendar = new OrganisationCalendar(clock, TimeZoneInfo.Utc);
+        return await new ReminderDigest(db, new ReminderService(db, calendar), calendar, outbox, clock).SendAsync(
+            new EmailSettings { Method = EmailMethod.Smtp, From = "a@example.com", To = "b@example.com" }, Ct);
+    }
+
+    private sealed class On(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }
+
+    [Fact]
+    public async Task Daily_email_that_may_have_been_sent_is_never_sent_again_that_day()
+    {
+        await Plan(await Asset(), -2);
+        var day = 0;
+        foreach (var failure in new Exception[] { new IntegrationException("no answer", null, Failure.Unknown), new InvalidOperationException("a mistake nobody expected") })
+        {
+            // Days of its own, so that other tests in this database are not in the way.
+            var clock = new On(DateTimeOffset.UtcNow.AddDays(400 + day++));
+            var outbox = new Outbox { Broken = failure };
+            await Assert.ThrowsAsync(failure.GetType(), () => Digest(outbox, clock));
+            outbox.Broken = null;
+            Assert.False(await Digest(outbox, clock));
+            Assert.Single(outbox.Sent);
+        }
+    }
+
+    [Fact]
+    public void Reminders_wait_longer_each_time_and_then_give_up_until_something_changes()
+    {
+        var (retries, day, settings, now) = (new ReminderRetries(), new DateOnly(2026, 12, 24), new EmailSettings { Host = "a" }, DateTimeOffset.UnixEpoch);
+        void Fail(Failure failure, TimeSpan? asked = null) => retries.Failed(new IntegrationException("x", null, failure, asked), now);
+        bool May() => retries.MayTry(day, settings with { }, now);
+        foreach (var minutes in new[] { 10, 20, 40, 80, 160 })
+        {
+            Assert.True(May());
+            Fail(Failure.Temporary);
+            now += TimeSpan.FromMinutes(minutes - 1);
+            Assert.False(May());
+            now += TimeSpan.FromMinutes(1);
+        }
+        Assert.True(May());
+        Fail(Failure.Temporary);
+        now += TimeSpan.FromHours(10);
+        Assert.False(May());
+        day = day.AddDays(1);
+        Assert.True(May());
+
+        Fail(Failure.Temporary, TimeSpan.FromHours(3)); // as long as the service asked
+        now += TimeSpan.FromHours(2);
+        Assert.False(May());
+        now += TimeSpan.FromHours(1);
+        Assert.True(May());
+        Fail(Failure.Temporary, TimeSpan.MaxValue);
+
+        settings = settings with { Host = "b" };
+        Assert.True(May());
+        Fail(Failure.Refused);
+        now += TimeSpan.FromHours(10);
+        Assert.False(May());
     }
 
     [Fact]
@@ -210,7 +272,7 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
     {
         using var server = new MailServer();
         var settings = new EmailSettings { Method = EmailMethod.Smtp, Host = "127.0.0.1", Port = server.Port, Security = SecureSocketOptions.None, From = "custodia@example.com" };
-        await new EmailSender(null!, null!).SendAsync(settings, "a@example.com, b@example.com", "Subject here", "Body here", Ct);
+        await new EmailSender(null!, null!).SendAsync(settings, new("a@example.com, b@example.com", "Subject here", "Body here"), Ct);
         var text = await server.Received;
         Assert.All(new[] { "Subject here", "Body here", "RCPT TO:<a@example.com>", "RCPT TO:<b@example.com>" }, part => Assert.Contains(part, text));
     }

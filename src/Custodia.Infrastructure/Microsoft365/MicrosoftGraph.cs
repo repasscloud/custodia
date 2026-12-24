@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Custodia.Domain.Common;
+using Custodia.Infrastructure.Email;
 using Microsoft.Extensions.Configuration;
 
 namespace Custodia.Infrastructure.Microsoft365;
@@ -36,21 +37,25 @@ public sealed class MicrosoftGraph(HttpClient http, IConfiguration configuration
     /// <summary>For Exchange Online's mail server, which refuses tokens made for Graph. Always a new one, so it cannot have expired.</summary>
     public Task<string> SmtpTokenAsync(MicrosoftApp app, CancellationToken ct) => TokenAsync(app, ct, "https://outlook.office365.com");
 
-    public async Task SendMailAsync(MicrosoftApp app, string from, IEnumerable<string> to, string subject, string text, CancellationToken ct)
+    public async Task SendMailAsync(MicrosoftApp app, Outgoing mail, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{_graph}/v1.0/users/{Uri.EscapeDataString(from)}/sendMail")
+        // Names are left out, because Microsoft uses the ones it knows.
+        static object[] People(params IEnumerable<MimeKit.MailboxAddress> list) => [.. list.Select(m => new { emailAddress = new { address = m.Address } })];
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{_graph}/v1.0/users/{Uri.EscapeDataString(mail.From.Address)}/sendMail")
         {
             Content = JsonContent.Create(new
             {
                 message = new
                 {
-                    subject, body = new { contentType = "Text", content = text },
-                    toRecipients = to.Select(address => new { emailAddress = new { address } }),
+                    subject = mail.Subject, body = new { contentType = mail.Html is null ? "Text" : "HTML", content = mail.Html ?? mail.Text },
+                    toRecipients = People(mail.To), ccRecipients = People(mail.Cc), bccRecipients = People(mail.Bcc), replyTo = mail.ReplyTo is null ? [] : People(mail.ReplyTo),
+                    attachments = mail.Attachments.Select(f => new Dictionary<string, object>
+                    { ["@odata.type"] = "#microsoft.graph.fileAttachment", ["name"] = f.Name, ["contentType"] = f.ContentType, ["contentBytes"] = f.Content }),
                 },
                 saveToSentItems = false,
             }),
         };
-        using var _ = await SendAsync(await TokenAsync(app, ct), request, ct);
+        using var _ = await SendAsync(await TokenAsync(app, ct), request, ct, sends: true);
     }
 
     public async Task<List<(string Id, string Name)>> GroupsAsync(MicrosoftApp app, string? search, CancellationToken ct)
@@ -101,10 +106,10 @@ public sealed class MicrosoftGraph(HttpClient http, IConfiguration configuration
         return await SendAsync(token, request, ct) ?? throw new IntegrationException("Microsoft's answer was empty. Try again.");
     }
 
-    private async Task<JsonDocument?> SendAsync(string token, HttpRequestMessage request, CancellationToken ct)
+    private async Task<JsonDocument?> SendAsync(string token, HttpRequestMessage request, CancellationToken ct, bool sends = false)
     {
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        var (status, body) = await Exchange(request, ct);
+        var (status, body, wait) = await Exchange(request, ct, sends);
         if ((int)status < 300) return body;
         using (body)
         {
@@ -114,8 +119,8 @@ public sealed class MicrosoftGraph(HttpClient http, IConfiguration configuration
                 HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => $"Microsoft refused access ({code}). Check that an administrator approved the app's permissions for this mailbox or directory.",
                 HttpStatusCode.NotFound => $"Microsoft could not find that mailbox or group ({code}).",
                 HttpStatusCode.TooManyRequests => "Microsoft is limiting requests. Try again in a few minutes.",
-                _ => $"Microsoft could not complete the request ({code}).",
-            });
+                _ => $"Microsoft could not complete the request ({code}).{(sends && Delivery.Of((int)status) == Failure.Unknown ? " The email may still have been sent." : "")}",
+            }, null, Delivery.Of((int)status), wait);
         }
     }
 
@@ -130,7 +135,7 @@ public sealed class MicrosoftGraph(HttpClient http, IConfiguration configuration
             form["client_assertion"] = Assertion(app.ClientId, address);
         }
         using var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = new FormUrlEncodedContent(form) };
-        var (_, body) = await Exchange(request, ct);
+        var (status, body, wait) = await Exchange(request, ct);
         using (body)
         {
             if (Text(body, "access_token") is { } token) return token;
@@ -143,7 +148,7 @@ public sealed class MicrosoftGraph(HttpClient http, IConfiguration configuration
                 _ when detail.Contains("AADSTS700016") => "Microsoft does not know this application (client) ID in that directory.",
                 _ when detail.Contains("AADSTS90002") => "Microsoft does not know this directory (tenant) ID.",
                 _ => $"Microsoft refused to sign the app in ({Text(body, "error") ?? "no details"}).",
-            });
+            }, null, status == HttpStatusCode.TooManyRequests || (int)status >= 500 ? Failure.Temporary : Failure.Refused, wait); // nothing is sent before signing in
         }
     }
 
@@ -180,18 +185,20 @@ public sealed class MicrosoftGraph(HttpClient http, IConfiguration configuration
         using (certificate) throw new IntegrationException($"The server's Microsoft certificate expired on {certificate.NotAfter:d MMMM yyyy}. Its administrator must replace it.");
     }
 
-    private async Task<(HttpStatusCode, JsonDocument?)> Exchange(HttpRequestMessage request, CancellationToken ct)
+    private async Task<(HttpStatusCode, JsonDocument?, TimeSpan? Wait)> Exchange(HttpRequestMessage request, CancellationToken ct, bool sends = false)
     {
         try
         {
             using var response = await http.SendAsync(request, ct);
             var text = await response.Content.ReadAsStringAsync(ct);
-            try { return (response.StatusCode, text.Length == 0 ? null : JsonDocument.Parse(text)); }
-            catch (JsonException) { return (response.StatusCode, null); }
+            var wait = Delivery.Wait(response.Headers);
+            try { return (response.StatusCode, text.Length == 0 ? null : JsonDocument.Parse(text), wait); }
+            catch (JsonException) { return (response.StatusCode, null, wait); }
         }
         catch (Exception e) when (e is HttpRequestException || e is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            throw new IntegrationException("Microsoft could not be reached. Check that the server may connect to the internet.", e);
+            throw sends && Delivery.Of(e) == Failure.Unknown ? new IntegrationException("Microsoft did not answer. The email may still have been sent.", e, Failure.Unknown)
+                : new IntegrationException("Microsoft could not be reached. Check that the server may connect to the internet.", e, Failure.Temporary);
         }
     }
 

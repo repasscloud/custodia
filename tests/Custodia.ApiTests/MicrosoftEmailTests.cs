@@ -61,7 +61,7 @@ public sealed class MicrosoftEmailTests
     private static async Task Send(EmailSettings settings, HttpMessageHandler microsoft, string? certificate = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection([new("Microsoft:CertificatePath", certificate), new("Microsoft:CertificatePassword", "pfx-password")]).Build();
-        await new EmailSender(new MicrosoftGraph(new HttpClient(microsoft), configuration), null!) { TestCertificate = (_, _, _, _) => true }.SendAsync(settings, "ann@example.com", "Subject here", "Body here", Ct);
+        await new EmailSender(new MicrosoftGraph(new HttpClient(microsoft), configuration), null!) { TestCertificate = (_, _, _, _) => true }.SendAsync(settings, new("ann@example.com", "Subject here", "Body here"), Ct);
     }
 
     private static async Task<string> Problem(EmailSettings settings, HttpMessageHandler microsoft, string? certificate = null)

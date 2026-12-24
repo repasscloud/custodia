@@ -21,7 +21,7 @@ public sealed record EmailRegion(string Region, string Host);
 public static partial class EmailProviders
 {
     public const string Broadcast = "Broadcast";
-    private static readonly string[] Everywhere = ["to", "hour", "days"];
+    private static readonly string[] Everywhere = ["replyTo", "to", "hour", "days"];
     // From docs.aws.amazon.com/general/latest/gr/ses.html. Several regions have the API but no SMTP.
     private static readonly string[] AmazonSmtp =
     [

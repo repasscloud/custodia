@@ -80,7 +80,7 @@ check("the photo and its thumbnail are on the storage", stored(photo) == 2, stor
 
 email = {"provider": "Custom", "method": "Smtp", "host": "mail", "port": 1025, "security": "StartTls", "userName": "custodia", "secret": SECRET, "from": "Custodia <custodia@example.com>"}
 s, b = call("PUT", "/api/settings/email", email, {"If-Match": '"0"'}); check("save the email settings", s == 204, (s, b))
-s, b = call("POST", "/api/settings/email/test", {"to": "someone@example.com"}); check("send a test email over a trusted encrypted connection", s == 204, (s, b))
+s, b = call("POST", "/api/settings/email/test", {"to": "someone@example.com"}); check("send a test email over a trusted encrypted connection", s == 200 and b["delivery"] == "Accepted" and b["messageId"], (s, b))
 inbox = json.loads(compose("exec", "-T", "mail", "wget", "-qO-", "http://127.0.0.1:8025/api/v1/messages"))["messages"]
 check("the email arrived", [m["To"][0]["Address"] for m in inbox] == ["someone@example.com"], inbox)
 s, b = call("PUT", "/api/settings/email", {**email, "host": "other-name"}, {"If-Match": '"1"'})
@@ -92,7 +92,7 @@ s, b = call("PUT", "/api/settings/email", email, {"If-Match": '"3"'}); check("co
 compose("up", "--detach", "--force-recreate", "--wait", "api")
 sign_in()
 check("the photo survives a new container", readable(photo))
-s, b = call("POST", "/api/settings/email/test", {"to": "someone@example.com"}); check("so do the saved passwords", s == 204, (s, b))
+s, b = call("POST", "/api/settings/email/test", {"to": "someone@example.com"}); check("so do the saved passwords", s == 200, (s, b))
 
 if STORAGE == "S3":
     compose("stop", "s3")
@@ -162,7 +162,7 @@ in_data("-xf", "-", "-C", "/data", data=keys)
 compose("up", "--detach", "--force-recreate", "--wait", "api")
 sign_in()
 check("with the key, the photo is the same", content(photo)[1] == picture)
-s, b = email_works(); check("and saved passwords work", s == 204, (s, b))
+s, b = email_works(); check("and saved passwords work", s == 200, (s, b))
 s, b = upload(); check("and new photos can be added", s == 201, b)
 
 s, b = call("DELETE", f"/api/attachments/{photo['id']}", headers={"If-Match": '"1"'}); check("delete the photo", s == 204, (s, b))

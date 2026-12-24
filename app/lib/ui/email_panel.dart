@@ -84,6 +84,9 @@ class EmailPanel extends StatelessWidget {
         ),
       for (final m in methods) ..._details(name, m, m == before, (above) => methods.length == 1 || above['method'] == m['method'], sender),
       Ask.text('from', name == 'Microsoft365' ? 'Send from this mailbox' : 'Send from this address', initial: address, required: true),
+      // Servers before this setting do not list it, and would drop it without saying so.
+      if (methods.every((m) => (m['optional'] as List).contains('replyTo')))
+        Ask.text('replyTo', 'Send replies to (optional)', initial: now['replyTo']),
       Ask.text('to', 'Send daily reminders to (optional)', initial: now['to']),
       Ask.number('hour', 'Hour to send reminders (0 to 23)', initial: now['hour'], required: true),
       Ask.number('days', 'Days ahead to include', initial: now['days'], required: true),
@@ -274,6 +277,7 @@ class EmailPanel extends StatelessWidget {
             else if (!open && !managed)
               const Text('The password or key cannot be read. Enter it again.', style: TextStyle(color: Palette.bad)),
             Fact('From', now['from']),
+            Fact('Replies go to', now['replyTo']),
             Fact(
               'Daily reminders',
               to == null ? 'Not sent, because nobody is listed' : '$to, from ${now['hour']}:00, ${now['days']} days ahead',
@@ -290,15 +294,16 @@ class EmailPanel extends StatelessWidget {
               if (!off)
                 OutlinedButton(
                   onPressed: () async {
+                    String? id;
                     if (await askAndSave(
                           context,
                           title: 'Send a test email',
                           action: 'Send test',
                           asks: const [Ask.text('to', 'Send to', required: true)],
-                          save: (v) => context.session.api.post('/api/settings/email/test', v),
+                          save: (v) async => id = (await context.session.api.post('/api/settings/email/test', v))?['messageId'],
                         ) &&
                         context.mounted) {
-                      say(context, 'The mail service accepted the test. Check the inbox.');
+                      say(context, 'The mail service accepted the test. Check the inbox.${id == null ? '' : ' Message ID: $id'}');
                     }
                   },
                   child: const Text('Send a test'),
