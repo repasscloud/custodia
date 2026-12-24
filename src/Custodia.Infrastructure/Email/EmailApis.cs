@@ -16,6 +16,7 @@ public sealed class EmailApis(HttpClient http)
     {
         EmailProvider.Mailgun => MailgunAsync(settings, to, subject, text, ct),
         EmailProvider.SendGrid => SendGridAsync(settings, to, subject, text, ct),
+        EmailProvider.Postmark => PostmarkAsync(settings, to, subject, text, ct),
         _ => throw new IntegrationException("Email is not set up."),
     };
 
@@ -71,6 +72,32 @@ public sealed class EmailApis(HttpClient http)
             429 => "SendGrid is limiting how much you send. Try again later.",
             >= 500 => $"SendGrid has a problem ({(int)status}). Try again later.",
             _ => $"SendGrid refused the message ({(int)status}).{said}",
+        });
+    }
+
+    private async Task<string?> PostmarkAsync(EmailSettings settings, IReadOnlyList<MailboxAddress> to, string subject, string text, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/email")
+        {
+            Content = JsonContent.Create(new { From = settings.From, To = string.Join(", ", to), Subject = subject, TextBody = text, MessageStream = settings.Stream ?? "outbound" },
+                options: JsonSerializerOptions.Default), // Postmark's names start with capitals
+        };
+        request.Headers.Add("X-Postmark-Server-Token", settings.Secret);
+        request.Headers.Accept.ParseAdd("application/json");
+        var (status, body, _) = await Exchange("Postmark", request, ct);
+        var code = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("ErrorCode", out var number) && number.TryGetInt32(out var n) ? n : -1;
+        if (status == HttpStatusCode.OK && code == 0) return Text(body, "MessageID");
+        var said = Said(Text(body, "Message"), settings);
+        throw new IntegrationException(((int)status, code) switch
+        {
+            (401, _) or (_, 10) => $"Postmark refused the token. Use a server API token, not an account one.{said}",
+            (_, 1235 or 1236) => $"Postmark has no usable stream called {settings.Stream ?? "outbound"} on this server.{said}",
+            (_, 400 or 401) => $"Postmark does not accept the sender address. Verify it, or its domain, in Postmark.{said}",
+            (_, 412 or 413) => $"Postmark has not approved this account for general sending yet.{said}",
+            (_, 406) => $"Postmark has blocked a recipient after an earlier bounce or complaint.{said}",
+            (429, _) => "Postmark is limiting how much you send. Try again later.",
+            ( >= 500, _) => $"Postmark has a problem ({(int)status}). Try again later.",
+            _ => $"Postmark refused the message ({(int)status}).{said}",
         });
     }
 

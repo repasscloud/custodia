@@ -20,6 +20,7 @@ public sealed record EmailRegion(string Region, string Host);
 /// <summary>The one list of what Custodia can send through. A route is added here only once the sender supports it.</summary>
 public static partial class EmailProviders
 {
+    public const string Broadcast = "Broadcast";
     private static readonly string[] Everywhere = ["to", "hour", "days"];
 
     /// <summary>In the order to offer them, with each provider's recommended method first.</summary>
@@ -34,7 +35,10 @@ public static partial class EmailProviders
         WithFixedUser(Regional(Hosted(EmailProvider.SendGrid, "smtp.sendgrid.net", [587, 2525, 25], [465]),
             new("Global", "smtp.sendgrid.net"), new("EU", "smtp.eu.sendgrid.net")), "apikey"),
         Hosted(EmailProvider.AmazonSes, "email-smtp.us-east-1.amazonaws.com", [587, 2587, 25], [465, 2465]),
-        Hosted(EmailProvider.Postmark, "smtp.postmarkapp.com", [587, 2525, 25], []),
+        new(EmailProvider.Postmark, EmailMethod.Api, ["secret", "from"], ["stream", .. Everywhere], "api.postmarkapp.com"),
+        // Not regions, but the same idea: the kind of stream decides the host. The user name is only for a stream's own access key.
+        Optional(Regional(Hosted(EmailProvider.Postmark, "smtp.postmarkapp.com", [587, 2525, 25], []),
+            new("Transactional", "smtp.postmarkapp.com"), new(Broadcast, "smtp-broadcasts.postmarkapp.com")), "userName", "stream"),
         new(EmailProvider.Microsoft365, EmailMethod.Microsoft365, ["tenantId", "clientId", "secret", "from"], Everywhere),
         new(EmailProvider.Custom, EmailMethod.Smtp, ["host", "from"], ["port", "security", "userName", "secret", .. Everywhere]),
     ];
@@ -47,6 +51,9 @@ public static partial class EmailProviders
         route with { Required = [.. route.Required.Select(r => r == "host" ? "region" : r)], Host = null, Regions = regions };
 
     private static EmailRoute WithFixedUser(EmailRoute route, string user) => route with { Required = [.. route.Required.Where(r => r != "userName")], FixedUser = user };
+
+    private static EmailRoute Optional(EmailRoute route, params string[] names) =>
+        route with { Required = [.. route.Required.Except(names)], Optional = [.. names, .. route.Optional] };
 
     public static EmailRoute? Find(EmailProvider provider, EmailMethod method) => Routes.FirstOrDefault(r => r.Provider == provider && r.Method == method);
 

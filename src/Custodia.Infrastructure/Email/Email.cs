@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Custodia.Domain.Common;
 using Custodia.Infrastructure.Microsoft365;
 using MailKit;
@@ -16,7 +17,7 @@ namespace Custodia.Infrastructure.Email;
 [JsonConverter(typeof(JsonStringEnumConverter<EmailMethod>))]
 public enum EmailMethod { Off, Smtp, Microsoft365, Api }
 
-public sealed record EmailSettings
+public sealed partial record EmailSettings
 {
     public EmailMethod Method { get; init; }
     /// <summary>As chosen. Null when an older version or the environment set it up: see <see cref="UsedProvider"/>.</summary>
@@ -26,6 +27,8 @@ public sealed record EmailSettings
     public string? Region { get; init; }
     /// <summary>Mailgun's sending domain.</summary>
     public string? Domain { get; init; }
+    /// <summary>Postmark's message stream. Null is its usual one, for transactional email.</summary>
+    public string? Stream { get; init; }
     public int Port { get; init; } = 587;
     /// <summary>StartTls (default), SslOnConnect, or None for a trusted relay on the same network.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<SecureSocketOptions>))]
@@ -49,12 +52,19 @@ public sealed record EmailSettings
         (UsedProvider, Method, Host?.ToLowerInvariant(), Port, Security, UserName, TenantId, ClientId, Domain)
         == (other.UsedProvider, other.Method, other.Host?.ToLowerInvariant(), other.Port, other.Security, other.UserName, other.TenantId, other.ClientId, other.Domain);
 
+    /// <summary>Postmark's one token is both user name and password. A user name is not kept secret, so it is left out and filled in when sending.</summary>
+    public EmailSettings WithoutTokenAsUser() => Method == EmailMethod.Smtp && UsedProvider == EmailProvider.Postmark && UserName is not null && UserName == Secret ? this with { UserName = null } : this;
+    [JsonIgnore] public string? LoginName => UserName ?? (Method == EmailMethod.Smtp && UsedProvider == EmailProvider.Postmark ? Secret : null);
+
     /// <summary>Fills in the host for the chosen region, and keeps only what this method uses.</summary>
-    public EmailSettings WithHost()
+    public EmailSettings WithHost() => WithoutTokenAsUser().Placed();
+
+    private EmailSettings Placed()
     {
-        if (Provider is not { } provider || EmailProviders.Find(provider, Method) is not { } route) return this with { Region = null, Domain = null };
+        if (Provider is not { } provider || EmailProviders.Find(provider, Method) is not { } route) return this with { Region = null, Domain = null, Stream = null };
         var place = route.Regions?.FirstOrDefault(r => string.Equals(r.Region, Region, StringComparison.OrdinalIgnoreCase));
-        var settings = this with { Host = route.Regions is null ? Host : place?.Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null, UserName = route.FixedUser ?? UserName };
+        var settings = this with { Host = route.Regions is not null ? place?.Host : Method == EmailMethod.Api ? route.Host : Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null, UserName = route.FixedUser ?? UserName,
+            Stream = route.Optional.Contains("stream") ? Stream : null };
         return Method == EmailMethod.Api ? settings with { UserName = null, TenantId = null, ClientId = null, Port = 587, Security = SecureSocketOptions.StartTls } : settings;
     }
 
@@ -79,6 +89,9 @@ public sealed record EmailSettings
         }
         if (Provider is { } regional && EmailProviders.Find(regional, Method)!.Regions is { } regions && Region is null)
             throw new DomainException($"Choose the region: {string.Join(", ", regions.Select(r => r.Region))}.", "Region");
+        if (Stream is not null && !StreamId().IsMatch(Stream)) throw new DomainException("Enter the message stream's ID, such as outbound.", "Stream");
+        if (!string.IsNullOrWhiteSpace(To) && (Region == EmailProviders.Broadcast || Stream == "broadcast"))
+            throw new DomainException("Daily reminders need a transactional stream. Postmark keeps broadcast streams for bulk email.", "To");
         if (Method == EmailMethod.Api)
         {
             if (Provider is null) throw new DomainException("Choose the email provider.", "Provider");
@@ -100,9 +113,9 @@ public sealed record EmailSettings
             if (port.Security != Security)
                 throw new DomainException($"Port {Port} needs {(port.Security == SecureSocketOptions.StartTls ? "STARTTLS" : "TLS from the start")}.", "Security");
         }
-        if (UserName is not null && string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the password.", "Secret");
-        if (UserName is not null && Security == SecureSocketOptions.None) throw new DomainException("A password cannot be sent without encryption. Choose STARTTLS or TLS.", "Security");
-        return this with { Secret = UserName is null ? null : Secret, TenantId = null, ClientId = null };
+        if ((UserName is not null || Provider == EmailProvider.Postmark) && string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the password.", "Secret");
+        if (LoginName is not null && Security == SecureSocketOptions.None) throw new DomainException("A password cannot be sent without encryption. Choose STARTTLS or TLS.", "Security");
+        return this with { Secret = LoginName is null ? null : Secret, TenantId = null, ClientId = null };
     }
 
     /// <summary>The server's own environment. Kept under "Reminders", as in earlier versions.</summary>
@@ -112,14 +125,16 @@ public sealed record EmailSettings
         int Number(string key, int fallback, int max) => c[key] is not { Length: > 0 } text ? fallback
             : int.TryParse(text, CultureInfo.InvariantCulture, out var n) && n >= 0 && n <= max ? n : throw new InvalidOperationException($"Reminders:{key} must be a number from 0 to {max}.");
         string? Text(string key) => string.IsNullOrWhiteSpace(c[key]) ? null : c[key];
-        return new()
+        return new EmailSettings
         {
             Method = Text("Host") is null ? EmailMethod.Off : EmailMethod.Smtp,
             Host = Text("Host"), From = Text("From"), To = Text("To"), UserName = Text("UserName"), Secret = Text("Password"),
             Port = Number("Port", 587, 65535), Hour = Number("Hour", 7, 23), Days = Number("Days", 14, 366),
             Security = Text("Security") is { } text ? Enum.Parse<SecureSocketOptions>(text, ignoreCase: true) : SecureSocketOptions.StartTls,
-        };
+        }.WithoutTokenAsUser();
     }
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{1,50}\z")] private static partial Regex StreamId();
 
     /// <summary>Never the secret, even in a log.</summary>
     public override string ToString() => $"{UsedProvider} {Method} {Host ?? TenantId}";
@@ -154,21 +169,22 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
             if (settings.Secret is null) throw Lost();
             return await apis.SendAsync(settings, [.. recipients.Mailboxes], subject, text, ct);
         }
-        if (settings.UserName is not null && settings.Secret is null) throw Lost();
+        if ((settings.UserName is not null || settings.UsedProvider == EmailProvider.Postmark) && settings.Secret is null) throw Lost();
         // Checked here as well, because the environment is not checked when it is read.
         if (settings.Security is not (SecureSocketOptions.StartTls or SecureSocketOptions.SslOnConnect or SecureSocketOptions.None))
             throw new IntegrationException("Encryption must be StartTls, SslOnConnect or None. The others could send email unencrypted without saying so.");
-        if (settings is { Security: SecureSocketOptions.None, UserName: not null }) throw new IntegrationException("A password cannot be sent without encryption. Choose STARTTLS or TLS.");
+        if (settings is { Security: SecureSocketOptions.None, LoginName: not null }) throw new IntegrationException("A password cannot be sent without encryption. Choose STARTTLS or TLS.");
         var message = new MimeMessage { Subject = subject, Body = new TextPart("plain") { Text = text } };
         message.From.Add(MailboxAddress.Parse(settings.From));
         message.To.AddRange(recipients);
+        if (settings.Stream is not null) message.Headers.Add("X-PM-Message-Stream", settings.Stream);
         using var client = new SmtpClient { Timeout = 20_000 };
         if (TestCertificate is not null) client.ServerCertificateValidationCallback = TestCertificate;
         try
         {
             if (settings.Security == SecureSocketOptions.None) await client.ConnectAsync(await OpenAsync(settings, ct), settings.Host!, settings.Port, settings.Security, ct);
             else await client.ConnectAsync(settings.Host!, settings.Port, settings.Security, ct);
-            if (settings.UserName is not null) await client.AuthenticateAsync(settings.UserName, settings.Secret!, ct);
+            if (settings.LoginName is { } user) await client.AuthenticateAsync(user, settings.Secret!, ct);
             await client.SendAsync(new SmtpSendRequest(message), ct);
             await client.DisconnectAsync(true, ct);
             return message.MessageId;

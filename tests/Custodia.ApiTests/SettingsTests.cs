@@ -115,9 +115,11 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
                 {
                     var without = field switch
                     {
-                        "host" => input with { Host = null }, "region" => input with { Region = "Mars" }, "domain" => input with { Domain = "nowhere" }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null, UserName = "someone new", ClientId = Guid.NewGuid().ToString(), Domain = "other.example.com", Region = listed.Regions.LastOrDefault()?.Region },
+                        "host" => input with { Host = null }, "region" => input with { Region = "Mars" }, "domain" => input with { Domain = "nowhere" }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null },
                         "tenantId" => input with { TenantId = null }, "clientId" => input with { ClientId = null }, "from" => input with { From = null }, _ => throw new InvalidOperationException(field),
                     };
+                    // Turning email off forgets the saved secret, which would otherwise be kept.
+                    if (field == "secret") Assert.Equal(204, (await Put("email", new EmailSettingsInput("Off"), version++)).Status);
                     (status, body) = await Put("email", without, version);
                     Assert.Equal(422, status);
                     Assert.Contains($"\"field\":\"{field}\"", body, StringComparison.OrdinalIgnoreCase);
@@ -149,9 +151,32 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal((provider, "Smtp", host, true), (email.Provider, email.Method, email.Host, email.HasSecret));
         // Both an older and a newer app can change something else and keep the password.
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 8 }, 1)).Status);
-        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider == "SendGrid" ? "Global" : "US" }, 2)).Status);
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider switch { "SendGrid" => "Global", "Postmark" => "Transactional", _ => "US" } }, 2)).Status);
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 3)).Status);
         Assert.True((await Get()).Email.HasSecret);
+    }
+
+    [Fact]
+    public async Task Postmarks_token_is_never_shown_as_the_user_name()
+    {
+        // As an older app sends it: the token in both boxes.
+        var older = Mailgun with { Host = "smtp.postmarkapp.com", UserName = Password };
+        Assert.Equal(204, (await Put("email", older, 0)).Status);
+        Assert.Equal((null, true), ((await Get()).Email.UserName, (await Get()).Email.HasSecret)); // Get also checks that the password is nowhere in the answer
+        await using var db = api.Database.Open();
+        var row = await db.ServerSettings.AsNoTracking().SingleAsync(Ct);
+        Assert.DoesNotContain(Password, row.Values + string.Join("\n", await db.AuditEvents.Where(a => a.RecordId == row.Id).Select(a => a.ChangesJson).ToListAsync(Ct)));
+
+        // As an older server saved it.
+        var values = row.Values.Replace("\"UserName\":null", $"\"UserName\":\"{Password}\"");
+        Assert.Contains(Password, values);
+        await db.ServerSettings.ExecuteUpdateAsync(s => s.SetProperty(x => x.Values, values), Ct);
+        Assert.Null((await Get()).Email.UserName);
+        Assert.Equal(204, (await Put("email", older with { UserName = null, Secret = null, Hour = 9 }, 1)).Status);
+        Assert.DoesNotContain(Password, await db.ServerSettings.Select(s => s.Values).SingleAsync(Ct));
+
+        await Restart(new() { ["Reminders:Host"] = "smtp.postmarkapp.com", ["Reminders:From"] = "a@example.com", ["Reminders:UserName"] = Password, ["Reminders:Password"] = Password });
+        Assert.Null((await Get()).Email.UserName);
     }
 
     [Fact]
