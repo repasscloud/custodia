@@ -24,6 +24,8 @@ class _ImportPageState extends State<ImportPage> {
   String _mode = 'Upsert', _dates = 'yyyy-MM-dd';
   String? _category, _status;
   bool _create = true, _skip = false;
+  List<Json> _layouts = [];
+  String? _layout;
 
   Json get _options => {
     'mapping': _mapping,
@@ -54,11 +56,96 @@ class _ImportPageState extends State<ImportPage> {
     await _run(() async {
       final bytes = await file.readAsBytes();
       final reply = await api.upload('/api/imports', files: {'file': (file.name, bytes)}) as Json;
+      _layouts = (await api.get('/api/import-presets') as List).cast<Json>();
+      _layout = null;
+      _skip = false;
       _upload = reply;
       _mapping = (reply['suggestedMapping'] as Json).cast();
       _step = 1;
     });
   }
+
+  /// Fills in what this file and server still have. Leaving out problem rows is never remembered: it is decided for each file.
+  void _use(String? id) => setState(() {
+    _layout = id;
+    if (id == null) return;
+    final options = _layouts.firstWhere((l) => l['id'] == id)['options'] as Json, l = context.session.lookups;
+    final targets = {for (final t in _upload!['targets'] as List) t['target']};
+    final saved = {for (final e in (options['mapping'] as Json).entries) e.key.toLowerCase(): e.value as String};
+    _mapping = {
+      for (final column in (_upload!['columns'] as List).cast<String>())
+        if (targets.contains(saved[column.toLowerCase()])) column: saved[column.toLowerCase()]!,
+    };
+    _mode = options['mode'];
+    _dates = options['dateFormat'];
+    _create = options['createMissing'];
+    _category = l.categories.any((c) => c.id == options['defaultCategoryId'] && c.isActive) ? options['defaultCategoryId'] : null;
+    _status = l.statuses.any((s) => s.id == options['defaultStatusId']) ? options['defaultStatusId'] : null;
+  });
+
+  List<String> get _absent {
+    if (_layout == null) return const [];
+    final here = {for (final c in _upload!['columns'] as List) '$c'.toLowerCase()};
+    return [
+      for (final column in (_layouts.firstWhere((l) => l['id'] == _layout)['options']['mapping'] as Json).keys)
+        if (!here.contains(column.toLowerCase())) column,
+    ];
+  }
+
+  Future<void> _saveLayout() async {
+    final api = context.session.api;
+    String? saved;
+    await askAndSave(
+      context,
+      title: 'Save this layout',
+      asks: [Ask.text('name', 'Name', initial: _layouts.where((l) => l['id'] == _layout).firstOrNull?['name'], required: true)],
+      action: 'Save',
+      save: (values) async {
+        final name = values['name'] as String;
+        final body = {
+          'name': name,
+          'options': {..._options, 'skipInvalidRows': false},
+        };
+        final old = _layouts.where((l) => (l['name'] as String).toLowerCase() == name.toLowerCase()).firstOrNull;
+        if (old != null &&
+            !await confirm(
+              context,
+              'Replace this layout?',
+              '"${old['name']}" is already saved. Everyone who imports uses the same layouts.',
+              'Replace',
+            )) {
+          throw const ApiError(0, 'kept', 'Choose another name, or replace the saved layout.', 'name');
+        }
+        final reply = old == null
+            ? await api.post('/api/import-presets', body)
+            : await api.put('/api/import-presets/${old['id']}', body, old['version']);
+        saved = reply['id'];
+      },
+    );
+    if (saved == null || !mounted) return;
+    say(context, 'Layout saved');
+    await _loadLayouts(saved);
+  }
+
+  Future<void> _deleteLayout() async {
+    final layout = _layouts.firstWhere((l) => l['id'] == _layout);
+    if (!await confirm(
+          context,
+          'Delete this layout?',
+          '"${layout['name']}" is deleted for everyone. Earlier imports are not affected.',
+          'Delete',
+        ) ||
+        !mounted) {
+      return;
+    }
+    final api = context.session.api;
+    if (await attempt(context, () => api.delete('/api/import-presets/${layout['id']}'), done: 'Layout deleted')) await _loadLayouts(null);
+  }
+
+  Future<void> _loadLayouts(String? chosen) => _run(() async {
+    _layouts = (await context.session.api.get('/api/import-presets') as List).cast<Json>();
+    _layout = _layouts.any((l) => l['id'] == chosen) ? chosen : null;
+  });
 
   Future<void> _check() => _run(() async {
     _result = await context.session.api.post('/api/imports/${_upload!['id']}/preview', _options);
@@ -103,9 +190,11 @@ class _ImportPageState extends State<ImportPage> {
                           : Palette.done,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      '${i + 1}. $name',
-                      style: TextStyle(color: i == _step ? Palette.text : Palette.quiet, fontWeight: i == _step ? FontWeight.w600 : null),
+                    Flexible(
+                      child: Text(
+                        '${i + 1}. $name',
+                        style: TextStyle(color: i == _step ? Palette.text : Palette.quiet, fontWeight: i == _step ? FontWeight.w600 : null),
+                      ),
                     ),
                   ],
                 ),
@@ -210,7 +299,27 @@ class _ImportPageState extends State<ImportPage> {
         Panel(
           title: '${_upload!['fileName']}: ${_upload!['rows']} rows',
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_layouts.isNotEmpty) ...[
+                ChoiceField(
+                  label: 'Saved layout',
+                  value: _layout,
+                  choices: [for (final l in _layouts) (l['id'], l['name'])],
+                  onChanged: _use,
+                ),
+                if (_absent.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Not in this file: ${_absent.join(', ')}', style: const TextStyle(color: Palette.quiet)),
+                  ),
+              ],
+              Wrap(
+                children: [
+                  TextButton(onPressed: _busy || _mapping.isEmpty ? null : _saveLayout, child: const Text('Save this layout')),
+                  if (_layout != null) TextButton(onPressed: _busy ? null : _deleteLayout, child: const Text('Delete layout')),
+                ],
+              ),
               for (final (i, column) in columns.indexed)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),

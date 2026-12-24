@@ -34,10 +34,18 @@ public static class ImportEndpoints
             (await x.Db.ImportPresets.AsNoTracking().OrderBy(p => p.Name).ToListAsync(ct)).Select(Map));
         presets.MapPost("/", async (ImportPresetInput input, AssetContext x, CancellationToken ct) =>
         {
-            var preset = new ImportPreset(x.Current.OrganisationId, input.Name, JsonSerializer.Serialize(input.Options));
+            var preset = new ImportPreset(x.Current.OrganisationId, input.Name, Serialize(input.Options));
             x.Db.Add(preset);
             await x.Db.SaveChangesAsync(ct);
             return Results.Created($"/api/import-presets/{preset.Id}", Map(preset));
+        });
+        presets.MapPut("/{id:guid}", async (Guid id, ImportPresetInput input, HttpRequest http, AssetContext x, CancellationToken ct) =>
+        {
+            var preset = await x.Db.ImportPresets.SingleOrDefaultAsync(p => p.Id == id, ct) ?? throw ApiException.NotFound("Preset");
+            http.RequireMatch(preset);
+            preset.Update(input.Name, Serialize(input.Options));
+            await x.Db.SaveChangesAsync(ct);
+            return Map(preset);
         });
         presets.MapDelete("/{id:guid}", async (Guid id, AssetContext x, CancellationToken ct) =>
         {
@@ -46,6 +54,9 @@ public static class ImportEndpoints
             return Results.NoContent();
         });
     }
+
+    private static string Serialize(ImportOptions? options) =>
+        options?.Mapping is null ? throw new DomainException("Choose the columns to save.", "Mapping") : JsonSerializer.Serialize(options);
 
     private static ImportPresetDto Map(ImportPreset p) => new(p.Id, p.Version, p.Name, JsonSerializer.Deserialize<ImportOptions>(p.OptionsJson)!);
 

@@ -53,9 +53,9 @@ public sealed class ImportPreset : MutableEntity
     public ImportPreset(Guid organisationId, string name, string optionsJson)
     {
         OrganisationId = organisationId;
-        Name = Guard.Required(name, "Preset name", 100);
-        OptionsJson = optionsJson;
+        Update(name, optionsJson);
     }
     public string Name { get; private set; } = "";
-    public string OptionsJson { get; set; } = "";
+    public string OptionsJson { get; private set; } = "";
+    public void Update(string name, string optionsJson) => (Name, OptionsJson) = (Guard.Required(name, "Name", 100), optionsJson);
 }
