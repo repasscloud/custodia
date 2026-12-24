@@ -92,6 +92,81 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     }
 
     [Fact]
+    public async Task Every_listed_provider_and_method_can_be_saved_and_nothing_else()
+    {
+        var providers = (await Get()).EmailProviders;
+        Assert.Equal(["Mailgun", "SendGrid", "AmazonSes", "Postmark", "Microsoft365", "Custom"], providers.Select(p => p.Provider));
+        var version = 0;
+        foreach (var provider in providers)
+            foreach (var method in new[] { "Smtp", "Microsoft365" })
+            {
+                var input = new EmailSettingsInput(method, "smtp.example.com", UserName: "someone", TenantId: Guid.NewGuid().ToString(), ClientId: Guid.NewGuid().ToString(),
+                    Secret: Password, From: "custodia@example.com", Provider: provider.Provider);
+                var listed = provider.Methods.SingleOrDefault(m => m.Method == method);
+                var (status, body) = await Put("email", input, version);
+                Assert.Equal(listed is null ? 422 : 204, status);
+                if (listed is null) { Assert.Contains("\"field\":\"Method\"", body); continue; }
+                var email = (await Get()).Email;
+                Assert.Equal((++version, provider.Provider, method), (email.Version, email.Provider, email.Method));
+
+                // Each field it says is required really is.
+                foreach (var field in listed.Required)
+                {
+                    var without = field switch
+                    {
+                        "host" => input with { Host = null }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null, UserName = "someone new", ClientId = Guid.NewGuid().ToString() },
+                        "tenantId" => input with { TenantId = null }, "clientId" => input with { ClientId = null }, "from" => input with { From = null }, _ => throw new InvalidOperationException(field),
+                    };
+                    (status, body) = await Put("email", without, version);
+                    Assert.Equal(422, status);
+                    Assert.Contains($"\"field\":\"{field}\"", body, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        Assert.Equal(422, (await Put("email", Mailgun with { Provider = "Pigeon" }, version)).Status);
+    }
+
+    [Theory]
+    [InlineData("smtp.mailgun.org", "Mailgun")]
+    [InlineData("SMTP.EU.mailgun.org", "Mailgun")]
+    [InlineData("smtp.sendgrid.net", "SendGrid")]
+    [InlineData("email-smtp.ap-southeast-2.amazonaws.com", "AmazonSes")]
+    [InlineData("smtp.postmarkapp.com", "Postmark")]
+    [InlineData("email-smtp.evil.example.com", "Custom")]
+    [InlineData("smtp.mailgun.org.example.com", "Custom")]
+    public async Task Settings_from_before_providers_keep_working(string host, string provider)
+    {
+        // An older app sends no provider, and an older server saved none.
+        var older = Mailgun with { Host = host };
+        Assert.Equal(204, (await Put("email", older, 0)).Status);
+        await using var db = api.Database.Open();
+        var values = System.Text.Json.Nodes.JsonNode.Parse(await db.ServerSettings.Select(s => s.Values).SingleAsync(Ct))!.AsObject();
+        values.Remove("Provider");
+        var text = values.ToJsonString();
+        await db.ServerSettings.ExecuteUpdateAsync(s => s.SetProperty(x => x.Values, text), Ct);
+
+        var email = (await Get()).Email;
+        Assert.Equal((provider, "Smtp", host, true), (email.Provider, email.Method, email.Host, email.HasSecret));
+        // Both an older and a newer app can change something else and keep the password.
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 8 }, 1)).Status);
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider }, 2)).Status);
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 3)).Status);
+        Assert.True((await Get()).Email.HasSecret);
+    }
+
+    [Fact]
+    public async Task A_saved_secret_is_not_reused_for_another_provider_or_method()
+    {
+        var both = Mailgun with { Provider = "Mailgun", TenantId = Guid.NewGuid().ToString(), ClientId = Guid.NewGuid().ToString() };
+        Assert.Equal(204, (await Put("email", both, 0)).Status);
+        foreach (var moved in new[] { both with { Provider = "Postmark" }, both with { Provider = "Microsoft365", Method = "Microsoft365" } })
+        {
+            var (status, body) = await Put("email", moved with { Secret = null }, 1);
+            Assert.Equal(422, status);
+            Assert.Contains("again", body);
+        }
+    }
+
+    [Fact]
     public async Task Test_email_arrives_and_a_failure_is_explained()
     {
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await _admin.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest("me@example.com"), Ct)).StatusCode);
