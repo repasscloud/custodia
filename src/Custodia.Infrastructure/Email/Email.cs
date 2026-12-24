@@ -14,7 +14,7 @@ using MimeKit;
 namespace Custodia.Infrastructure.Email;
 
 [JsonConverter(typeof(JsonStringEnumConverter<EmailMethod>))]
-public enum EmailMethod { Off, Smtp, Microsoft365 }
+public enum EmailMethod { Off, Smtp, Microsoft365, Api }
 
 public sealed record EmailSettings
 {
@@ -22,6 +22,10 @@ public sealed record EmailSettings
     /// <summary>As chosen. Null when an older version or the environment set it up: see <see cref="UsedProvider"/>.</summary>
     public EmailProvider? Provider { get; init; }
     public string? Host { get; init; }
+    /// <summary>Where the account is, for providers with regions. It decides the host.</summary>
+    public string? Region { get; init; }
+    /// <summary>Mailgun's sending domain.</summary>
+    public string? Domain { get; init; }
     public int Port { get; init; } = 587;
     /// <summary>StartTls (default), SslOnConnect, or None for a trusted relay on the same network.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<SecureSocketOptions>))]
@@ -29,7 +33,7 @@ public sealed record EmailSettings
     public string? UserName { get; init; }
     public string? TenantId { get; init; }
     public string? ClientId { get; init; }
-    /// <summary>The SMTP password, or the Microsoft app's client secret.</summary>
+    /// <summary>The SMTP password, the provider's API key, or the Microsoft app's client secret.</summary>
     public string? Secret { get; init; }
     public string? From { get; init; }
     /// <summary>Who gets the daily reminders, separated by commas. Blank sends none.</summary>
@@ -42,10 +46,22 @@ public sealed record EmailSettings
 
     /// <summary>A stored secret is only ever sent to the place it was entered for. Changing the server or account needs it typed again.</summary>
     public bool SameAccount(EmailSettings other) =>
-        (UsedProvider, Method, Host, Port, Security, UserName, TenantId, ClientId) == (other.UsedProvider, other.Method, other.Host, other.Port, other.Security, other.UserName, other.TenantId, other.ClientId);
+        (UsedProvider, Method, Host?.ToLowerInvariant(), Port, Security, UserName, TenantId, ClientId, Domain)
+        == (other.UsedProvider, other.Method, other.Host?.ToLowerInvariant(), other.Port, other.Security, other.UserName, other.TenantId, other.ClientId, other.Domain);
+
+    /// <summary>Fills in the host for the chosen region, and keeps only what this method uses.</summary>
+    public EmailSettings WithHost()
+    {
+        if (Provider is not { } provider || EmailProviders.Find(provider, Method) is not { } route) return this with { Region = null, Domain = null };
+        var place = route.Regions?.FirstOrDefault(r => string.Equals(r.Region, Region, StringComparison.OrdinalIgnoreCase));
+        var settings = this with { Host = route.Regions is null ? Host : place?.Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null };
+        return Method == EmailMethod.Api ? settings with { UserName = null, TenantId = null, ClientId = null, Port = 587, Security = SecureSocketOptions.StartTls } : settings;
+    }
 
     /// <summary>Returns this when usable, otherwise throws with the field to fix.</summary>
-    public EmailSettings Checked()
+    public EmailSettings Checked() => WithHost().Validated();
+
+    private EmailSettings Validated()
     {
         if (Method == EmailMethod.Off) return new() { Hour = Hour, Days = Days };
         if (Provider is { } provider && EmailProviders.Find(provider, Method) is null) throw new DomainException($"Custodia cannot send through {provider} that way. Choose another method.", "Method");
@@ -60,6 +76,16 @@ public sealed record EmailSettings
             if (!Guid.TryParse(ClientId, out _)) throw new DomainException("Enter the application (client) ID from Entra ID.", "ClientId");
             if (string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the client secret.", "Secret");
             return this with { Host = null, UserName = null };
+        }
+        if (Provider is { } regional && EmailProviders.Find(regional, Method)!.Regions is { } regions && Region is null)
+            throw new DomainException($"Choose the region: {string.Join(", ", regions.Select(r => r.Region))}.", "Region");
+        if (Method == EmailMethod.Api)
+        {
+            if (Provider is null) throw new DomainException("Choose the email provider.", "Provider");
+            if (EmailProviders.Find(Provider.Value, Method)!.Required.Contains("domain") && (Domain?.Contains('.') != true || Uri.CheckHostName(Domain) != UriHostNameType.Dns))
+                throw new DomainException("Enter the sending domain, such as mg.example.com.", "Domain");
+            if (string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the API key.", "Secret");
+            return this;
         }
         if (Uri.CheckHostName(Host) == UriHostNameType.Unknown) throw new DomainException("Enter the mail server's name, such as smtp.example.com.", "Host");
         if (Port is < 1 or > 65535) throw new DomainException("The port must be from 1 to 65535.", "Port");
@@ -99,15 +125,19 @@ public sealed record EmailSettings
     public override string ToString() => $"{UsedProvider} {Method} {Host ?? TenantId}";
 }
 
-public interface IEmailSender { Task SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct); }
+public interface IEmailSender
+{
+    /// <returns>The provider's ID for the message, if it gave one.</returns>
+    Task<string?> SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct);
+}
 
 /// <summary>Uses only the mail service the customer set up.</summary>
-public sealed class EmailSender(MicrosoftGraph graph) : IEmailSender
+public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSender
 {
     /// <summary>For tests only, whose mail server has its own certificate. Otherwise null: the system decides, and nothing can turn that off.</summary>
     internal RemoteCertificateValidationCallback? TestCertificate { get; init; }
 
-    public async Task SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
+    public async Task<string?> SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
     {
         if (settings.Method == EmailMethod.Off || settings.From is null) throw new IntegrationException("Email is not set up.");
         var recipients = InternetAddressList.Parse(to);
@@ -116,7 +146,12 @@ public sealed class EmailSender(MicrosoftGraph graph) : IEmailSender
             if (settings.Secret is null) throw Lost();
             await graph.SendMailAsync(new(settings.TenantId!, settings.ClientId!, settings.Secret), MailboxAddress.Parse(settings.From).Address,
                 recipients.Mailboxes.Select(m => m.Address), subject, text, ct);
-            return;
+            return null; // Microsoft gives none
+        }
+        if (settings.Method == EmailMethod.Api)
+        {
+            if (settings.Secret is null) throw Lost();
+            return await apis.SendAsync(settings, [.. recipients.Mailboxes], subject, text, ct);
         }
         if (settings.UserName is not null && settings.Secret is null) throw Lost();
         // Checked here as well, because the environment is not checked when it is read.
@@ -135,6 +170,7 @@ public sealed class EmailSender(MicrosoftGraph graph) : IEmailSender
             if (settings.UserName is not null) await client.AuthenticateAsync(settings.UserName, settings.Secret!, ct);
             await client.SendAsync(new SmtpSendRequest(message), ct);
             await client.DisconnectAsync(true, ct);
+            return message.MessageId;
         }
         catch (AuthenticationException e) { throw new IntegrationException("The mail server refused the user name or password.", e); }
         catch (SslHandshakeException e) { throw new IntegrationException("A secure connection to the mail server could not be made. Check the port, the encryption choice and its certificate.", e); }

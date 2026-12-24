@@ -98,10 +98,11 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal(["Mailgun", "SendGrid", "AmazonSes", "Postmark", "Microsoft365", "Custom"], providers.Select(p => p.Provider));
         var version = 0;
         foreach (var provider in providers)
-            foreach (var method in new[] { "Smtp", "Microsoft365" })
+            foreach (var method in new[] { "Smtp", "Api", "Microsoft365" })
             {
-                var input = new EmailSettingsInput(method, provider.Methods[0].Host ?? "smtp.example.com", UserName: "someone", TenantId: Guid.NewGuid().ToString(), ClientId: Guid.NewGuid().ToString(),
-                    Secret: Password, From: "custodia@example.com", Provider: provider.Provider);
+                var input = new EmailSettingsInput(method, provider.Methods.FirstOrDefault(m => m.Method == method)?.Host ?? "smtp.example.com", UserName: "someone", TenantId: Guid.NewGuid().ToString(), ClientId: Guid.NewGuid().ToString(),
+                    Secret: Password, From: "custodia@example.com", Provider: provider.Provider,
+                    Region: provider.Methods.FirstOrDefault(m => m.Method == method)?.Regions.FirstOrDefault()?.Region, Domain: "mg.example.com");
                 var listed = provider.Methods.SingleOrDefault(m => m.Method == method);
                 var (status, body) = await Put("email", input, version);
                 Assert.Equal(listed is null ? 422 : 204, status);
@@ -114,7 +115,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
                 {
                     var without = field switch
                     {
-                        "host" => input with { Host = null }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null, UserName = "someone new", ClientId = Guid.NewGuid().ToString() },
+                        "host" => input with { Host = null }, "region" => input with { Region = "Mars" }, "domain" => input with { Domain = "nowhere" }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null, UserName = "someone new", ClientId = Guid.NewGuid().ToString(), Domain = "other.example.com" },
                         "tenantId" => input with { TenantId = null }, "clientId" => input with { ClientId = null }, "from" => input with { From = null }, _ => throw new InvalidOperationException(field),
                     };
                     (status, body) = await Put("email", without, version);
@@ -148,7 +149,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal((provider, "Smtp", host, true), (email.Provider, email.Method, email.Host, email.HasSecret));
         // Both an older and a newer app can change something else and keep the password.
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 8 }, 1)).Status);
-        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider }, 2)).Status);
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : "US" }, 2)).Status);
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 3)).Status);
         Assert.True((await Get()).Email.HasSecret);
     }
@@ -156,7 +157,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     [Fact]
     public async Task A_saved_secret_is_not_reused_for_another_provider_or_method()
     {
-        var both = Mailgun with { Provider = "Mailgun", TenantId = Guid.NewGuid().ToString(), ClientId = Guid.NewGuid().ToString() };
+        var both = Mailgun with { Provider = "Mailgun", Region = "US", TenantId = Guid.NewGuid().ToString(), ClientId = Guid.NewGuid().ToString() };
         Assert.Equal(204, (await Put("email", both, 0)).Status);
         foreach (var moved in new[] { both with { Provider = "Postmark" }, both with { Provider = "Microsoft365", Method = "Microsoft365" } })
         {
@@ -288,7 +289,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     }.Checked();
 
     private static Task Send(HttpMessageHandler handler) =>
-        new EmailSender(new MicrosoftGraph(new HttpClient(handler), new ConfigurationBuilder().Build())).SendAsync(Microsoft365, "a@example.com, b@example.com", "Hello", "Text", Ct);
+        new EmailSender(new MicrosoftGraph(new HttpClient(handler), new ConfigurationBuilder().Build()), null!).SendAsync(Microsoft365, "a@example.com, b@example.com", "Hello", "Text", Ct);
 
     [Fact]
     public async Task Microsoft_365_email_signs_in_as_the_app_and_sends_from_the_mailbox()

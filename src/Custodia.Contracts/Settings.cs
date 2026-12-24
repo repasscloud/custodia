@@ -34,24 +34,30 @@ public sealed record SsoSettingsInput(bool Enabled, string Name, string Authorit
 
 /// <param name="Version">Send it back in If-Match. 0 when nothing has been saved.</param>
 /// <param name="ManagedByServer">Set in the server's environment, so it cannot be changed here.</param>
-/// <param name="Method">Off, Smtp or Microsoft365 (Microsoft Graph).</param>
+/// <param name="Method">Off, Smtp, Api (the provider's own web API) or Microsoft365 (Microsoft Graph).</param>
+/// <param name="Region">Where the account is, for providers with regions. It decides the host.</param>
+/// <param name="Domain">Mailgun's sending domain.</param>
 /// <param name="Provider">Null when email is off. Worked out from the mail server if it was saved by an older version.</param>
 public sealed record EmailSettingsDto(int Version, bool ManagedByServer, string Method, string? Host, int Port, string Security, string? UserName,
-    string? TenantId, string? ClientId, bool HasSecret, string? From, string? To, int Hour, int Days, string? Provider);
+    string? TenantId, string? ClientId, bool HasSecret, string? From, string? To, int Hour, int Days, string? Provider, string? Region, string? Domain);
 
 /// <param name="Methods">The recommended one is first.</param>
 public sealed record EmailProviderDto(string Provider, IReadOnlyList<EmailMethodDto> Methods);
 /// <param name="Required">Names of the settings that must be filled in. The secret may be left out when a saved one is kept.</param>
 /// <param name="Optional">Names of the other settings that apply. Anything else is ignored.</param>
 /// <param name="Host">The usual mail server, if there is one.</param>
+/// <param name="Regions">When not empty, choose one and leave the host out.</param>
 /// <param name="Ports">The only ports that work, with the encryption each needs. The recommended one is first. Empty when any port may be used.</param>
-public sealed record EmailMethodDto(string Method, IReadOnlyList<string> Required, IReadOnlyList<string> Optional, string? Host, IReadOnlyList<EmailPortDto> Ports);
+public sealed record EmailMethodDto(string Method, IReadOnlyList<string> Required, IReadOnlyList<string> Optional, string? Host, IReadOnlyList<EmailPortDto> Ports,
+    IReadOnlyList<EmailRegionDto> Regions);
 public sealed record EmailPortDto(int Port, string Security);
+public sealed record EmailRegionDto(string Region, string Host);
 
 /// <param name="Provider">Left out by older apps, and then worked out from the mail server.</param>
 /// <param name="Secret">The SMTP password or client secret. Blank keeps the saved one, if the server and account are unchanged.</param>
 public sealed record EmailSettingsInput(string Method, string? Host = null, int? Port = null, string? Security = null, string? UserName = null,
-    string? TenantId = null, string? ClientId = null, string? Secret = null, string? From = null, string? To = null, int? Hour = null, int? Days = null, string? Provider = null);
+    string? TenantId = null, string? ClientId = null, string? Secret = null, string? From = null, string? To = null, int? Hour = null, int? Days = null, string? Provider = null,
+    string? Region = null, string? Domain = null);
 public sealed record EmailTestRequest(string To);
 
 /// <param name="Kind">Folder or S3.</param>
