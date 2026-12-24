@@ -42,16 +42,20 @@ public sealed class S3Store : IFileStore, IDisposable
     private readonly S3Settings _settings;
     private readonly AmazonS3Client _client;
 
-    public S3Store(S3Settings settings)
+    /// <param name="http">For tests. Null uses Amazon's own connections.</param>
+    public S3Store(S3Settings settings, HttpClientFactory? http = null)
     {
         _settings = settings.Checked();
         var config = new AmazonS3Config
         {
             Timeout = TimeSpan.FromSeconds(60), ConnectTimeout = TimeSpan.FromSeconds(5), MaxErrorRetry = 2,
+            // Only Custodia's settings choose the address. AWS_ENDPOINT_URL or an AWS profile may be meant for other tools.
+            IgnoreConfiguredEndpointUrls = true,
             // Many compatible services do not know Amazon's newer checksums.
             RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
             ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
         };
+        if (http is not null) config.HttpClientFactory = http;
         if (string.IsNullOrWhiteSpace(settings.Endpoint)) config.RegionEndpoint = RegionEndpoint.GetBySystemName(settings.Region);
         else
         {

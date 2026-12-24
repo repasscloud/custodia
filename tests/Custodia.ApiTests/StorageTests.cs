@@ -151,6 +151,34 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
     }
 
     [Fact]
+    public async Task Server_configuration_never_borrows_keys_saved_in_the_app()
+    {
+        var bucket = await s3.NewBucket();
+        await api.RestartAsync([]);
+        var admin = await api.As("System Administrator");
+        await SaveInApp(admin, new("S3", bucket, Endpoint: s3.Address, Prefix: "custodia", AccessKey: S3Server.Key, SecretKey: S3Server.Secret, AllowHttp: true));
+        var asset = await NewAsset(admin);
+        await Upload(admin, asset);
+
+        // The same bucket, with keys that do not work: refused, although working keys are saved.
+        await api.RestartAsync(s3.Settings(bucket, secret: "wrong"));
+        admin = await api.As("System Administrator");
+        await Refused(await Send(admin, asset));
+        Assert.Single(await s3.Files(bucket));
+
+        await api.RestartAsync([]); // the other tests start with the folder
+        await SaveInApp(await api.As("System Administrator"), new("Folder"));
+    }
+
+    private static async Task SaveInApp(HttpClient admin, StorageSettingsInput input)
+    {
+        var version = (await admin.GetFromJsonAsync<ServerSettingsDto>("/api/settings", Ct))!.Storage.Version;
+        var save = new HttpRequestMessage(HttpMethod.Put, "/api/settings/storage") { Content = JsonContent.Create(input) };
+        save.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{version}\""));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.SendAsync(save, Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Imports_are_kept_in_the_bucket()
     {
         var bucket = await s3.NewBucket();
