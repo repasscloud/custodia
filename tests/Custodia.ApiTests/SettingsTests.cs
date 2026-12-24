@@ -115,9 +115,11 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
                 {
                     var without = field switch
                     {
-                        "host" => input with { Host = null }, "region" => input with { Region = "Mars" }, "domain" => input with { Domain = "nowhere" }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null, UserName = "someone new", ClientId = Guid.NewGuid().ToString(), Domain = "other.example.com", Region = listed.Regions.LastOrDefault()?.Region },
+                        "host" => input with { Host = null }, "region" => input with { Region = "Mars" }, "domain" => input with { Domain = "nowhere" }, "userName" => input with { UserName = null }, "secret" => input with { Secret = null },
                         "tenantId" => input with { TenantId = null }, "clientId" => input with { ClientId = null }, "from" => input with { From = null }, _ => throw new InvalidOperationException(field),
                     };
+                    // Turning email off forgets the saved secret, which would otherwise be kept.
+                    if (field == "secret") Assert.Equal(204, (await Put("email", new EmailSettingsInput("Off"), version++)).Status);
                     (status, body) = await Put("email", without, version);
                     Assert.Equal(422, status);
                     Assert.Contains($"\"field\":\"{field}\"", body, StringComparison.OrdinalIgnoreCase);
@@ -149,9 +151,99 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal((provider, "Smtp", host, true), (email.Provider, email.Method, email.Host, email.HasSecret));
         // Both an older and a newer app can change something else and keep the password.
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 8 }, 1)).Status);
-        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider == "SendGrid" ? "Global" : "US" }, 2)).Status);
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider switch { "SendGrid" => "Global", "Postmark" => "Transactional", "AmazonSes" => "ap-southeast-2", _ => "US" } }, 2)).Status);
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 3)).Status);
         Assert.True((await Get()).Email.HasSecret);
+    }
+
+    [Fact]
+    public async Task Postmarks_token_is_never_shown_as_the_user_name()
+    {
+        // As an older app sends it: the token in both boxes.
+        var older = Mailgun with { Host = "smtp.postmarkapp.com", UserName = Password };
+        Assert.Equal(204, (await Put("email", older, 0)).Status);
+        Assert.Equal((null, true), ((await Get()).Email.UserName, (await Get()).Email.HasSecret)); // Get also checks that the password is nowhere in the answer
+        await using var db = api.Database.Open();
+        var row = await db.ServerSettings.AsNoTracking().SingleAsync(Ct);
+        Assert.DoesNotContain(Password, row.Values + string.Join("\n", await db.AuditEvents.Where(a => a.RecordId == row.Id).Select(a => a.ChangesJson).ToListAsync(Ct)));
+
+        // As an older server saved it.
+        var values = row.Values.Replace("\"UserName\":null", $"\"UserName\":\"{Password}\"");
+        Assert.Contains(Password, values);
+        await db.ServerSettings.ExecuteUpdateAsync(s => s.SetProperty(x => x.Values, values), Ct);
+        Assert.Null((await Get()).Email.UserName);
+        Assert.Equal(204, (await Put("email", older with { UserName = null, Secret = null, Hour = 9 }, 1)).Status);
+        Assert.DoesNotContain(Password, await db.ServerSettings.Select(s => s.Values).SingleAsync(Ct));
+
+        // An older app insists on a user name. The saved token works there without the password, and any other does not.
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 2)).Status);
+        Assert.Equal((null, true, 10), ((await Get()).Email.UserName, (await Get()).Email.HasSecret, (await Get()).Email.Hour));
+        Assert.DoesNotContain(Password, await db.ServerSettings.Select(s => s.Values).SingleAsync(Ct));
+        Assert.Equal(422, (await Put("email", older with { UserName = "another-token", Secret = null }, 3)).Status);
+
+        await Restart(new() { ["Reminders:Host"] = "smtp.postmarkapp.com", ["Reminders:From"] = "a@example.com", ["Reminders:UserName"] = Password, ["Reminders:Password"] = Password });
+        Assert.Null((await Get()).Email.UserName);
+    }
+
+    [Fact]
+    public async Task Amazon_SES_keeps_both_secrets_hidden_and_can_change_to_a_role()
+    {
+        const string Session = "session-token-value";
+        var keys = new EmailSettingsInput("Api", Provider: "AmazonSes", Region: "ap-southeast-2", UserName: "ASIATEST", Secret: Password, SessionToken: Session, From: "custodia@example.com", ConfigurationSet: "my-set");
+        Assert.Equal(204, (await Put("email", keys, 0)).Status);
+        await using var db = api.Database.Open();
+        var row = await db.ServerSettings.AsNoTracking().SingleAsync(Ct);
+        var everything = JsonSerializer.Serialize(await Get()) + row.Values + row.Secret + string.Join("\n", await db.AuditEvents.Where(a => a.RecordId == row.Id).Select(a => a.ChangesJson).ToListAsync(Ct));
+        Assert.DoesNotContain(Password, everything);
+        Assert.DoesNotContain(Session, everything);
+        Assert.Equal(("ASIATEST", "my-set", true), ((await Get()).Email.UserName, (await Get()).Email.ConfigurationSet, (await Get()).Email.HasSecret));
+
+        Assert.Equal(204, (await Put("email", keys with { Secret = null, SessionToken = null, Hour = 9 }, 1)).Status); // keeps both
+        Assert.Equal(422, (await Put("email", keys with { Secret = null }, 2)).Status); // a new session needs its own secret
+        Assert.Equal(422, (await Put("email", keys with { Secret = null, SessionToken = null, Region = "us-east-1" }, 2)).Status);
+        Assert.Equal(204, (await Put("email", keys with { UserName = null, Secret = null, SessionToken = null, Region = "us-east-1" }, 2)).Status);
+        Assert.Equal((null, "us-east-1", false), ((await Get()).Email.UserName, (await Get()).Email.Region, (await Get()).Email.HasSecret));
+    }
+
+    [Fact]
+    public async Task An_app_that_does_not_know_about_providers_keeps_the_provider_and_stream()
+    {
+        var named = Mailgun with { Provider = "Postmark", Region = "Transactional", Host = null, UserName = null, Stream = "alerts" };
+        Assert.Equal(204, (await Put("email", named, 0)).Status);
+        async Task<(string?, string?, string?)> Kept() { var e = (await Get()).Email; return (e.Provider, e.Region, e.Stream); }
+
+        var older = Mailgun with { Host = "smtp.postmarkapp.com", UserName = null, Secret = null, Hour = 9 };
+        Assert.Equal(204, (await Put("email", older, 1)).Status);
+        Assert.Equal(("Postmark", "Transactional", "alerts"), await Kept());
+        // A new token, and another port.
+        Assert.Equal(204, (await Put("email", older with { UserName = "new-token", Secret = "new-token", Port = 2525 }, 2)).Status);
+        Assert.Equal(("Postmark", "Transactional", "alerts"), await Kept());
+        // An app that does know can still remove it, and another mail server does not inherit it.
+        Assert.Equal(204, (await Put("email", named with { Port = 2525, Secret = null, Stream = null }, 3)).Status);
+        Assert.Null((await Get()).Email.Stream);
+        Assert.Equal(204, (await Put("email", named, 4)).Status);
+        Assert.Equal(204, (await Put("email", Mailgun with { Host = "mail.example.com" }, 5)).Status);
+        Assert.Null((await Get()).Email.Stream);
+        Assert.Null((await Get()).Email.Region);
+    }
+
+    [Theory]
+    [InlineData("Postmark", "Broadcast", "smtp-broadcasts.postmarkapp.com", null)]
+    [InlineData("Mailgun", "EU", "smtp.eu.mailgun.org", "postmaster@example.com")]
+    [InlineData("SendGrid", "EU", "smtp.eu.sendgrid.net", "apikey")]
+    public async Task Settings_saved_before_a_provider_had_regions_can_still_be_changed(string provider, string region, string host, string? user)
+    {
+        var named = Mailgun with { Provider = provider, Region = region, Host = null, UserName = user, To = null };
+        Assert.Equal(204, (await Put("email", named, 0)).Status);
+        await using var db = api.Database.Open();
+        var values = (await db.ServerSettings.AsNoTracking().SingleAsync(Ct)).Values;
+        var before = values.Replace($"\"Region\":\"{region}\"", "\"Region\":null");
+        Assert.NotEqual(values, before);
+        await db.ServerSettings.ExecuteUpdateAsync(s => s.SetProperty(x => x.Values, before), Ct);
+
+        Assert.Equal(204, (await Put("email", Mailgun with { Host = host, UserName = user, Secret = null, To = null, Hour = 9 }, 1)).Status);
+        var now = (await Get()).Email;
+        Assert.Equal((provider, region, host, 9, true), (now.Provider, now.Region, now.Host, now.Hour, now.HasSecret));
     }
 
     [Fact]

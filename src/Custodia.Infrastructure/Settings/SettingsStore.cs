@@ -37,7 +37,7 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
     public async Task<Saved<EmailSettings>> SavedEmailAsync(CancellationToken ct)
     {
         var saved = await Load<EmailSettings>(Email, ct);
-        return saved with { Value = saved.Value is null ? null : saved.Value with { Secret = saved.Secret } };
+        return saved with { Value = saved.Value is null ? null : (saved.Value with { Secret = saved.Secret }).WithoutTokenAsUser() };
     }
 
     public Task SaveAsync(Guid organisationId, EmailSettings settings, int version, CancellationToken ct) =>

@@ -1,4 +1,7 @@
 using System.Net;
+using Amazon.Runtime;
+using Amazon.SimpleEmailV2;
+using DotNet.Testcontainers.Builders;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -14,16 +17,19 @@ public sealed class EmailApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private const string Key = "key-very-secret";
 
-    private sealed class Provider(HttpStatusCode status, string body, Exception? failure = null, string? id = null) : HttpMessageHandler
+    private sealed class Provider(HttpStatusCode status, string body, Exception? failure = null, string? id = null, string? errorType = null) : HttpMessageHandler
     {
         public HttpRequestMessage Request = null!;
         public string Body = "";
+        public int Calls;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            Calls++;
             (Request, Body) = (request, await request.Content!.ReadAsStringAsync(ct));
             if (failure is not null) throw failure;
             var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8) };
             if (id is not null) response.Headers.Add("X-Message-Id", id);
+            if (errorType is not null) response.Headers.Add("X-Amzn-ErrorType", errorType);
             return response;
         }
     }
@@ -106,6 +112,63 @@ public sealed class EmailApiTests
     public async Task SendGrid_problems_say_what_to_fix(int status, string body, string expected) =>
         Assert.Contains(expected, await Problem(SendGrid("Global"), new Provider((HttpStatusCode)status, body)));
 
+    private static EmailSettings Postmark(string? stream = null) => new()
+    { Method = EmailMethod.Api, Provider = EmailProvider.Postmark, Secret = Key, From = "Custodia <custodia@example.com>", Stream = stream };
+
+    [Theory]
+    [InlineData(null, "outbound")]
+    [InlineData("asset-reminders", "asset-reminders")]
+    public async Task Postmark_uses_the_stream_and_returns_its_message_id(string? stream, string sentTo)
+    {
+        var provider = new Provider(HttpStatusCode.OK, """{"ErrorCode":0,"Message":"OK","MessageID":"c1d417be","To":"ann@example.com"}""");
+        Assert.Equal("c1d417be", await Send(Postmark(stream), provider));
+        Assert.Equal(("https://api.postmarkapp.com/email", Key), (provider.Request.RequestUri!.AbsoluteUri, provider.Request.Headers.GetValues("X-Postmark-Server-Token").Single()));
+        var sent = JsonDocument.Parse(provider.Body).RootElement;
+        string? Sent(string name) => sent.GetProperty(name).GetString();
+        Assert.Equal((sentTo, "Überfällig", "Line one\nLine two"), (Sent("MessageStream"), Sent("Subject"), Sent("TextBody")));
+        Assert.Contains("ann@example.com", Sent("To"));
+        Assert.Contains("bob@example.com", Sent("To"));
+        Assert.Contains("custodia@example.com", Sent("From"));
+    }
+
+    [Theory]
+    [InlineData(401, """{"ErrorCode":10,"Message":"Request does not contain a valid Server token."}""", "not an account one")]
+    [InlineData(422, """{"ErrorCode":400,"Message":"The 'From' address you supplied is not a Sender Signature on your account."}""", "Verify it")]
+    [InlineData(422, """{"ErrorCode":1235,"Message":"The stream provided does not exist on this server."}""", "no usable stream called outbound")]
+    [InlineData(422, """{"ErrorCode":412,"Message":"Your account is pending approval."}""", "not approved this account")]
+    [InlineData(422, """{"ErrorCode":406,"Message":"Inactive recipient."}""", "blocked a recipient")]
+    [InlineData(422, """{"ErrorCode":300,"Message":"Zero recipients specified"}""", "Zero recipients")]
+    [InlineData(200, """{"ErrorCode":300,"Message":"Invalid email request"}""", "Invalid email request")]
+    [InlineData(200, "<html>a login page</html>", "refused the message (200)")]
+    [InlineData(429, "", "limiting")]
+    [InlineData(503, """{"ErrorCode":100,"Message":"Maintenance"}""", "Try again later")]
+    public async Task Postmark_problems_say_what_to_fix(int status, string body, string expected) =>
+        Assert.Contains(expected, await Problem(Postmark(), new Provider((HttpStatusCode)status, body)));
+
+    [Fact]
+    public void Postmark_over_smtp_uses_the_host_for_its_kind_of_stream_and_hides_the_token()
+    {
+        EmailSettings Smtp(string kind, string? user = null) => (Postmark() with { Method = EmailMethod.Smtp, Region = kind, UserName = user }).Checked();
+        Assert.Equal(("smtp.postmarkapp.com", null, Key), (Smtp("Transactional").Host, Smtp("Transactional").UserName, Smtp("Transactional").LoginName));
+        Assert.Equal("smtp-broadcasts.postmarkapp.com", Smtp("Broadcast").Host);
+        Assert.Null(Smtp("Transactional", Key).UserName); // typed into both boxes
+        Assert.Equal(("access-key", "access-key"), (Smtp("Transactional", "access-key").UserName, Smtp("Transactional", "access-key").LoginName));
+    }
+
+    [Theory]
+    [InlineData(EmailMethod.Smtp, "Broadcast", null)]
+    [InlineData(EmailMethod.Api, null, "broadcast")]
+    public void Reminders_never_go_through_a_broadcast_stream(EmailMethod method, string? kind, string? stream)
+    {
+        var settings = Postmark(stream) with { Method = method, Region = kind };
+        settings.Checked();
+        Assert.Equal("To", Assert.Throws<DomainException>(() => (settings with { To = "it@example.com" }).Checked()).Field);
+    }
+
+    [Fact]
+    public void A_stream_cannot_smuggle_in_another_header() =>
+        Assert.Equal("Stream", Assert.Throws<DomainException>(() => Postmark("a\r\nBcc: x@example.com").Checked()).Field);
+
     [Fact]
     public async Task A_provider_that_cannot_be_reached_or_does_not_answer_is_explained()
     {
@@ -119,4 +182,106 @@ public sealed class EmailApiTests
     [InlineData("Domain", "US", "localhost")]
     public void Bad_mailgun_settings_name_the_field(string field, string region, string domain) =>
         Assert.Equal(field, Assert.Throws<DomainException>(() => (Mailgun(region) with { Domain = domain }).Checked()).Field);
+
+    private static EmailSettings Ses(string region = "ap-southeast-2") => new()
+    { Method = EmailMethod.Api, Provider = EmailProvider.AmazonSes, Region = region, UserName = "test-key-id", Secret = Key, From = "Überwachung <custodia@example.com>" };
+
+    [Theory]
+    [InlineData("ap-southeast-2")]
+    [InlineData("us-east-1")]
+    [InlineData("eu-central-2")]
+    public async Task Amazon_SES_signs_for_the_region(string region)
+    {
+        Environment.SetEnvironmentVariable("AWS_ENDPOINT_URL_SESV2", "https://elsewhere.invalid"); // must be ignored
+        var provider = new Provider(HttpStatusCode.OK, """{"MessageId":"0100-abc"}""");
+        Assert.Equal("0100-abc", await Send(Ses(region) with { ConfigurationSet = "my-set" }, provider));
+        Assert.Equal((HttpMethod.Post, $"https://email.{region}.amazonaws.com/v2/email/outbound-emails"), (provider.Request.Method, provider.Request.RequestUri!.AbsoluteUri));
+        var signed = provider.Request.Headers.GetValues("Authorization").Single();
+        Assert.Contains($"Credential=test-key-id/{DateTime.UtcNow:yyyyMMdd}/{region}/ses/aws4_request", signed);
+        Assert.DoesNotContain(Key, signed + provider.Body);
+        Assert.False(provider.Request.Headers.Contains("X-Amz-Security-Token"));
+        using var json = JsonDocument.Parse(provider.Body);
+        var sent = json.RootElement;
+        Assert.Equal(["Ann <ann@example.com>", "bob@example.com"], sent.GetProperty("Destination").GetProperty("ToAddresses").EnumerateArray().Select(a => a.GetString()!.Replace("\"", "")));
+        Assert.Matches(@"^=\?utf-8\?.+\?= <custodia@example\.com>$", sent.GetProperty("FromEmailAddress").GetString());
+        Assert.Equal("my-set", sent.GetProperty("ConfigurationSetName").GetString());
+        var simple = sent.GetProperty("Content").GetProperty("Simple");
+        Assert.Equal(("Überfällig", "Line one\nLine two"), (simple.GetProperty("Subject").GetProperty("Data").GetString(), simple.GetProperty("Body").GetProperty("Text").GetProperty("Data").GetString()));
+    }
+
+    [Fact]
+    public async Task Amazon_SES_accepts_temporary_keys()
+    {
+        var provider = new Provider(HttpStatusCode.OK, """{"MessageId":"1"}""");
+        await Send(Ses() with { UserName = "ASIATEST", Secret = EmailSettings.WithSession(Key, "session-value") }, provider);
+        Assert.Equal("session-value", provider.Request.Headers.GetValues("X-Amz-Security-Token").Single());
+    }
+
+    [Theory]
+    [InlineData(400, "MessageRejected", "Email address is not verified. The following identities failed the check in region AP-SOUTHEAST-2: bob@example.com", "sandbox")]
+    [InlineData(400, "MailFromDomainNotVerifiedException", "", "MAIL FROM")]
+    [InlineData(404, "NotFoundException", "Configuration set <my-set> does not exist.", "no configuration set called my-set in ap-southeast-2")]
+    [InlineData(403, "AccessDeniedException", "User is not authorized to perform: ses:SendEmail", "needs the ses:SendEmail permission")]
+    [InlineData(403, "ExpiredTokenException", "The security token included in the request is expired", "expired")]
+    [InlineData(403, "UnrecognizedClientException", "The security token included in the request is invalid.", "refused the access key")]
+    [InlineData(403, "InvalidSignatureException", "key-very-secret does not match", "(hidden) does not match")]
+    [InlineData(400, "AccountSuspendedException", "", "stopped this account")]
+    [InlineData(400, "SendingPausedException", "", "stopped this account")]
+    [InlineData(400, "LimitExceededException", "", "limiting")]
+    [InlineData(429, "TooManyRequestsException", "", "limiting")]
+    [InlineData(500, "InternalFailure", "", "Try again later")]
+    [InlineData(400, "BadRequestException", "Missing final '@domain'", "Missing final '@domain'")]
+    public async Task Amazon_SES_problems_say_what_to_fix(int status, string code, string message, string expected)
+    {
+        var provider = new Provider((HttpStatusCode)status, JsonSerializer.Serialize(new { message }), errorType: code);
+        Assert.Contains(expected, await Problem(Ses() with { ConfigurationSet = "my-set" }, provider));
+        Assert.Equal(1, provider.Calls); // never sent twice
+    }
+
+    [Fact]
+    public async Task Amazon_SES_that_does_not_answer_is_not_tried_again()
+    {
+        var slow = new Provider(HttpStatusCode.OK, "", new TaskCanceledException());
+        Assert.Contains("may still have been sent", await Problem(Ses(), slow));
+        var gone = new Provider(HttpStatusCode.OK, "", new HttpRequestException("no route"));
+        Assert.Contains("could not be reached", await Problem(Ses(), gone));
+        Assert.Equal((1, 1), (slow.Calls, gone.Calls));
+    }
+
+    [Fact]
+    public void Amazon_SES_settings_name_the_field_to_fix()
+    {
+        static string? Field(EmailSettings s) => Assert.Throws<DomainException>(s.Checked).Field;
+        Assert.Equal("UserName", Field(Ses() with { UserName = null }));
+        Assert.Equal("Secret", Field(Ses() with { Secret = null }));
+        Assert.Equal("SessionToken", Field(Ses() with { UserName = "ASIATEST" }));
+        Assert.Equal("Region", Field(Ses("mars-north-1")));
+        Assert.Equal("ConfigurationSet", Field(Ses() with { ConfigurationSet = "a b" }));
+        Assert.True((Ses() with { UserName = null, Secret = null }).Checked().UsesServerIdentity);
+    }
+
+    /// <summary>Sends requests for Amazon to a simulator instead, unchanged apart from the address.</summary>
+    private sealed class Redirected(Uri to) : DelegatingHandler(new SocketsHttpHandler())
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            request.RequestUri = new Uri(to, request.RequestUri!.PathAndQuery);
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public async Task Amazon_SES_simulator_accepts_only_a_verified_sender()
+    {
+        await using var moto = new ContainerBuilder("motoserver/moto:5.2.7").WithPortBinding(5000, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(5000).ForPath("/moto-api/"))).Build();
+        await moto.StartAsync(Ct);
+        var address = new Uri($"http://{moto.Hostname}:{moto.GetMappedPublicPort(5000)}");
+        Assert.Contains("Verify the sender", await Problem(Ses(), new Redirected(address)));
+        using var admin = new AmazonSimpleEmailServiceV2Client(new BasicAWSCredentials("test-key-id", Key), new AmazonSimpleEmailServiceV2Config { ServiceURL = address.ToString(), AuthenticationRegion = "ap-southeast-2" });
+        await admin.CreateEmailIdentityAsync(new() { EmailIdentity = "custodia@example.com" }, Ct);
+        Assert.NotEmpty((await Send(Ses(), new Redirected(address)))!);
+        // Verified in Sydney only.
+        Assert.Contains("us-east-1", await Problem(Ses("us-east-1"), new Redirected(address)));
+    }
 }
