@@ -98,7 +98,7 @@ System administrators can set up email and file storage in the desktop or mobile
 ## Email (optional)
 Custodia can send one plain-text email a day about overdue and upcoming work, through your own mail service. With several API servers, only one email is sent. Without email, reminders still appear in the apps.
 
-**Mail services.** Choose Mailgun, SendGrid, Amazon SES, Postmark or another SMTP server in the app. Verify your sending domain with the service first.
+**Mail services.** In the app, open **Server settings**, then **Email**, and choose Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. The app recommends a way to send and asks only for what it needs. Then use **Send a test**. Verify your sending domain with the service first.
 
 The API lists every provider it supports, how it can send through each, and which settings are needed (`emailProviders` in `GET /api/settings`). It refuses any other combination. Settings saved by an earlier version keep working unchanged: the provider shown is worked out from the mail server. Changing the provider, method, server or account always needs the password or secret again.
 

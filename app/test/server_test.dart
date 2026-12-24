@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:custodia/data/session.dart';
 import 'package:custodia/main.dart';
 import 'package:custodia/ui/common.dart';
+import 'package:custodia/ui/email_panel.dart';
 import 'package:flutter/material.dart' hide Page;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
@@ -12,8 +15,15 @@ Session? _session;
 
 Map<String, Object?> settings({bool managed = false}) => {
   'canKeepSecrets': true,
+  'emailProviders': jsonDecode(File('test/email_providers.json').readAsStringSync()), // what the server really sends
   'email': {
-    'version': 3, 'managedByServer': managed, 'method': 'Smtp', 'host': 'smtp.mailgun.org', 'port': 587, 'security': 'StartTls', //
+    'version': 3,
+    'managedByServer': managed,
+    'provider': 'Mailgun',
+    'method': 'Smtp',
+    'host': 'smtp.mailgun.org',
+    'port': 587,
+    'security': 'StartTls', //
     'userName': 'postmaster@example.com', 'hasSecret': true, 'from': 'custodia@example.com', 'to': 'it@example.com', 'hour': 7, 'days': 14,
   },
   'storage': {
@@ -41,6 +51,7 @@ void main() {
     bool managed = false,
     Size size = const Size(1200, 1000),
     Map<String, Object?>? email,
+    bool certificate = false,
   }) async {
     tester.view
       ..physicalSize = size
@@ -53,7 +64,7 @@ void main() {
         {'id': 'r2', 'name': 'System Administrator'},
       ])
       ..replies['GET /api/licence'] = ((_) => {'isValid': true, 'organisation': 'Example'})
-      ..replies['GET /api/settings'] = (_) => {...settings(managed: managed), 'email': ?email};
+      ..replies['GET /api/settings'] = (_) => {...settings(managed: managed), 'email': ?email, 'hasMicrosoftCertificate': certificate};
     final session = sessionFor(server, signedIn);
     await session.start();
     await tester.pumpWidget(CustodiaApp(session: session));
@@ -66,50 +77,242 @@ void main() {
 
   Map<String, dynamic> sent(FakeServer server, String path) => jsonDecode(server.requests.lastWhere((r) => r.url.path == path).body);
 
-  testWidgets('a saved password can be kept for the same service, and is asked for with a new one', (tester) async {
-    final server = await open(tester);
-    expect(find.textContaining('old-bucket'), findsOneWidget);
-    await tester.tap(find.text('Change').first);
+  Future<void> choose(WidgetTester tester, String name) async {
+    await tester.tap(find.text('Set up email').evaluate().isEmpty ? find.text('Change').first : find.text('Set up email'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mailgun'));
+    await tester.tap(find.widgetWithText(SimpleDialogOption, name));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextFormField, 'SMTP password (blank keeps the saved one)'), findsOneWidget);
-    await tester.tap(find.text('Save email settings'));
-    await tester.pumpAndSettle();
-    final put = server.requests.lastWhere((r) => r.method == 'PUT');
-    expect(put.headers['If-Match'], '"3"');
-    expect(
-      sent(server, '/api/settings/email'),
-      allOf(containsPair('host', 'smtp.mailgun.org'), containsPair('secret', null), containsPair('method', 'Smtp')),
-    );
+  }
 
-    await tester.tap(find.text('Change').first);
+  Finder box(String label) => find.widgetWithText(TextFormField, label);
+  Finder pick(String label) => find.widgetWithText(InputDecorator, label);
+
+  Future<void> answer(WidgetTester tester, String label, String choice) async {
+    await tester.ensureVisible(pick(label));
+    await tester.tap(pick(label));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('SendGrid'));
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog).last, matching: find.byType(TextField)), choice);
     await tester.pumpAndSettle();
-    expect(find.text('apikey'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog).last, matching: find.textContaining(choice)).last);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> submit(WidgetTester tester) async {
     await tester.tap(find.text('Save email settings'));
     await tester.pumpAndSettle();
-    expect(find.text('API key is required'), findsOneWidget);
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     _session!.dispose();
+  }
+
+  Map<String, Object?> email(Map<String, Object?> changes) => {...settings()['email'] as Map<String, Object?>, ...changes};
+  final off = email({'method': 'Off', 'provider': null, 'host': null, 'userName': null, 'hasSecret': false, 'from': null, 'to': null});
+
+  testWidgets('settings from before providers keep their way of sending, region and password', (tester) async {
+    final server = await open(tester, email: email({'host': 'smtp.eu.mailgun.org', 'provider': 'Mailgun'}));
+    expect(find.text('Mailgun, SMTP mail server'), findsOneWidget);
+    await choose(tester, 'Mailgun');
+    expect(box('SMTP password (blank keeps the saved one)'), findsOneWidget);
+    expect(find.text('EU'), findsOneWidget);
+    await submit(tester);
+    expect(server.requests.lastWhere((r) => r.method == 'PUT').headers['If-Match'], '"3"');
+    expect(
+      sent(server, '/api/settings/email'),
+      allOf(
+        containsPair('provider', 'Mailgun'),
+        containsPair('method', 'Smtp'),
+        containsPair('region', 'EU'),
+        containsPair('secret', null),
+        containsPair('port', 587),
+      ),
+    );
+    await close(tester);
+  });
+
+  testWidgets('a new set-up starts with the web API, and a typed key never goes to another way of sending', (tester) async {
+    final server = await open(tester, email: off);
+    await choose(tester, 'Mailgun');
+    expect(find.text('Web API (recommended)'), findsOneWidget);
+    expect(box('SMTP user name'), findsNothing);
+    await submit(tester);
+    expect(find.text('Domain sending key is required'), findsOneWidget);
+    await tester.enterText(box('Domain sending key'), 'api-key');
+    await answer(tester, 'Way to send', 'SMTP mail server');
+    expect(box('Domain sending key'), findsNothing);
+    expect(box('Sending domain, such as mg.example.com'), findsNothing);
+    await tester.enterText(box('SMTP user name'), 'postmaster@mg.example.com');
+    await tester.enterText(box('Send from this address'), 'custodia@example.com');
+    await submit(tester);
+    expect(find.text('SMTP password is required'), findsOneWidget);
+    await tester.enterText(box('SMTP password'), 'smtp-password');
+    await tester.enterText(box('Sender name (optional)'), 'Assets, IT');
+    await submit(tester);
+    final put = sent(server, '/api/settings/email');
+    expect(
+      put,
+      allOf(
+        containsPair('secret', 'smtp-password'),
+        containsPair('from', '"Assets, IT" <custodia@example.com>'),
+        containsPair('port', 587),
+      ),
+    );
+    for (final hidden in ['domain', 'connection', 'otherPort', 'fromName']) {
+      expect(put.containsKey(hidden), isFalse, reason: hidden);
+    }
+    await close(tester);
+  });
+
+  testWidgets('another service does not see the saved details, and the port is only asked for when wanted', (tester) async {
+    final server = await open(tester);
+    await choose(tester, 'SendGrid');
+    expect(box('API key'), findsOneWidget);
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('postmaster@example.com')), findsNothing);
+    await answer(tester, 'Way to send', 'SMTP mail server');
+    expect(box('SMTP user name'), findsNothing); // always the same, so the server fills it in
+    expect(pick('Port and encryption'), findsNothing);
+    await tester.tap(find.text('Choose the port and encryption'));
+    await tester.pumpAndSettle();
+    await answer(tester, 'Port and encryption', 'Port 465');
+    await tester.enterText(box('API key'), 'k');
+    await submit(tester);
+    expect(
+      sent(server, '/api/settings/email'),
+      allOf(containsPair('port', 465), containsPair('security', 'SslOnConnect'), containsPair('region', 'Global')),
+    );
+    await close(tester);
+  });
+
+  testWidgets('Amazon asks for a region, and can use the role of the server', (tester) async {
+    final server = await open(tester, email: off);
+    await choose(tester, 'Amazon SES');
+    await tester.enterText(box('Send from this address'), 'custodia@example.com');
+    await submit(tester);
+    expect(find.text('Choose a region'), findsOneWidget);
+    expect(server.requests.where((r) => r.method == 'PUT'), isEmpty);
+    await answer(tester, 'Region', 'Sydney');
+    await submit(tester);
+    expect(
+      sent(server, '/api/settings/email'),
+      allOf(
+        containsPair('region', 'ap-southeast-2'),
+        containsPair('method', 'Api'),
+        containsPair('userName', null),
+        containsPair('secret', null),
+      ),
+    );
+    await close(tester);
   });
 
   testWidgets("Postmark's one token is asked for once, and can be kept", (tester) async {
-    final saved = {...settings()['email'] as Map<String, Object?>, 'host': 'smtp.postmarkapp.com', 'userName': null};
-    final server = await open(tester, email: saved);
-    await tester.tap(find.text('Change').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Postmark'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save email settings'));
-    await tester.pumpAndSettle();
+    final server = await open(tester, email: email({'host': 'smtp.postmarkapp.com', 'userName': null, 'provider': 'Postmark'}));
+    await choose(tester, 'Postmark');
+    await submit(tester);
     expect(
       sent(server, '/api/settings/email'),
-      allOf(containsPair('host', 'smtp.postmarkapp.com'), containsPair('userName', null), containsPair('secret', null)),
+      allOf(containsPair('region', 'Transactional'), containsPair('userName', null), containsPair('secret', null)),
     );
-    await tester.pumpWidget(const SizedBox());
-    _session!.dispose();
+    await close(tester);
+  });
+
+  testWidgets("Microsoft 365 offers the server's certificate only when there is one", (tester) async {
+    final server = await open(tester, email: off);
+    await choose(tester, 'Microsoft 365');
+    expect(find.text('Microsoft Graph (recommended)'), findsOneWidget);
+    expect(find.text("Sign in with the server's certificate"), findsNothing);
+    expect(box('Sender name (optional)'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await close(tester);
+
+    final other = await open(tester, email: off, certificate: true);
+    await choose(tester, 'Microsoft 365');
+    await tester.enterText(box('Directory (tenant) ID'), 'contoso.example.com');
+    await tester.enterText(box('Application (client) ID'), 'app-1');
+    await tester.enterText(box('Client secret'), 'typed by mistake');
+    await tester.enterText(box('Send from this mailbox'), 'custodia@example.com');
+    await tester.tap(find.text("Sign in with the server's certificate"));
+    await tester.pumpAndSettle();
+    expect(box('Client secret'), findsNothing);
+    await submit(tester);
+    final put = sent(other, '/api/settings/email');
+    expect(put, allOf(containsPair('useCertificate', true), containsPair('method', 'Microsoft365')));
+    expect(put.containsKey('secret'), isFalse);
+    expect(server.requests.where((r) => r.method == 'PUT'), isEmpty);
+    await close(tester);
+  });
+
+  testWidgets("the server's reason is shown on its field, and nothing typed is lost", (tester) async {
+    final server = await open(tester);
+    server.replies['PUT /api/settings/email'] = (_) => FakeServer.refuse(422, 'validation', 'Enter the password again.', 'Secret');
+    await choose(tester, 'Another mail server');
+    await tester.enterText(box('Mail server'), 'mail.example.com');
+    await submit(tester);
+    expect(find.text('Enter the password again.'), findsOneWidget);
+    expect(find.text('mail.example.com'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('every service fits a small phone with large text', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await open(tester, email: off, size: const Size(360, 640), certificate: true);
+    for (final name in ['Mailgun', 'SendGrid', 'Amazon SES', 'Postmark', 'Microsoft 365', 'Another mail server']) {
+      await tester.tap(find.text('Set up email'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.widgetWithText(SimpleDialogOption, name));
+      await tester.tap(find.widgetWithText(SimpleDialogOption, name));
+      await tester.pumpAndSettle();
+      if (name != 'Another mail server') await answer(tester, 'Way to send', 'SMTP');
+      expect(tester.takeException(), isNull, reason: name);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }
+    await close(tester);
+  });
+
+  testWidgets('the form works from the keyboard', (tester) async {
+    final server = await open(tester);
+    await choose(tester, 'Mailgun');
+    // Tab to the first choice, open it and leave it, then save with Enter from a text box.
+    for (var i = 0; i < 10 && find.text('Search').evaluate().isEmpty; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(AlertDialog), findsNWidgets(2));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(box('SMTP user name'));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(sent(server, '/api/settings/email')['provider'], 'Mailgun');
+    await close(tester);
+  });
+
+  testWidgets('only a system administrator sees server settings', (tester) async {
+    final server = FakeServer()..permissions = const ['users.manage', 'assets.read'];
+    final session = sessionFor(server, signedIn);
+    await session.start();
+    await tester.pumpWidget(CustodiaApp(session: session));
+    await tester.pumpAndSettle();
+    expect(find.text('Server settings'), findsNothing);
+    expect(server.requests.where((r) => r.url.path == '/api/settings'), isEmpty);
+    _session = session;
+    await close(tester);
+  });
+
+  test('a sender keeps its name and address', () {
+    for (final (from, name, address) in [
+      ('a@example.com', null, 'a@example.com'),
+      ('Custodia <a@example.com>', 'Custodia', 'a@example.com'),
+      (r'"Assets, \"IT\"" <a@example.com>', 'Assets, "IT"', 'a@example.com'),
+    ]) {
+      expect(splitSender(from), (name, address));
+      expect(joinSender(name, address), from);
+    }
   });
 
   testWidgets('a failed test says why', (tester) async {

@@ -429,21 +429,24 @@ Future<bool> confirm(BuildContext context, String title, String detail, String a
 
 /// One input in a [FormDialog]. Keys are the server's field names, so its errors land beside the right input.
 class Ask {
-  const Ask.text(this.key, this.label, {this.initial, this.required = false, this.lines = 1, this.secret = false})
+  const Ask.text(this.key, this.label, {this.initial, this.required = false, this.lines = 1, this.secret = false, this.when})
     : kind = 'text',
       choices = const [];
-  const Ask.number(this.key, this.label, {this.initial, this.required = false})
+  const Ask.number(this.key, this.label, {this.initial, this.required = false, this.when})
     : kind = 'number',
       choices = const [],
       lines = 1,
       secret = false;
-  const Ask.date(this.key, this.label, {this.initial, this.required = false})
+  const Ask.date(this.key, this.label, {this.initial, this.required = false, this.when})
     : kind = 'date',
       choices = const [],
       lines = 1,
       secret = false;
-  const Ask.choice(this.key, this.label, this.choices, {this.initial, this.required = false}) : kind = 'choice', lines = 1, secret = false;
-  const Ask.yes(this.key, this.label, {this.initial = false})
+  const Ask.choice(this.key, this.label, this.choices, {this.initial, this.required = false, this.when})
+    : kind = 'choice',
+      lines = 1,
+      secret = false;
+  const Ask.yes(this.key, this.label, {this.initial = false, this.when})
     : kind = 'yes',
       choices = const [],
       required = false,
@@ -454,6 +457,9 @@ class Ask {
   final bool required, secret;
   final int lines;
   final List<(String, String)> choices;
+
+  /// Shows this only for some answers above it. While hidden it is not saved. Several may share a key, and each keeps its own text.
+  final bool Function(Json above)? when;
 }
 
 /// Asks, then saves. It stays open with the typed values if the server refuses. Returns true once saved.
@@ -482,9 +488,21 @@ class FormDialog extends StatefulWidget {
 
 class _FormDialogState extends State<FormDialog> {
   final _form = GlobalKey<FormState>();
-  late final Json _values = {for (final a in widget.asks) a.key: a.initial};
+  late final _values = {for (final a in widget.asks) a: a.initial};
   ApiError? _error;
   bool _saving = false;
+
+  /// The questions that apply now, and their answers.
+  (List<Ask>, Json) get _shown {
+    final (asks, answers) = (<Ask>[], <String, dynamic>{});
+    for (final a in widget.asks) {
+      if (a.when?.call(answers) ?? true) {
+        asks.add(a);
+        answers[a.key] = _values[a];
+      }
+    }
+    return (asks, answers);
+  }
 
   Future<void> _save() async {
     if (_saving || !_form.currentState!.validate()) return;
@@ -493,7 +511,7 @@ class _FormDialogState extends State<FormDialog> {
       _error = null;
     });
     try {
-      await widget.save({..._values});
+      await widget.save(_shown.$2);
       if (mounted) Navigator.pop(context, true);
     } on ApiError catch (e) {
       if (mounted) {
@@ -512,21 +530,21 @@ class _FormDialogState extends State<FormDialog> {
     'yes' => SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(a.label),
-      value: _values[a.key] == true,
-      onChanged: (v) => setState(() => _values[a.key] = v),
+      value: _values[a] == true,
+      onChanged: (v) => setState(() => _values[a] = v),
     ),
     'date' => DateField(
       label: a.label,
-      value: _values[a.key] as String?,
+      value: _values[a] as String?,
       required: a.required,
-      onChanged: (v) => setState(() => _values[a.key] = v),
+      onChanged: (v) => setState(() => _values[a] = v),
     ),
     'choice' => ChoiceField(
       label: a.label,
-      value: _values[a.key] as String?,
+      value: _values[a] as String?,
       choices: a.choices,
       required: a.required,
-      onChanged: (v) => setState(() => _values[a.key] = v),
+      onChanged: (v) => setState(() => _values[a] = v),
     ),
     _ => TextFormField(
       initialValue: a.initial?.toString(),
@@ -535,7 +553,7 @@ class _FormDialogState extends State<FormDialog> {
       autofocus: a == widget.asks.first,
       decoration: InputDecoration(labelText: a.label, errorText: _errorFor(a)),
       keyboardType: a.kind == 'number' ? const TextInputType.numberWithOptions(decimal: true) : null,
-      onChanged: (v) => _values[a.key] = v.trim().isEmpty
+      onChanged: (v) => _values[a] = v.trim().isEmpty
           ? null
           : a.kind == 'number'
           ? num.tryParse(v.trim())
@@ -553,7 +571,8 @@ class _FormDialogState extends State<FormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final shownAbove = _error != null && !widget.asks.any((a) => (a.kind == 'text' || a.kind == 'number') && _errorFor(a) != null);
+    final asks = _shown.$1;
+    final shownAbove = _error != null && !asks.any((a) => (a.kind == 'text' || a.kind == 'number') && _errorFor(a) != null);
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
@@ -570,7 +589,7 @@ class _FormDialogState extends State<FormDialog> {
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(_error!.message, style: const TextStyle(color: Palette.bad)),
                   ),
-                for (final a in widget.asks) Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: _input(a)),
+                for (final a in asks) Padding(key: ObjectKey(a), padding: const EdgeInsets.symmetric(vertical: 7), child: _input(a)),
               ],
             ),
           ),
