@@ -108,7 +108,7 @@ public sealed class SmtpTests
     private static EmailSettings Hosted(EmailProvider provider, string host, int port, SecureSocketOptions security) => new()
     {
         Method = EmailMethod.Smtp, Provider = provider, Host = host, Port = port, Security = security, From = "custodia@example.com", UserName = "someone", Secret = "the-password",
-        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider switch { EmailProvider.SendGrid => "Global", EmailProvider.Postmark => host.Contains("broadcasts") ? "Broadcast" : "Transactional", _ => "US" },
+        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider switch { EmailProvider.SendGrid => "Global", EmailProvider.AmazonSes => host.Split('.')[1], EmailProvider.Postmark => host.Contains("broadcasts") ? "Broadcast" : "Transactional", _ => "US" },
     };
 
     [Theory]
@@ -116,8 +116,8 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.Mailgun, "smtp.au.mailgun.org", 465, SecureSocketOptions.SslOnConnect)]
     [InlineData(EmailProvider.SendGrid, "smtp.eu.sendgrid.net", 587, SecureSocketOptions.StartTls)]
     [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.amazonaws.com", 2587, SecureSocketOptions.StartTls)]
-    [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.api.aws", 2465, SecureSocketOptions.SslOnConnect)]
-    [InlineData(EmailProvider.AmazonSes, "email-smtp-fips.us-east-1.amazonaws.com", 587, SecureSocketOptions.StartTls)]
+    [InlineData(EmailProvider.AmazonSes, "email-smtp.eu-west-1.amazonaws.com", 2465, SecureSocketOptions.SslOnConnect)]
+    [InlineData(EmailProvider.Custom, "email-smtp-fips.us-east-1.amazonaws.com", 587, SecureSocketOptions.StartTls)]
     [InlineData(EmailProvider.Postmark, "smtp-broadcasts.postmarkapp.com", 2525, SecureSocketOptions.StartTls)]
     public void What_the_provider_documents_is_accepted(EmailProvider provider, string host, int port, SecureSocketOptions security) => Hosted(provider, host, port, security).Checked();
 
@@ -127,15 +127,22 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.amazonaws.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 465, SecureSocketOptions.StartTls, "Security")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 587, SecureSocketOptions.None, "Security")]
-    [InlineData(EmailProvider.AmazonSes, "smtp.sendgrid.net.example.com", 587, SecureSocketOptions.StartTls, "Host")]
-    [InlineData(EmailProvider.AmazonSes, "smtp.sendgrid.net", 587, SecureSocketOptions.StartTls, "Host")]
-    [InlineData(EmailProvider.AmazonSes, "email-smtp.x.amazonaws.com.example.com", 587, SecureSocketOptions.StartTls, "Host")]
+    [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-4.amazonaws.com", 587, SecureSocketOptions.StartTls, "Region")] // Melbourne has the API only
+    [InlineData(EmailProvider.AmazonSes, "email-smtp.x.amazonaws.com.example.com", 587, SecureSocketOptions.StartTls, "Region")]
     public void Anything_else_is_refused_and_names_the_field(EmailProvider provider, string host, int port, SecureSocketOptions security, string field) =>
         Assert.Equal(field, Assert.Throws<DomainException>(() => Hosted(provider, host, port, security).Checked()).Field);
 
     [Fact]
     public void With_regions_a_host_from_the_client_is_ignored() =>
         Assert.Equal("smtp.mailgun.org", Hosted(EmailProvider.Mailgun, "evil.example.com", 587, SecureSocketOptions.StartTls).Checked().Host);
+
+    [Fact]
+    public void An_AWS_secret_is_not_taken_for_an_SMTP_password()
+    {
+        var ses = Hosted(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.amazonaws.com", 587, SecureSocketOptions.StartTls);
+        Assert.Equal("Secret", Assert.Throws<DomainException>(() => (ses with { Secret = new string('a', 40) }).Checked()).Field);
+        Assert.Equal("email-smtp.ap-southeast-2.amazonaws.com", (ses with { Secret = new string('B', 44) }).Checked().Host);
+    }
 
     [Fact]
     public void An_upgrade_does_not_refuse_settings_saved_before() =>

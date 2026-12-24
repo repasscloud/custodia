@@ -151,7 +151,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal((provider, "Smtp", host, true), (email.Provider, email.Method, email.Host, email.HasSecret));
         // Both an older and a newer app can change something else and keep the password.
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 8 }, 1)).Status);
-        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider switch { "SendGrid" => "Global", "Postmark" => "Transactional", _ => "US" } }, 2)).Status);
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider switch { "SendGrid" => "Global", "Postmark" => "Transactional", "AmazonSes" => "ap-southeast-2", _ => "US" } }, 2)).Status);
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 3)).Status);
         Assert.True((await Get()).Email.HasSecret);
     }
@@ -183,6 +183,26 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
 
         await Restart(new() { ["Reminders:Host"] = "smtp.postmarkapp.com", ["Reminders:From"] = "a@example.com", ["Reminders:UserName"] = Password, ["Reminders:Password"] = Password });
         Assert.Null((await Get()).Email.UserName);
+    }
+
+    [Fact]
+    public async Task Amazon_SES_keeps_both_secrets_hidden_and_can_change_to_a_role()
+    {
+        const string Session = "session-token-value";
+        var keys = new EmailSettingsInput("Api", Provider: "AmazonSes", Region: "ap-southeast-2", UserName: "ASIATEST", Secret: Password, SessionToken: Session, From: "custodia@example.com", ConfigurationSet: "my-set");
+        Assert.Equal(204, (await Put("email", keys, 0)).Status);
+        await using var db = api.Database.Open();
+        var row = await db.ServerSettings.AsNoTracking().SingleAsync(Ct);
+        var everything = JsonSerializer.Serialize(await Get()) + row.Values + row.Secret + string.Join("\n", await db.AuditEvents.Where(a => a.RecordId == row.Id).Select(a => a.ChangesJson).ToListAsync(Ct));
+        Assert.DoesNotContain(Password, everything);
+        Assert.DoesNotContain(Session, everything);
+        Assert.Equal(("ASIATEST", "my-set", true), ((await Get()).Email.UserName, (await Get()).Email.ConfigurationSet, (await Get()).Email.HasSecret));
+
+        Assert.Equal(204, (await Put("email", keys with { Secret = null, SessionToken = null, Hour = 9 }, 1)).Status); // keeps both
+        Assert.Equal(422, (await Put("email", keys with { Secret = null }, 2)).Status); // a new session needs its own secret
+        Assert.Equal(422, (await Put("email", keys with { Secret = null, SessionToken = null, Region = "us-east-1" }, 2)).Status);
+        Assert.Equal(204, (await Put("email", keys with { UserName = null, Secret = null, SessionToken = null, Region = "us-east-1" }, 2)).Status);
+        Assert.Equal((null, "us-east-1", false), ((await Get()).Email.UserName, (await Get()).Email.Region, (await Get()).Email.HasSecret));
     }
 
     [Fact]

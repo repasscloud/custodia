@@ -97,7 +97,7 @@ System administrators can set up email and file storage in the desktop or mobile
 ## Email (optional)
 Custodia can send one plain-text email a day about overdue and upcoming work, through your own mail service. With several API servers, only one email is sent. Without email, reminders still appear in the apps.
 
-**Mail services.** Choose Mailgun, SendGrid, Amazon SES, Postmark or another SMTP server in the app. For Amazon SES, change the region in the server name and use SMTP credentials, not AWS access keys. Verify your sending domain with the service first.
+**Mail services.** Choose Mailgun, SendGrid, Amazon SES, Postmark or another SMTP server in the app. Verify your sending domain with the service first.
 
 The API lists every provider it supports, how it can send through each, and which settings are needed (`emailProviders` in `GET /api/settings`). It refuses any other combination. Settings saved by an earlier version keep working unchanged: the provider shown is worked out from the mail server. Changing the provider, method, server or account always needs the password or secret again.
 
@@ -107,13 +107,19 @@ The API lists every provider it supports, how it can send through each, and whic
 
 **Postmark's API.** Recommended over SMTP. Verify a sender address or domain in Postmark, then copy the **server API token** (not the account token). Email goes through the `outbound` stream unless you enter another transactional stream's ID. Over SMTP, enter the same token once, or a stream's own access key and secret key. Reminders are never sent through a broadcast stream.
 
+**Amazon SES's API.** Recommended over SMTP. Choose the AWS region where you verified the sender: identities, limits and SMTP passwords all belong to one region. While your account is in the SES sandbox, every recipient must be verified too.
+- **On AWS,** leave the access key blank and give the server a role. Custodia uses the identity its host provides.
+- **Elsewhere,** enter an access key ID and secret. For temporary keys, enter the session token as well. Email stops when they expire, so a role is better.
+- **Permission:** allow only `ses:SendEmail` on your verified identity, and on the configuration set if you enter one.
+- **SMTP:** make SMTP credentials in the SES console for the same region. AWS secret access keys do not work and are refused. Some regions, such as Melbourne, have the API only.
+
 **SMTP ports and encryption.** Use port 587 with STARTTLS unless your network blocks it. Custodia stops if the server offers no encryption or its certificate is not valid, and that check cannot be turned off.
 
 | Service | STARTTLS | TLS from the start | Other server names |
 | --- | --- | --- | --- |
 | Mailgun | 587, 2525, 25 | 465 | Set by the region: US, EU or AU |
 | SendGrid | 587, 2525, 25 | 465 | Set by the region: Global or EU |
-| Amazon SES | 587, 2587, 25 | 465, 2465 | `email-smtp.<region>.amazonaws.com` |
+| Amazon SES | 587, 2587, 25 | 465, 2465 | Set by the AWS region |
 | Postmark | 587, 2525, 25 | Not offered | Set by the kind of stream |
 
 - With a named service, only its own servers and these ports are accepted, so its password cannot go elsewhere.

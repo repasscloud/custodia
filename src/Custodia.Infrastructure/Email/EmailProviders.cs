@@ -22,6 +22,17 @@ public static partial class EmailProviders
 {
     public const string Broadcast = "Broadcast";
     private static readonly string[] Everywhere = ["to", "hour", "days"];
+    // From docs.aws.amazon.com/general/latest/gr/ses.html. Several regions have the API but no SMTP.
+    private static readonly string[] AmazonSmtp =
+    [
+        "us-east-1", "us-east-2", "us-west-1", "us-west-2", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+        "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3", "sa-east-1", "us-gov-east-1", "us-gov-west-1",
+    ];
+    private static readonly string[] AmazonApiOnly =
+    [
+        "af-south-1", "ap-east-2", "ap-south-2", "ap-southeast-3", "ap-southeast-4", "ap-southeast-5", "ap-southeast-6", "ap-southeast-7", "ca-west-1",
+        "eu-central-2", "eu-south-1", "eu-south-2", "il-central-1", "me-south-1", "mx-central-1",
+    ];
 
     /// <summary>In the order to offer them, with each provider's recommended method first.</summary>
     public static readonly IReadOnlyList<EmailRoute> Routes =
@@ -34,7 +45,11 @@ public static partial class EmailProviders
             Regions: [new("Global", "api.sendgrid.com"), new("EU", "api.eu.sendgrid.com")]),
         WithFixedUser(Regional(Hosted(EmailProvider.SendGrid, "smtp.sendgrid.net", [587, 2525, 25], [465]),
             new("Global", "smtp.sendgrid.net"), new("EU", "smtp.eu.sendgrid.net")), "apikey"),
-        Hosted(EmailProvider.AmazonSes, "email-smtp.us-east-1.amazonaws.com", [587, 2587, 25], [465, 2465]),
+        // Without keys, the server uses the identity its host gives it.
+        new(EmailProvider.AmazonSes, EmailMethod.Api, ["region", "from"], ["userName", "secret", "sessionToken", "configurationSet", .. Everywhere],
+            Regions: [.. AmazonSmtp.Concat(AmazonApiOnly).Select(r => new EmailRegion(r, $"email.{r}.amazonaws.com"))]),
+        Regional(Hosted(EmailProvider.AmazonSes, "email-smtp.us-east-1.amazonaws.com", [587, 2587, 25], [465, 2465]),
+            [.. AmazonSmtp.Select(r => new EmailRegion(r, $"email-smtp.{r}.amazonaws.com"))]),
         new(EmailProvider.Postmark, EmailMethod.Api, ["secret", "from"], ["stream", .. Everywhere], "api.postmarkapp.com"),
         // Not regions, but the same idea: the kind of stream decides the host. The user name is only for a stream's own access key.
         Optional(Regional(Hosted(EmailProvider.Postmark, "smtp.postmarkapp.com", [587, 2525, 25], []),
