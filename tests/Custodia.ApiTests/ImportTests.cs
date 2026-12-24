@@ -222,6 +222,31 @@ public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
     }
 
     [Fact]
+    public async Task Undo_does_not_empty_a_field_that_has_become_required()
+    {
+        var input = new CustomFieldInput($"Owner {_p}", "Text");
+        var field = (await (await _admin.PostAsJsonAsync("/api/custom-fields", input, Ct)).Content.ReadFromJsonAsync<CustomFieldDto>(Ct))!;
+        var first = await Upload("Tag,Name,Category\n{p}1,Van,Things\n");
+        await Run(first, "commit", Suggested(first));
+        var second = await Upload("Tag,Owner {p}\n{p}1,Sam\n");
+        await Run(second, "commit", Suggested(second));
+        async Task Require(bool required, int version)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/custom-fields/{field.Id}") { Content = JsonContent.Create(input with { IsRequired = required }) };
+            request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+            (await _admin.SendAsync(request, Ct)).EnsureSuccessStatusCode();
+        }
+
+        await Require(true, field.Version);
+        var refused = await _admin.PostAsync($"/api/imports/{second.Id}/undo", null, Ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains("is required", await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Contains((await Get("1")).Fields, f => f.Value == "Sam");
+        await Require(false, field.Version + 1); // other tests share this register
+        Assert.Equal(1, (await Undo(second)).Restored);
+    }
+
+    [Fact]
     public async Task Undo_does_not_take_back_a_unique_value_that_another_asset_now_has()
     {
         await _admin.PostAsJsonAsync("/api/custom-fields", new CustomFieldInput($"Rego {_p}", "Text", IsUnique: true), Ct);

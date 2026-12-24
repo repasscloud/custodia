@@ -108,6 +108,7 @@ public sealed partial class AssetImporter
             Old(nameof(a.LocationId), a.LocationId), Old(nameof(a.DepartmentId), a.DepartmentId), Old(nameof(a.CustodianId), a.CustodianId),
             Old(nameof(a.ParentId), a.ParentId), Old(nameof(a.PurchaseDate), a.PurchaseDate), Old(nameof(a.PurchasePrice), a.PurchasePrice),
             Old(nameof(a.Currency), a.Currency), Old(nameof(a.SupplierId), a.SupplierId), Old(nameof(a.WarrantyExpiry), a.WarrantyExpiry),
-            fields.Count == 0 ? null : fields, "Import undone"), scope, ct, values);
+            // Null would skip the check for required fields, which removing a value above can break.
+            before.Keys.Any(k => k.StartsWith(FieldPrefix, StringComparison.Ordinal)) ? fields : null, "Import undone"), scope, ct, values);
     }
 }
