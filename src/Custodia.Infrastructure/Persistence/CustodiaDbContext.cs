@@ -66,6 +66,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<MaintenanceJob> MaintenanceJobs => Set<MaintenanceJob>();
     public DbSet<ReminderEmail> ReminderEmails => Set<ReminderEmail>();
     public DbSet<Seat> Seats => Set<Seat>();
+    public DbSet<DirectorySync> DirectorySyncs => Set<DirectorySync>();
     public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -137,6 +138,8 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.Property(p => p.Name).HasMaxLength(200);
             e.Property(p => p.Email).HasMaxLength(320);
             e.Property(p => p.ExternalId).HasMaxLength(100);
+            e.Property(p => p.DirectoryId).HasMaxLength(100);
+            e.HasIndex(p => new { p.OrganisationId, p.DirectoryId }).IsUnique();
             e.HasIndex(p => new { p.OrganisationId, p.Name });
             e.HasIndex(p => new { p.OrganisationId, p.ExternalId });
             Reference<Person, Department>(e, nameof(Person.DepartmentId));
@@ -316,6 +319,13 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
         {
             e.HasIndex(r => new { r.OrganisationId, r.Day }).IsUnique();
             Reference<ReminderEmail, Organisation>(e, nameof(ReminderEmail.OrganisationId));
+        });
+        model.Entity<DirectorySync>(e =>
+        {
+            e.Property(s => s.Problem).HasMaxLength(500);
+            e.HasIndex(s => new { s.OrganisationId, s.Day }).IsUnique();
+            e.HasIndex(s => s.StartedAt);
+            Reference<DirectorySync, Organisation>(e, nameof(DirectorySync.OrganisationId));
         });
         model.Entity<ServerSetting>(e =>
         {

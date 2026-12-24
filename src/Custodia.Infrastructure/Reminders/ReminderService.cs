@@ -23,6 +23,8 @@ public sealed class ReminderService(CustodiaDbContext db, OrganisationCalendar c
         var found = new List<ReminderDto>();
         found.AddRange(await (from p in db.MaintenancePlans join a in assets on p.AssetId equals a.Id where p.IsActive && p.NextDue <= until orderby p.NextDue
                               select new ReminderDto("Maintenance", p.Id, a.Id, a.Tag, p.Name + ": " + a.Name, p.NextDue, p.NextDue < today)).Take(MaxPerType).ToListAsync(ct));
+        found.AddRange(await (from a in assets join p in db.People on a.CustodianId equals p.Id where !p.IsActive orderby p.Name, a.Tag
+                              select new ReminderDto("Leaver", a.Id, a.Id, a.Tag, "Still held by " + p.Name + ", who is inactive: " + a.Name, today, true)).Take(MaxPerType).ToListAsync(ct));
         // A warranty that has ended needs no action, so only upcoming ones are listed.
         found.AddRange(await assets.Where(a => a.WarrantyExpiry >= today && a.WarrantyExpiry <= until).OrderBy(a => a.WarrantyExpiry)
             .Select(a => new ReminderDto("Warranty", a.Id, a.Id, a.Tag, "Warranty ends: " + a.Name, a.WarrantyExpiry!.Value, false)).Take(MaxPerType).ToListAsync(ct));
@@ -33,7 +35,8 @@ public sealed class ReminderService(CustodiaDbContext db, OrganisationCalendar c
         found.AddRange(await (from c in db.Checklists join p in people on c.PersonId equals p.Id
                               where c.Status == ChecklistStatus.Open && c.Due != null && c.Due <= until orderby c.Due
                               select new ReminderDto("Checklist", c.Id, null, null, c.Title, c.Due!.Value, c.Due < today)).Take(MaxPerType).ToListAsync(ct));
-        return [.. found.OrderBy(r => r.Due).ThenBy(r => r.Title, StringComparer.Ordinal)];
+        // Leavers have no due date of their own, so they come first rather than below everything already overdue.
+        return [.. found.OrderByDescending(r => r.Type == "Leaver").ThenBy(r => r.Due).ThenBy(r => r.Title, StringComparer.Ordinal)];
     }
 }
 
@@ -61,7 +64,7 @@ public sealed class ReminderDigest(CustodiaDbContext db, ReminderService reminde
         const int shown = 100;
         var text = new StringBuilder($"{organisation}\n\n");
         foreach (var item in due.Take(shown))
-            text.Append(CultureInfo.InvariantCulture, $"{(item.IsOverdue ? "OVERDUE " : "")}{item.Due:yyyy-MM-dd}  {item.AssetTag}  {item.Title}\n");
+            text.Append(CultureInfo.InvariantCulture, $"{(item.Type == "Leaver" ? "LEFT " : item.IsOverdue ? "OVERDUE " : "")}{item.Due:yyyy-MM-dd}  {item.AssetTag}  {item.Title}\n");
         if (due.Count > shown) text.Append(CultureInfo.InvariantCulture, $"\n...and {due.Count - shown} more. Open Custodia to see them all.\n");
         return text.ToString();
     }

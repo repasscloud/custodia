@@ -7,6 +7,8 @@ using Custodia.Domain.Common;
 using Custodia.Infrastructure.Access;
 using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Email;
+using Custodia.Infrastructure.Microsoft365;
+using Custodia.Infrastructure.People;
 using Custodia.Infrastructure.Persistence;
 using Custodia.Infrastructure.Settings;
 using Custodia.Infrastructure.Storage;
@@ -27,6 +29,7 @@ public static class SettingsEndpoints
         settings.MapPut("/storage", SaveStorage);
         // It decides who gets which role, so it needs the right to manage users as well.
         settings.MapPut("/sso", SaveSso).Requires(Permissions.UsersManage);
+        settings.MapPut("/directory", SaveDirectory);
         settings.MapPost("/storage/test", async (FileStorage storage, CancellationToken ct) =>
         {
             await FileStorage.TestAsync(await storage.CurrentAsync(ct), ct);
@@ -34,7 +37,7 @@ public static class SettingsEndpoints
         });
     }
 
-    private static async Task<ServerSettingsDto> Get(SettingsStore store, StorageSettings server, ISecretProtector secrets, CancellationToken ct)
+    private static async Task<ServerSettingsDto> Get(SettingsStore store, StorageSettings server, ISecretProtector secrets, CustodiaDbContext db, CancellationToken ct)
     {
         // Read once, so the version always belongs to the values shown with it.
         var savedEmail = await store.SavedEmailAsync(ct);
@@ -42,6 +45,7 @@ public static class SettingsEndpoints
         var saved = await store.SavedStorageAsync(ct);
         var bucket = server.IsManaged ? server.S3 : saved.Value?.Current;
         var sso = await store.SavedSsoAsync(ct);
+        var (people, last) = (await store.SavedDirectoryAsync(ct), await db.DirectorySyncs.AsNoTracking().OrderByDescending(s => s.StartedAt).FirstOrDefaultAsync(ct));
         var on = sso.Value ?? new SsoSettings();
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,
@@ -50,7 +54,9 @@ public static class SettingsEndpoints
             new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
                 bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older),
             new(sso.Version, on.Enabled, Text(on.Name), Text(on.Authority), Text(on.ClientId), on.Secret is not null, on.Scopes, on.GroupsClaim, Text(on.PublicUrl),
-                sso.Value is null ? null : on.RedirectUrl, on.SessionHours, [.. on.Groups.Select(g => new SsoGroupDto(g.Group, g.Name, g.RoleId, g.DepartmentId))]));
+                sso.Value is null ? null : on.RedirectUrl, on.SessionHours, [.. on.Groups.Select(g => new SsoGroupDto(g.Group, g.Name, g.RoleId, g.DepartmentId))]),
+            new(people.Version, people.Value?.TenantId, people.Value?.ClientId, people.Value?.Secret is not null, people.Value?.Daily ?? false,
+                [.. (people.Value?.Groups ?? []).Select(g => new DirectoryGroupDto(g.Id, g.Name))], last is null ? null : DirectoryEndpoints.Describe(last)));
     }
 
     private static async Task<IResult> SaveEmail(EmailSettingsInput input, HttpRequest http, SettingsStore store, CurrentUserContext current, CancellationToken ct)
@@ -132,6 +138,26 @@ public static class SettingsEndpoints
             throw new DomainException("A group has a role or department that no longer exists.", "Groups");
         // Turning it off must work even while the provider is down.
         if (settings.Enabled) await provider.DiscoverAsync(settings, ct, again: true);
+        await store.SaveAsync(current.OrganisationId, settings, old.Version, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SaveDirectory(DirectorySettingsInput input, HttpRequest http, SettingsStore store, MicrosoftGraph graph, CurrentUserContext current, CancellationToken ct)
+    {
+        DirectoryEndpoints.RequireWholeOrganisation(current);
+        var old = await store.SavedDirectoryAsync(ct);
+        http.RequireMatch(old.Version);
+        var settings = new DirectorySettings
+        {
+            TenantId = Text(input.TenantId) ?? "", ClientId = Text(input.ClientId) ?? "", Secret = Text(input.Secret), Daily = input.Daily,
+            Groups = [.. (input.Groups ?? []).DistinctBy(g => g.Id).Select(g => new DirectoryGroup(g.Id ?? "", Text(g.Name) ?? ""))],
+        };
+        var typed = settings.Secret is not null;
+        if (!typed && old.Value is { Secret: not null } before)
+            settings = settings with { Secret = (before.TenantId, before.ClientId) == (settings.TenantId, settings.ClientId) ? before.Secret
+                : throw new DomainException("Enter the client secret again, because the directory or application changed.", "Secret") };
+        settings.Checked();
+        if (typed) await graph.GroupsAsync(settings.App(), null, ct); // proves the details and the permission before they are saved
         await store.SaveAsync(current.OrganisationId, settings, old.Version, ct);
         return Results.NoContent();
     }

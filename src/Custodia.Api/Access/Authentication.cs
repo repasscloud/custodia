@@ -19,7 +19,9 @@ public sealed class CurrentUserContext : IActor
     public UserSession? Session { get; set; }
 
     public Guid? Id => User?.Id;
-    public string Name => User?.DisplayName ?? "Anonymous";
+    public string Name => User?.DisplayName ?? ActsAs ?? "Anonymous";
+    /// <summary>For work the server does by itself.</summary>
+    public string? ActsAs { get; set; }
     public string Source { get; set; } = "api";
     public User Required => User ?? throw new ApiException(401, "unauthorised", "Sign in to continue.");
     public Guid OrganisationId => Required.OrganisationId;

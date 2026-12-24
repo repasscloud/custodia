@@ -99,6 +99,9 @@ extension type Person(Json j) {
   String? get externalId => j['externalId'];
   String? get departmentId => j['departmentId'];
   bool get isActive => j['isActive'];
+
+  /// Kept up to date from Entra ID. Missing on older servers and in a standalone register.
+  bool get fromDirectory => j['fromDirectory'] == true;
 }
 
 extension type HistoryEntry(Json j) {

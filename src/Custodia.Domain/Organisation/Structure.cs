@@ -74,6 +74,8 @@ public sealed class Person : MutableEntity
     public string? Email { get; private set; }
     /// <summary>The customer's own employee or student number.</summary>
     public string? ExternalId { get; private set; }
+    /// <summary>The directory's permanent ID, for people imported from it.</summary>
+    public string? DirectoryId { get; private set; }
     public Guid? DepartmentId { get; private set; }
     public bool IsActive { get; set; } = true;
 
@@ -84,4 +86,6 @@ public sealed class Person : MutableEntity
         ExternalId = Guard.Optional(externalId, "External ID", 100);
         DepartmentId = departmentId;
     }
+
+    public void LinkToDirectory(string id) => DirectoryId = Guard.Required(id, "Directory ID", 100);
 }

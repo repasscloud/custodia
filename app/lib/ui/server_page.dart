@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' hide Page;
 
 import '../data/api.dart';
 import 'common.dart';
+import 'directory_panel.dart';
 import 'sso_panel.dart';
 import 'table.dart';
 import 'theme.dart';
@@ -48,6 +49,7 @@ class ServerPage extends StatelessWidget {
           _Storage(settings['storage'], reload),
           const SizedBox(height: 14),
           SsoPanel(settings['singleSignOn'], reload),
+          if (settings['directory'] != null) ...[const SizedBox(height: 14), DirectoryPanel(settings['directory'], reload)],
         ],
       ),
     ),

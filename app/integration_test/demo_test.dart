@@ -9,6 +9,7 @@ import 'package:custodia/ui/common.dart';
 import 'package:custodia/ui/import_page.dart';
 import 'package:custodia/ui/photos.dart';
 import 'package:custodia/ui/stocktakes_page.dart';
+import 'package:custodia/ui/table.dart';
 import 'package:custodia/ui/theme.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart' hide Page;
@@ -38,7 +39,11 @@ void main() {
       for (var i = 0; i < milliseconds ~/ 100; i++) {
         await tester.pump(const Duration(milliseconds: 100));
         // Moves on early once nothing is moving or loading, after long enough for a search to start and be answered.
-        if (i >= 6 && !tester.binding.hasScheduledFrame && find.byType(CircularProgressIndicator).evaluate().isEmpty) return;
+        if (i >= (Platform.isAndroid ? 15 : 6) &&
+            !tester.binding.hasScheduledFrame &&
+            find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+          return;
+        }
       }
     }
 
@@ -71,7 +76,10 @@ void main() {
     await tester.enterText(find.byType(TextField).last, password);
     await picture('sign-in');
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-    await settle(3000);
+    // An emulator can take several seconds to answer.
+    for (var i = 0; i < 20 && session.stage != Stage.ready; i++) {
+      await settle(1000);
+    }
     expect(session.stage, Stage.ready);
     await picture('home');
     final phone = find.byType(NavigationBar).evaluate().isNotEmpty;
@@ -193,7 +201,7 @@ void main() {
     await settle();
     await row(find.byType(TagLabel).last, 'loan');
     await go('Checklists');
-    await row(find.byType(ProgressBar), 'checklist');
+    await row(phone ? find.byType(CompactRow) : find.byType(ProgressBar), 'checklist');
     await tester.tap(find.text('Kits'));
     await settle();
     expect(find.text('New office employee'), findsOneWidget);
@@ -202,7 +210,7 @@ void main() {
     await tester.tap(find.text('Plans'));
     await settle(2000);
     await picture('plans');
-    await row(find.byType(TagLabel).last, 'plan');
+    await row(phone ? find.byType(CompactRow) : find.byType(TagLabel).last, 'plan');
 
     for (final page in ['Reports', 'Import', 'Setup', 'Users and seats']) {
       await go(page);
@@ -223,6 +231,26 @@ void main() {
     await tester.drag(find.text('File storage'), const Offset(0, -600));
     await settle();
     await picture('sso');
+    if (find.text('Preview import').evaluate().isNotEmpty) {
+      await tester.ensureVisible(find.text('Preview import'));
+      await settle();
+      await picture('directory');
+      await tester.tap(find.text('Choose groups'));
+      await settle(1500);
+      await picture('directory-groups');
+      await tester.tap(find.text('Cancel'));
+      await settle();
+      await tester.tap(find.text('Preview import'));
+      await settle(2500);
+      expect(find.textContaining('people found'), findsOneWidget);
+      await picture('directory-preview');
+      final import = find.textContaining(RegExp(r'^Import \d'));
+      await tester.tap(import.evaluate().isEmpty ? find.text('Close') : import);
+      await settle(3000);
+      expect(find.text('Preview import'), findsOneWidget);
+      await tester.drag(find.text('People from Entra ID'), const Offset(0, 900));
+      await settle();
+    }
     await tester.drag(find.text('Single sign-on'), const Offset(0, 900));
     await settle();
     await tester.tap(find.text('Set up email'));
