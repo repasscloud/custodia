@@ -258,9 +258,18 @@ public sealed class MaintenanceTests(ApiFixture api) : IClassFixture<ApiFixture>
         Assert.False(May());
         now += TimeSpan.FromHours(1);
         Assert.True(May());
+        Fail(Failure.Temporary, TimeSpan.FromHours(30));
+        // Neither a new day nor another hour for reminders shortens what the service asked for.
+        (day, settings) = (day.AddDays(1), settings with { Hour = 5 });
+        Assert.False(May());
+        now += TimeSpan.FromHours(29);
+        Assert.False(May());
+        now += TimeSpan.FromHours(1);
+        Assert.True(May());
         Fail(Failure.Temporary, TimeSpan.MaxValue);
+        Assert.False(May());
 
-        settings = settings with { Host = "b" };
+        settings = settings with { Host = "b" }; // another service, which asked for nothing
         Assert.True(May());
         Fail(Failure.Refused);
         now += TimeSpan.FromHours(10);

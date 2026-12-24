@@ -242,6 +242,7 @@ class EmailPanel extends StatelessWidget {
           'provider': choice['provider'],
           'method': method['method'],
           'from': joinSender(v['fromName'], v['from']),
+          if (v.containsKey('replyTo')) 'replyTo': v['replyTo'] ?? '', // null would keep the saved one
         });
       },
     )) {

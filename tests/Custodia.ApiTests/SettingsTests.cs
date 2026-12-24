@@ -335,7 +335,10 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal(204, (await Put("email", Mailgun with { Provider = "Mailgun", Region = "US", ReplyTo = "help@example.com" }, 0)).Status);
         Assert.Equal(204, (await Put("email", Mailgun with { Secret = null, Hour = 9 }, 1)).Status);
         Assert.Equal(("help@example.com", 9), ((await Get()).Email.ReplyTo, (await Get()).Email.Hour));
+        // This one knows about providers, but not about replies.
         Assert.Equal(204, (await Put("email", Mailgun with { Provider = "Mailgun", Region = "US", Secret = null }, 2)).Status);
+        Assert.Equal("help@example.com", (await Get()).Email.ReplyTo);
+        Assert.Equal(204, (await Put("email", Mailgun with { Provider = "Mailgun", Region = "US", Secret = null, ReplyTo = "" }, 3)).Status);
         Assert.Null((await Get()).Email.ReplyTo);
     }
 

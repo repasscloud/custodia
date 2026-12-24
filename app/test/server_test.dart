@@ -335,6 +335,10 @@ void main() {
     await tester.enterText(box('Send replies to (optional)'), 'desk@example.com');
     await submit(tester);
     expect(sent(server, '/api/settings/email')['replyTo'], 'desk@example.com');
+    await choose(tester, 'Mailgun');
+    await tester.enterText(box('Send replies to (optional)'), '');
+    await submit(tester);
+    expect(sent(server, '/api/settings/email')['replyTo'], ''); // null would keep the saved one
     server.replies['POST /api/settings/email/test'] = (_) =>
         http.Response(jsonEncode({'delivery': 'Accepted', 'messageId': 'abc.123'}), 200);
     await tester.tap(find.text('Send a test'));

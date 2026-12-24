@@ -79,7 +79,7 @@ public static class SettingsEndpoints
                 _ => throw new DomainException("Encryption must be StartTls, SslOnConnect or None.", "Security"),
             },
             UserName = Text(input.UserName), TenantId = Text(input.TenantId), ClientId = Text(input.ClientId),
-            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), ReplyTo = Text(input.ReplyTo), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(), Stream = Text(input.Stream), ConfigurationSet = Text(input.ConfigurationSet), UseCertificate = input.UseCertificate,
+            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), ReplyTo = input.ReplyTo is null ? old.Value?.ReplyTo : Text(input.ReplyTo), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(), Stream = Text(input.Stream), ConfigurationSet = Text(input.ConfigurationSet), UseCertificate = input.UseCertificate,
         }.WithHost();
         settings = Kept(settings, old.Value);
         if (settings.UseCertificate && !microsoft.HasCertificate)
@@ -104,7 +104,7 @@ public static class SettingsEndpoints
             || !string.Equals(settings.Host, saved.Host, StringComparison.OrdinalIgnoreCase) ? settings
         : (settings with
         {
-            Provider = saved.Provider, Region = saved.Region, Domain = saved.Domain, Stream = saved.Stream, ReplyTo = settings.ReplyTo ?? saved.ReplyTo, TenantId = settings.TenantId ?? saved.TenantId, ClientId = settings.ClientId ?? saved.ClientId,
+            Provider = saved.Provider, Region = saved.Region, Domain = saved.Domain, Stream = saved.Stream, TenantId = settings.TenantId ?? saved.TenantId, ClientId = settings.ClientId ?? saved.ClientId,
             UseCertificate = saved.UseCertificate && settings.Secret is null,
         }).WithHost();
 

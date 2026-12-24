@@ -62,6 +62,7 @@ public sealed record EmailRegionDto(string Region, string Host);
 /// <param name="Secret">The SMTP password, API key or client secret. Blank keeps the saved one, if the server and account are unchanged.</param>
 /// <param name="UseCertificate">For Microsoft 365: sign in with the server's certificate. No secret is needed.</param>
 /// <param name="SessionToken">Only with temporary AWS keys, and sent together with their secret.</param>
+/// <param name="ReplyTo">Left out keeps the saved one, because older apps do not know it. Empty clears it.</param>
 public sealed record EmailSettingsInput(string Method, string? Host = null, int? Port = null, string? Security = null, string? UserName = null,
     string? TenantId = null, string? ClientId = null, string? Secret = null, string? From = null, string? To = null, int? Hour = null, int? Days = null, string? Provider = null,
     string? Region = null, string? Domain = null, string? Stream = null, string? ConfigurationSet = null, string? SessionToken = null, bool UseCertificate = false, string? ReplyTo = null);
