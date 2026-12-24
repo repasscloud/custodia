@@ -60,7 +60,7 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static readonly byte[] Pdf = [.. "%PDF-1.7 stored"u8];
 
-    private static async Task<Guid> NewAsset(HttpClient admin)
+    internal static async Task<Guid> NewAsset(HttpClient admin)
     {
         var category = await (await admin.PostAsJsonAsync("/api/categories", new NodeInput("C" + Guid.NewGuid().ToString("N")), Ct)).Content.ReadFromJsonAsync<NodeDto>(Ct);
         var status = (await admin.GetFromJsonAsync<List<StatusDto>>("/api/statuses", Ct))!.Single(s => s.Name == "Available").Id;
@@ -71,14 +71,14 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
     private static Task<HttpResponseMessage> Send(HttpClient client, Guid asset) => client.PostAsync($"/api/assets/{asset}/attachments",
         new MultipartFormDataContent { { new ByteArrayContent(Pdf), "file", "a.pdf" }, { new StringContent("Document"), "kind" } }, Ct);
 
-    private static async Task<Guid> Upload(HttpClient client, Guid asset)
+    internal static async Task<Guid> Upload(HttpClient client, Guid asset)
     {
         var response = await Send(client, asset);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
         return (await response.Content.ReadFromJsonAsync<AttachmentDto>(Ct))!.Id;
     }
 
-    private static Task<HttpResponseMessage> Get(HttpClient client, Guid id) => client.GetAsync($"/api/attachments/{id}/content", Ct);
+    internal static Task<HttpResponseMessage> Get(HttpClient client, Guid id) => client.GetAsync($"/api/attachments/{id}/content", Ct);
 
     private static async Task Refused(HttpResponseMessage response)
     {

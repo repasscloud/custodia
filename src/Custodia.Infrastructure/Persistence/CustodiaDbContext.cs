@@ -12,6 +12,7 @@ using Custodia.Domain.Licensing;
 using Custodia.Domain.Maintenance;
 using Custodia.Domain.Organisation;
 using Custodia.Domain.Reporting;
+using Custodia.Domain.Settings;
 using Custodia.Domain.Stocktakes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -64,6 +65,7 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
     public DbSet<MaintenanceJob> MaintenanceJobs => Set<MaintenanceJob>();
     public DbSet<ReminderEmail> ReminderEmails => Set<ReminderEmail>();
     public DbSet<Seat> Seats => Set<Seat>();
+    public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
@@ -299,6 +301,12 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             e.HasIndex(r => new { r.OrganisationId, r.Day }).IsUnique();
             Reference<ReminderEmail, Organisation>(e, nameof(ReminderEmail.OrganisationId));
         });
+        model.Entity<ServerSetting>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(60);
+            e.HasIndex(s => new { s.OrganisationId, s.Name }).IsUnique();
+            Reference<ServerSetting, Organisation>(e, nameof(ServerSetting.OrganisationId));
+        });
         model.Entity<Seat>(e =>
         {
             e.HasKey(s => s.UserId);
@@ -390,8 +398,8 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
             var (before, after) = (isNew ? null : property.OriginalValue, property.CurrentValue);
             // Compared by value because setting a whole entity to Modified flags every property.
             if (property.Metadata.GetValueComparer().Equals(before, after)) continue;
-            // The history shows that a password changed, never the hash.
-            changes[name] = name == nameof(User.PasswordHash) ? ["(hidden)", "(hidden)"] : [Text(before), Text(after)];
+            // The history shows that a password changed, never the hash or the encrypted secret.
+            changes[name] = name is nameof(User.PasswordHash) or nameof(ServerSetting.Secret) ? ["(hidden)", "(hidden)"] : [Text(before), Text(after)];
         }
         return changes;
     }

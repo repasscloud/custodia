@@ -57,7 +57,7 @@ public static class ImportEndpoints
         var sheet = SpreadsheetReader.Read(buffer.ToArray());
         var (targets, suggested) = await importer.SuggestAsync(sheet, ct);
 
-        var files = storage.Current;
+        var files = await storage.CurrentAsync(ct);
         var job = new ImportJob(x.Current.OrganisationId, file.FileName, x.Current.Required.Id, x.Now, files.Location);
         buffer.Position = 0;
         await files.SaveAsync(job.StorageKey, buffer, ct);
@@ -83,7 +83,7 @@ public static class ImportEndpoints
                 : throw new DomainException("This import has already been completed.");
 
         using var buffer = new MemoryStream();
-        await using (var stored = await storage.At(job.StoredIn).OpenAsync(job.StorageKey, ct)) await stored.CopyToAsync(buffer, ct);
+        await using (var stored = await (await storage.AtAsync(job.StoredIn, ct)).OpenAsync(job.StorageKey, ct)) await stored.CopyToAsync(buffer, ct);
         var sheet = SpreadsheetReader.Read(buffer.ToArray());
         var scope = await x.ScopeAsync(ct);
         x.Current.Source = job.AuditSource;

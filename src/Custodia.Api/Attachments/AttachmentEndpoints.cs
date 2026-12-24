@@ -66,7 +66,7 @@ public static class AttachmentEndpoints
         await file.CopyToAsync(buffer, ct);
         var clean = await UploadInspector.InspectAsync(buffer.ToArray(), ct);
 
-        var files = storage.Current;
+        var files = await storage.CurrentAsync(ct);
         var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
         if (clean.ContentType == "image/jpeg") name = Path.ChangeExtension(name, ".jpg");
         var attachment = new Attachment(asset.OrganisationId, assetId, upload, name, clean.ContentType, clean.Content.Length,
@@ -100,7 +100,7 @@ public static class AttachmentEndpoints
         var attachment = await LoadAsync(id, x, ct);
         if (thumbnail && !attachment.HasThumbnail) throw ApiException.NotFound("Thumbnail");
         Stream stream;
-        try { stream = await storage.At(attachment.StoredIn).OpenAsync(thumbnail ? attachment.ThumbnailKey : attachment.StorageKey, ct); }
+        try { stream = await (await storage.AtAsync(attachment.StoredIn, ct)).OpenAsync(thumbnail ? attachment.ThumbnailKey : attachment.StorageKey, ct); }
         catch (IOException) { throw ApiException.NotFound("The stored file"); }
         response.Headers.XContentTypeOptions = "nosniff";
         response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
@@ -151,7 +151,7 @@ public static class AttachmentEndpoints
     private static async Task RemoveFiles(FileStorage storage, Attachment attachment)
     {
         foreach (var key in new[] { attachment.StorageKey, attachment.ThumbnailKey })
-            try { await storage.At(attachment.StoredIn).DeleteAsync(key, CancellationToken.None); }
+            try { await (await storage.AtAsync(attachment.StoredIn, CancellationToken.None)).DeleteAsync(key, CancellationToken.None); }
             catch (Exception e) when (e is IOException or StorageException) { /* An unreferenced file is only wasted space. */ }
     }
 }

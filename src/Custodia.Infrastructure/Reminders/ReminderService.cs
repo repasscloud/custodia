@@ -4,12 +4,9 @@ using Custodia.Contracts;
 using Custodia.Domain.Custody;
 using Custodia.Domain.Maintenance;
 using Custodia.Infrastructure.Assets;
+using Custodia.Infrastructure.Email;
 using Custodia.Infrastructure.Persistence;
-using MailKit.Net.Smtp;
-using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using MimeKit;
 
 namespace Custodia.Infrastructure.Reminders;
 
@@ -40,57 +37,12 @@ public sealed class ReminderService(CustodiaDbContext db, OrganisationCalendar c
     }
 }
 
-public sealed record SmtpSettings
-{
-    public string? Host { get; init; }
-    public int Port { get; init; } = 587;
-    /// <summary>StartTls (default), SslOnConnect, or None for a trusted relay on the same network.</summary>
-    public SecureSocketOptions Security { get; init; } = SecureSocketOptions.StartTls;
-    public string? UserName { get; init; }
-    public string? Password { get; init; }
-    public string? From { get; init; }
-    public string? To { get; init; }
-    public int Hour { get; init; } = 7;
-    public int Days { get; init; } = 14;
-
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Host) && !string.IsNullOrWhiteSpace(From) && !string.IsNullOrWhiteSpace(To);
-    public static SmtpSettings Read(IConfiguration configuration)
-    {
-        var c = configuration.GetSection("Reminders");
-        int Number(string key, int fallback, int max) => c[key] is not { Length: > 0 } text ? fallback
-            : int.TryParse(text, CultureInfo.InvariantCulture, out var n) && n >= 0 && n <= max ? n : throw new InvalidOperationException($"Reminders:{key} must be a number from 0 to {max}.");
-        return new()
-        {
-            Host = c["Host"], From = c["From"], To = c["To"], UserName = c["UserName"], Password = c["Password"],
-            Port = Number("Port", 587, 65535), Hour = Number("Hour", 7, 23), Days = Number("Days", 14, 366),
-            Security = c["Security"] is { Length: > 0 } text ? Enum.Parse<SecureSocketOptions>(text, ignoreCase: true) : SecureSocketOptions.StartTls,
-        };
-    }
-}
-
-public interface IEmailSender { Task SendAsync(string subject, string text, CancellationToken ct); }
-
-/// <summary>Uses only the customer's own mail server.</summary>
-public sealed class SmtpEmailSender(SmtpSettings settings) : IEmailSender
-{
-    public async Task SendAsync(string subject, string text, CancellationToken ct)
-    {
-        var message = new MimeMessage { Subject = subject, Body = new TextPart("plain") { Text = text } };
-        message.From.Add(MailboxAddress.Parse(settings.From!));
-        message.To.AddRange(InternetAddressList.Parse(settings.To!));
-        using var client = new SmtpClient { Timeout = 30_000 };
-        await client.ConnectAsync(settings.Host!, settings.Port, settings.Security, ct);
-        if (!string.IsNullOrEmpty(settings.UserName)) await client.AuthenticateAsync(settings.UserName, settings.Password ?? "", ct);
-        await client.SendAsync(new SmtpSendRequest(message), ct);
-        await client.DisconnectAsync(true, ct);
-    }
-}
-
-public sealed class ReminderDigest(CustodiaDbContext db, ReminderService reminders, OrganisationCalendar calendar, IEmailSender sender, SmtpSettings settings, TimeProvider clock)
+public sealed class ReminderDigest(CustodiaDbContext db, ReminderService reminders, OrganisationCalendar calendar, IEmailSender sender, TimeProvider clock)
 {
     /// <summary>Sends today's email once, however many servers run. Returns false if there was nothing to do.</summary>
-    public async Task<bool> SendAsync(CancellationToken ct)
+    public async Task<bool> SendAsync(EmailSettings settings, CancellationToken ct)
     {
+        if (!settings.SendsReminders) return false;
         var organisation = await db.Organisations.AsNoTracking().FirstOrDefaultAsync(ct);
         if (organisation is null || await db.ReminderEmails.AnyAsync(r => r.OrganisationId == organisation.Id && r.Day == calendar.Today, ct)) return false;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -99,7 +51,7 @@ public sealed class ReminderDigest(CustodiaDbContext db, ReminderService reminde
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) { return false; }
         var due = await reminders.DueAsync(new AssetScope(organisation.Id, null), settings.Days, ct);
-        if (due.Count > 0) await sender.SendAsync($"Custodia: {due.Count(d => d.IsOverdue)} overdue, {due.Count(d => !d.IsOverdue)} coming up", Text(organisation.Name, due), ct);
+        if (due.Count > 0) await sender.SendAsync(settings, settings.To!, $"Custodia: {due.Count(d => d.IsOverdue)} overdue, {due.Count(d => !d.IsOverdue)} coming up", Text(organisation.Name, due), ct);
         await transaction.CommitAsync(ct);
         return due.Count > 0;
     }

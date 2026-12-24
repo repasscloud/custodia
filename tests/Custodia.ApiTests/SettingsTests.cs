@@ -1,0 +1,248 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Custodia.Contracts;
+using Custodia.Domain.Common;
+using Custodia.Infrastructure.Email;
+using Custodia.Infrastructure.Microsoft365;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace Custodia.ApiTests;
+
+public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<ApiFixture>, IClassFixture<S3Server>, IAsyncLifetime
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private const string Password = "a-very-secret-password";
+    private HttpClient _admin = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await Restart([]);
+        await using var db = api.Database.Open();
+        await db.ServerSettings.ExecuteDeleteAsync(Ct);
+    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private async Task Restart(Dictionary<string, string> settings)
+    {
+        await api.RestartAsync(settings);
+        _admin = await api.As("System Administrator");
+    }
+
+    private async Task<ServerSettingsDto> Get()
+    {
+        var text = await _admin.GetStringAsync("/api/settings", Ct);
+        Assert.DoesNotContain(Password, text);
+        Assert.DoesNotContain(S3Server.Secret, text);
+        return JsonSerializer.Deserialize<ServerSettingsDto>(text, JsonSerializerOptions.Web)!;
+    }
+
+    private async Task<(int Status, string Body)> Put(string what, object input, int version)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/settings/{what}") { Content = JsonContent.Create(input) };
+        request.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{version}\""));
+        var response = await _admin.SendAsync(request, Ct);
+        return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    private static readonly EmailSettingsInput Mailgun = new("Smtp", "smtp.mailgun.org", UserName: "postmaster@example.com", Secret: Password, From: "custodia@example.com", To: "it@example.com");
+
+    [Fact]
+    public async Task Email_settings_hide_the_password_and_never_send_it_somewhere_new()
+    {
+        Assert.Equal(("Off", 0, true), ((await Get()).Email.Method, (await Get()).Email.Version, (await Get()).CanKeepSecrets));
+        Assert.Equal(204, (await Put("email", Mailgun, 0)).Status);
+        var email = (await Get()).Email;
+        Assert.Equal(("Smtp", "smtp.mailgun.org", 587, true, 1), (email.Method, email.Host, email.Port, email.HasSecret, email.Version));
+
+        // Leaving the password blank keeps it, but only for the same server and account.
+        Assert.Equal(204, (await Put("email", Mailgun with { Secret = null, Hour = 9 }, 1)).Status);
+        Assert.True((await Get()).Email.HasSecret);
+        foreach (var moved in new[] { Mailgun with { Host = "evil.example.com" }, Mailgun with { UserName = "other" }, Mailgun with { Port = 2525 }, Mailgun with { Security = "SslOnConnect" } })
+        {
+            var (status, body) = await Put("email", moved with { Secret = null }, 2);
+            Assert.Equal(422, status);
+            Assert.Contains("again", body);
+        }
+        Assert.Equal(409, (await Put("email", Mailgun, 1)).Status);
+
+        await using var db = api.Database.Open();
+        var row = await db.ServerSettings.AsNoTracking().SingleAsync(Ct);
+        Assert.DoesNotContain(Password, row.Values + row.Secret);
+        var audit = string.Join("\n", await db.AuditEvents.Where(a => a.RecordId == row.Id).Select(a => a.ChangesJson).ToListAsync(Ct));
+        Assert.Contains("(hidden)", audit);
+        Assert.Contains("smtp.mailgun.org", audit);
+        Assert.DoesNotContain(Password, audit);
+        Assert.DoesNotContain(row.Secret!, audit);
+    }
+
+    [Theory]
+    [InlineData("From", "not an address", "StartTls")]
+    [InlineData("Security", "custodia@example.com", "None")]
+    [InlineData("Security", "custodia@example.com", "Whatever")]
+    public async Task Unsafe_email_settings_are_refused(string field, string from, string security)
+    {
+        var (status, body) = await Put("email", Mailgun with { From = from, Security = security }, 0);
+        Assert.Equal(422, status);
+        Assert.Contains($"\"field\":\"{field}\"", body);
+    }
+
+    [Fact]
+    public async Task Test_email_arrives_and_a_failure_is_explained()
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await _admin.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest("me@example.com"), Ct)).StatusCode);
+        using (var server = new MailServer())
+        {
+            Assert.Equal(204, (await Put("email", new EmailSettingsInput("Smtp", "127.0.0.1", server.Port, "None", From: "custodia@example.com"), 0)).Status);
+            Assert.Equal(HttpStatusCode.NoContent, (await _admin.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest("me@example.com"), Ct)).StatusCode);
+            Assert.Contains("RCPT TO:<me@example.com>", await server.Received);
+        }
+        var failed = await _admin.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest("me@example.com"), Ct);
+        Assert.Contains("could not be reached", await failed.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Storage_is_tried_before_it_is_saved_and_older_buckets_stay_readable()
+    {
+        var (first, second) = (await s3.NewBucket(), await s3.NewBucket());
+        var input = new StorageSettingsInput("S3", first, Endpoint: s3.Address, AccessKey: S3Server.Key, SecretKey: "wrong", AllowHttp: true);
+        Assert.Equal(503, (await Put("storage", input, 0)).Status);
+        Assert.Equal(422, (await Put("storage", input with { AllowHttp = false }, 0)).Status);
+        Assert.Equal(422, (await Put("storage", input with { SecretKey = null }, 0)).Status);
+        Assert.Equal("Folder", (await Get()).Storage.Kind);
+
+        Assert.Equal(204, (await Put("storage", input with { SecretKey = S3Server.Secret }, 0)).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await _admin.PostAsync("/api/settings/storage/test", null, Ct)).StatusCode);
+        Assert.Empty(await s3.Files(first)); // the test cleans up after itself
+        var asset = await StorageTests.NewAsset(_admin);
+        var stored = await StorageTests.Upload(_admin, asset);
+        Assert.Equal([$"attachments/{stored:N}"], await s3.Files(first));
+
+        // The same keys at another bucket must be typed again.
+        Assert.Equal(422, (await Put("storage", input with { Bucket = second, SecretKey = null }, 1)).Status);
+        Assert.Equal(204, (await Put("storage", input with { Bucket = second, SecretKey = S3Server.Secret }, 1)).Status);
+        Assert.Equal([first], (await Get()).Storage.Older);
+        Assert.Equal(HttpStatusCode.OK, (await StorageTests.Get(_admin, stored)).StatusCode);
+        Assert.Equal(204, (await Put("storage", new StorageSettingsInput("Folder"), 2)).Status);
+        await Restart([]); // the saved settings and key survive a restart
+        Assert.Equal(HttpStatusCode.OK, (await StorageTests.Get(_admin, stored)).StatusCode);
+
+        // Without the encryption key the secret is gone, and Custodia says what to do.
+        await Restart(new() { ["Secrets:KeyPath"] = Path.Combine(api.Files, "other-keys") });
+        Assert.Contains("Enter it again", await (await StorageTests.Get(_admin, stored)).Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Settings_in_the_environment_take_priority()
+    {
+        Assert.Equal(204, (await Put("email", Mailgun, 0)).Status);
+        await Restart(new() { ["Reminders:Host"] = "mail.internal", ["Reminders:From"] = "a@example.com", ["Storage:Provider"] = "FileSystem", ["Secrets:KeyPath"] = "" });
+        var settings = await Get();
+        Assert.Equal((true, "mail.internal", true, false), (settings.Email.ManagedByServer, settings.Email.Host, settings.Storage.ManagedByServer, settings.CanKeepSecrets));
+        Assert.Equal(422, (await Put("email", Mailgun, 1)).Status);
+        Assert.Equal(422, (await Put("storage", new StorageSettingsInput("Folder"), 0)).Status);
+    }
+
+    [Fact]
+    public async Task Only_one_of_several_changes_made_at_once_is_kept()
+    {
+        for (var version = 0; version < 6; version++)
+        {
+            var results = await Task.WhenAll(Enumerable.Range(1, 6).Select(day => Put("email", Mailgun with { Days = version * 10 + day }, version)));
+            Assert.Equal([204, 409, 409, 409, 409, 409], results.Select(r => r.Status).Order());
+            var kept = Array.FindIndex(results, r => r.Status == 204) + 1;
+            Assert.Equal((version + 1, version * 10 + kept), ((await Get()).Email.Version, (await Get()).Email.Days));
+        }
+    }
+
+    [Fact]
+    public async Task Settings_read_during_a_change_come_with_their_own_version()
+    {
+        Assert.Equal(204, (await Put("email", Mailgun with { Days = 1 }, 0)).Status);
+        using var done = new CancellationTokenSource();
+        var readers = Enumerable.Range(0, 4).Select(async _ =>
+        {
+            var seen = new List<(int Version, int Days)>();
+            while (!done.IsCancellationRequested) { var email = (await Get()).Email; seen.Add((email.Version, email.Days)); }
+            return seen;
+        }).ToList();
+        for (var version = 1; version < 60; version++) Assert.Equal(204, (await Put("email", Mailgun with { Days = version + 1 }, version)).Status);
+        await done.CancelAsync();
+        var all = (await Task.WhenAll(readers)).SelectMany(r => r).ToList();
+        Assert.True(all.Distinct().Count() > 5, "The reads did not overlap the changes.");
+        Assert.All(all, read => Assert.Equal(read.Version, read.Days)); // each change set the days to its own version
+    }
+
+    [Fact]
+    public async Task A_server_without_a_key_folder_refuses_passwords()
+    {
+        await Restart(new() { ["Secrets:KeyPath"] = "" });
+        var (status, body) = await Put("email", Mailgun, 0);
+        Assert.Equal(422, status);
+        Assert.Contains("Secrets__KeyPath", body);
+    }
+
+    [Fact]
+    public async Task Only_system_administrators_may_see_or_change_settings()
+    {
+        var other = await api.As("Asset Administrator");
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync("/api/settings", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PutAsJsonAsync("/api/settings/email", Mailgun, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsync("/api/settings/storage/test", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.Anonymous().GetAsync("/api/settings", Ct)).StatusCode);
+    }
+
+    private sealed class Microsoft(params (HttpStatusCode, string)[] replies) : HttpMessageHandler
+    {
+        public List<(string Url, string Body, string? Authorization)> Calls { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls.Add((request.RequestUri!.AbsoluteUri, await request.Content!.ReadAsStringAsync(ct), request.Headers.Authorization?.ToString()));
+            var (status, body) = replies[Calls.Count - 1];
+            return new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private static readonly EmailSettings Microsoft365 = new EmailSettings
+    {
+        Method = EmailMethod.Microsoft365, TenantId = "contoso.example.com", ClientId = "11111111-2222-3333-4444-555555555555", Secret = Password, From = "custodia@example.com",
+    }.Checked();
+
+    private static Task Send(HttpMessageHandler handler) =>
+        new EmailSender(new MicrosoftGraph(new HttpClient(handler), new ConfigurationBuilder().Build())).SendAsync(Microsoft365, "a@example.com, b@example.com", "Hello", "Text", Ct);
+
+    [Fact]
+    public async Task Microsoft_365_email_signs_in_as_the_app_and_sends_from_the_mailbox()
+    {
+        var microsoft = new Microsoft((HttpStatusCode.OK, """{"access_token":"tok"}"""), (HttpStatusCode.Accepted, ""));
+        await Send(microsoft);
+        Assert.Equal("https://login.microsoftonline.com/contoso.example.com/oauth2/v2.0/token", microsoft.Calls[0].Url);
+        Assert.Contains("grant_type=client_credentials", microsoft.Calls[0].Body);
+        Assert.Equal(("https://graph.microsoft.com/v1.0/users/custodia%40example.com/sendMail", "Bearer tok"), (microsoft.Calls[1].Url, microsoft.Calls[1].Authorization));
+        var message = JsonDocument.Parse(microsoft.Calls[1].Body).RootElement.GetProperty("message");
+        Assert.Equal(["a@example.com", "b@example.com"], message.GetProperty("toRecipients").EnumerateArray().Select(r => r.GetProperty("emailAddress").GetProperty("address").GetString()!));
+    }
+
+    [Theory]
+    [InlineData("expired", 401, """{"error":"invalid_client","error_description":"AADSTS7000222: The provided client secret keys are expired."}""")]
+    [InlineData("not its ID", 401, """{"error":"invalid_client","error_description":"AADSTS7000215: Invalid client secret provided."}""")]
+    [InlineData("no details", 502, "<html>bad gateway</html>")]
+    public async Task Microsoft_sign_in_problems_say_what_to_fix(string expected, int status, string body)
+    {
+        var e = await Assert.ThrowsAsync<IntegrationException>(() => Send(new Microsoft(((HttpStatusCode)status, body))));
+        Assert.Contains(expected, e.Message);
+        Assert.DoesNotContain(Password, e.ToString());
+    }
+
+    [Fact]
+    public async Task Missing_microsoft_permission_is_explained()
+    {
+        var e = await Assert.ThrowsAsync<IntegrationException>(() => Send(new Microsoft((HttpStatusCode.OK, """{"access_token":"tok"}"""),
+            (HttpStatusCode.Forbidden, """{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"""))));
+        Assert.Contains("ErrorAccessDenied", e.Message);
+    }
+}

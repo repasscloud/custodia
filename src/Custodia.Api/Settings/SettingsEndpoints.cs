@@ -1,0 +1,106 @@
+using Custodia.Api.Access;
+using Custodia.Api.Http;
+using Custodia.Api.Licensing;
+using Custodia.Contracts;
+using Custodia.Domain.Access;
+using Custodia.Domain.Common;
+using Custodia.Infrastructure.Assets;
+using Custodia.Infrastructure.Email;
+using Custodia.Infrastructure.Settings;
+using Custodia.Infrastructure.Storage;
+using MailKit.Security;
+using MimeKit;
+
+namespace Custodia.Api.Settings;
+
+public static class SettingsEndpoints
+{
+    public static void MapSettings(this IEndpointRouteBuilder app)
+    {
+        var settings = app.MapGroup("/api/settings").WithTags("Server settings").Requires(Permissions.SystemManage).WithoutSeat();
+        settings.MapGet("/", Get);
+        settings.MapPut("/email", SaveEmail);
+        settings.MapPost("/email/test", TestEmail);
+        settings.MapPut("/storage", SaveStorage);
+        settings.MapPost("/storage/test", async (FileStorage storage, CancellationToken ct) =>
+        {
+            await FileStorage.TestAsync(await storage.CurrentAsync(ct), ct);
+            return Results.NoContent();
+        });
+    }
+
+    private static async Task<ServerSettingsDto> Get(SettingsStore store, StorageSettings server, ISecretProtector secrets, CancellationToken ct)
+    {
+        // Read once, so the version always belongs to the values shown with it.
+        var savedEmail = await store.SavedEmailAsync(ct);
+        var email = store.InUse(savedEmail);
+        var saved = await store.SavedStorageAsync(ct);
+        var bucket = server.IsManaged ? server.S3 : saved.Value?.Current;
+        var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
+        return new(secrets.IsAvailable,
+            new(savedEmail.Version, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
+                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days),
+            new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
+                bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older));
+    }
+
+    private static async Task<IResult> SaveEmail(EmailSettingsInput input, HttpRequest http, SettingsStore store, CurrentUserContext current, CancellationToken ct)
+    {
+        if (store.EmailIsManaged) throw Managed("Email");
+        var old = await store.SavedEmailAsync(ct);
+        http.RequireMatch(old.Version);
+        var settings = new EmailSettings
+        {
+            Method = AssetWriter.ParseEnum<EmailMethod>(input.Method, "Method"), Host = Text(input.Host), Port = input.Port ?? 587,
+            Security = input.Security switch
+            {
+                null or "" or "StartTls" => SecureSocketOptions.StartTls, "SslOnConnect" => SecureSocketOptions.SslOnConnect, "None" => SecureSocketOptions.None,
+                _ => throw new DomainException("Encryption must be StartTls, SslOnConnect or None.", "Security"),
+            },
+            UserName = Text(input.UserName), TenantId = Text(input.TenantId), ClientId = Text(input.ClientId),
+            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14,
+        };
+        if (settings.Secret is null && old.Value is { Secret: not null } before)
+        {
+            if (settings.SameAccount(before)) settings = settings with { Secret = before.Secret };
+            else if (settings.UserName is not null || settings.Method == EmailMethod.Microsoft365)
+                throw new DomainException("Enter the password or secret again, because the server or account changed.", "Secret");
+        }
+        await store.SaveAsync(current.OrganisationId, settings.Checked(), old.Version, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> TestEmail(EmailTestRequest request, SettingsStore store, IEmailSender sender, CancellationToken ct)
+    {
+        if (!MailboxAddress.TryParse(request.To ?? "", out var to)) throw new DomainException("Enter an email address.", "To");
+        await sender.SendAsync(await store.EmailAsync(ct), to.Address, "Custodia test email", "Email from Custodia works. This message was sent from the server settings page.", ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SaveStorage(StorageSettingsInput input, HttpRequest http, SettingsStore store, StorageSettings server, FileStorage storage,
+        CurrentUserContext current, CancellationToken ct)
+    {
+        if (server.IsManaged) throw Managed("File storage");
+        var old = await store.SavedStorageAsync(ct);
+        http.RequireMatch(old.Version);
+        var known = (old.Value?.Older ?? []).Concat(old.Value?.Current is { } was ? [was] : []).ToList();
+        S3Settings? bucket = null;
+        if (input.Kind == "S3")
+        {
+            bucket = new(Text(input.Bucket) ?? "", Text(input.Region), Text(input.Endpoint), Text(input.Prefix), Text(input.AccessKey), Text(input.SecretKey), input.PathStyle, input.AllowHttp);
+            if (bucket is { AccessKey: not null, SecretKey: null })
+                bucket = bucket with { SecretKey = known.FirstOrDefault(k => k.Location == bucket.Location && k.AccessKey == bucket.AccessKey)?.SecretKey
+                    ?? throw new DomainException("Enter the secret key.", "SecretKey") };
+            try { bucket.Checked(); }
+            catch (StorageException e) { throw new DomainException(e.Message); }
+        }
+        else if (input.Kind != "Folder") throw new DomainException("Storage must be Folder or S3.", "Kind");
+        // Tried first: saving storage that does not work would stop every upload.
+        await FileStorage.TestAsync(storage.Open(bucket), ct);
+        await store.SaveAsync(current.OrganisationId, new SavedStorage(bucket, [.. known.Where(k => k.Location != bucket?.Location)]), old.Version, ct);
+        return Results.NoContent();
+    }
+
+    private static DomainException Managed(string what) => new($"{what} is set in the server's own configuration. Change it there.");
+    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

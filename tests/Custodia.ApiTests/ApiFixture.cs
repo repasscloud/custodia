@@ -49,7 +49,6 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
 
     private WebApplicationFactory<Program> Start() => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
-            foreach (var (key, value) in Settings) b.UseSetting(key, value);
             b.UseSetting("Database:Provider", Database.Provider);
             b.UseSetting("Database:ConnectionString", Database.Connection);
             b.UseSetting("Sessions:SignInsPerMinute", "10000");
@@ -57,6 +56,8 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
             b.UseSetting("Licence:FilePath", _licencePath);
             b.UseSetting("Storage:RootPath", Files);
             b.UseSetting("Reports:RootPath", Reports);
+            b.UseSetting("Secrets:KeyPath", Path.Combine(Files, "keys"));
+            foreach (var (key, value) in Settings) b.UseSetting(key, value);
             b.ConfigureTestServices(s => s.AddSingleton(new LicenceVerifier([TestLicences.Key])));
         });
 
