@@ -1,37 +1,74 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Custodia.ApiTests;
 
-/// <summary>Accepts one message over a real connection and keeps everything the client said.</summary>
+/// <summary>A small mail server on this computer. It takes one connection and keeps what it is sent.</summary>
 public sealed class MailServer : IDisposable
 {
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     public int Port { get; }
     public Task<string> Received { get; }
 
-    public MailServer()
+    /// <param name="certificate">Offers encryption. Without one, the server has none.</param>
+    /// <param name="fromStart">Encrypts from the first byte instead of offering STARTTLS.</param>
+    public MailServer(X509Certificate2? certificate = null, bool fromStart = false)
     {
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         Received = Task.Run(async () =>
         {
-            using var client = await _listener.AcceptTcpClientAsync();
-            using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
-            await using var writer = new StreamWriter(client.GetStream()) { AutoFlush = true, NewLine = "\r\n" };
             var all = new StringBuilder();
-            await writer.WriteLineAsync("220 test");
-            for (var inBody = false; await reader.ReadLineAsync() is { } line;)
+            using var client = await _listener.AcceptTcpClientAsync();
+            Stream stream = client.GetStream();
+            async Task Encrypt()
             {
-                all.AppendLine(line);
-                if (inBody) { if (line == ".") { inBody = false; await writer.WriteLineAsync("250 ok"); } }
-                else if (line == "DATA") { inBody = true; await writer.WriteLineAsync("354 go"); }
-                else if (line == "QUIT") { await writer.WriteLineAsync("221 bye"); break; }
-                else await writer.WriteLineAsync("250 ok");
+                var secure = new SslStream(stream);
+                await secure.AuthenticateAsServerAsync(certificate!);
+                stream = secure;
+                all.AppendLine("(encrypted)");
             }
+            // Read byte by byte: a buffering reader would swallow the start of the encrypted part.
+            async Task<string?> Line()
+            {
+                var bytes = new List<byte>();
+                var one = new byte[1];
+                while (await stream.ReadAsync(one) == 1) { if (one[0] == '\n') return Encoding.UTF8.GetString([.. bytes]).TrimEnd('\r'); bytes.Add(one[0]); }
+                return null;
+            }
+            async Task Say(string text) => await stream.WriteAsync(Encoding.UTF8.GetBytes(text + "\r\n"));
+            try
+            {
+                if (fromStart) await Encrypt();
+                await Say("220 test");
+                for (var inBody = false; await Line() is { } line;)
+                {
+                    all.AppendLine(line);
+                    if (inBody) { if (line == ".") { inBody = false; await Say("250 ok"); } }
+                    else if (line.StartsWith("EHLO", StringComparison.Ordinal) && certificate is not null) await Say(stream is SslStream ? "250-test\r\n250 AUTH PLAIN" : "250-test\r\n250 STARTTLS");
+                    else if (line == "STARTTLS") { await Say("220 go"); await Encrypt(); }
+                    else if (line.StartsWith("AUTH", StringComparison.Ordinal)) await Say("235 ok");
+                    else if (line == "DATA") { inBody = true; await Say("354 go"); }
+                    else if (line == "QUIT") { await Say("221 bye"); break; }
+                    else await Say("250 ok");
+                }
+            }
+            catch (Exception e) when (e is IOException or System.Security.Authentication.AuthenticationException) { /* the client gave up, which some tests expect */ }
             return all.ToString();
         });
+    }
+
+    /// <summary>One that no computer trusts.</summary>
+    public static X509Certificate2 NewCertificate()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var made = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null); // Windows needs the key loaded this way
     }
 
     public void Dispose() => _listener.Dispose();

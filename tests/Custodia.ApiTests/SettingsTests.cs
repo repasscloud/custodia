@@ -100,7 +100,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         foreach (var provider in providers)
             foreach (var method in new[] { "Smtp", "Microsoft365" })
             {
-                var input = new EmailSettingsInput(method, "smtp.example.com", UserName: "someone", TenantId: Guid.NewGuid().ToString(), ClientId: Guid.NewGuid().ToString(),
+                var input = new EmailSettingsInput(method, provider.Methods[0].Host ?? "smtp.example.com", UserName: "someone", TenantId: Guid.NewGuid().ToString(), ClientId: Guid.NewGuid().ToString(),
                     Secret: Password, From: "custodia@example.com", Provider: provider.Provider);
                 var listed = provider.Methods.SingleOrDefault(m => m.Method == method);
                 var (status, body) = await Put("email", input, version);
