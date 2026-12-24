@@ -50,7 +50,7 @@ public static class SettingsEndpoints
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,
             new(savedEmail.Version, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
-                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString(), email.Region, email.Domain, email.Stream),
+                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString(), email.Region, email.Domain, email.Stream, email.ConfigurationSet),
             new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
                 bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older),
             new(sso.Version, on.Enabled, Text(on.Name), Text(on.Authority), Text(on.ClientId), on.Secret is not null, on.Scopes, on.GroupsClaim, Text(on.PublicUrl),
@@ -67,6 +67,8 @@ public static class SettingsEndpoints
         if (store.EmailIsManaged) throw Managed("Email");
         var old = await store.SavedEmailAsync(ct);
         http.RequireMatch(old.Version);
+        if (Text(input.SessionToken) is { } session)
+            input = string.IsNullOrEmpty(input.Secret) ? throw new DomainException("Enter the secret access key together with its session token.", "Secret") : input with { Secret = EmailSettings.WithSession(input.Secret, session) };
         var settings = new EmailSettings
         {
             Method = AssetWriter.ParseEnum<EmailMethod>(input.Method, "Method"),
@@ -77,13 +79,14 @@ public static class SettingsEndpoints
                 _ => throw new DomainException("Encryption must be StartTls, SslOnConnect or None.", "Security"),
             },
             UserName = Text(input.UserName), TenantId = Text(input.TenantId), ClientId = Text(input.ClientId),
-            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(), Stream = Text(input.Stream),
+            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(), Stream = Text(input.Stream), ConfigurationSet = Text(input.ConfigurationSet),
         }.WithHost();
         if (settings.Secret is null && old.Value is { Secret: not null } before)
         {
             // Older apps insist on a user name, so Postmark's saved token may be typed there with the password left blank.
             var kept = (settings with { Secret = before.Secret }).WithoutTokenAsUser();
             if (kept.SameAccount(before)) settings = kept;
+            else if (settings.UsesServerIdentity) { } // it needs none
             else if (settings.UserName is not null || settings.UsedProvider == EmailProvider.Postmark || settings.Method is EmailMethod.Api or EmailMethod.Microsoft365)
                 throw new DomainException("Enter the password or secret again, because the server or account changed.", "Secret");
         }
