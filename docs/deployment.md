@@ -75,14 +75,22 @@ The container runs as user 1654, so the share must be writable by that user ID. 
 | `Storage__Provider` | `S3`. Leave out, or use `FileSystem`, for the folder |
 | `Storage__S3__Bucket` | Bucket name |
 | `Storage__S3__Region` | Needed for Amazon, for example `ap-southeast-2` |
-| `Storage__S3__Endpoint` | Address of a compatible service. Leave out for Amazon |
-| `Storage__S3__AccessKey`, `Storage__S3__SecretKey` | Leave both out to use the server's own AWS role |
+| `Storage__S3__Endpoint` | Address of a compatible service. Leave out for Amazon. Address settings for other AWS tools, such as `AWS_ENDPOINT_URL`, are ignored |
+| `Storage__S3__AccessKey`, `Storage__S3__SecretKey` | Leave both out to use AWS's usual places, described below |
 | `Storage__S3__Prefix` | Optional folder inside the bucket |
 | `Storage__S3__PathStyle` | `false` if a compatible service needs the bucket in the host name |
 | `Storage__S3__AllowHttp` | `true` allows an address without HTTPS. Private networks only |
 
+**Which settings are used.** The first of these that sets up storage is used whole. Nothing is mixed in from the next.
+1. **The server's configuration:** the `Storage__` settings above, or the same names in `appsettings.json` beside the server's program (`/app/api` in the container), as `{"Storage": {"Provider": "S3", "S3": {"Bucket": "..."}}}`. An environment setting wins over the same one in the file.
+2. **What an administrator saved in the app.** The secret key is encrypted.
+3. **The server folder.**
+
+If a bucket has no keys, they come from the AWS environment variables, then the AWS credentials file, then the server's AWS role. Keys that you set are the only ones used. If they are refused, Custodia says so and does not try others.
+
 - Keep the `/data/files` volume after switching. Older files are still there.
 - To change buckets with environment settings, move the old values to `Storage__Older__0__Bucket`, `Storage__Older__0__Region` and so on. To go back to the folder, set the provider to `FileSystem` and leave the `Storage__S3__` values.
+- **Upgrading from a build before 26 December 2026:** if storage was Amazon S3 with no address, and the server had `AWS_ENDPOINT_URL`, `AWS_ENDPOINT_URL_S3` or an `endpoint_url` in its AWS profile, files went to that address instead of Amazon. Check this before upgrading. Copy those files to the Amazon bucket under the same names, because Custodia recorded them as being there. Entering the other address in Custodia does not bring them back.
 - Back up the bucket and the database together. Turning on versioning in the bucket protects against accidental deletion.
 - If storage cannot be reached, photos fail with a clear message and the rest of Custodia keeps working.
 
