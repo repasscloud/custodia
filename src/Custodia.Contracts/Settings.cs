@@ -1,9 +1,10 @@
 namespace Custodia.Contracts;
 
 /// <param name="EmailProviders">Every email provider this server supports, and the ways it can send through each.</param>
+/// <param name="HasMicrosoftCertificate">The server can sign in to Microsoft 365 with its own certificate, so UseCertificate may be chosen.</param>
 /// <param name="CanKeepSecrets">False when the server has no folder for its encryption key, so passwords cannot be saved.</param>
 public sealed record ServerSettingsDto(bool CanKeepSecrets, EmailSettingsDto Email, StorageSettingsDto Storage, SsoSettingsDto SingleSignOn, DirectorySettingsDto Directory,
-    IReadOnlyList<EmailProviderDto> EmailProviders);
+    IReadOnlyList<EmailProviderDto> EmailProviders, bool HasMicrosoftCertificate);
 
 public sealed record DirectoryGroupDto(string Id, string Name);
 /// <param name="Problem">Why nothing was changed, or null if it worked.</param>
@@ -43,7 +44,7 @@ public sealed record SsoSettingsInput(bool Enabled, string Name, string Authorit
 /// <param name="Provider">Null when email is off. Worked out from the mail server if it was saved by an older version.</param>
 public sealed record EmailSettingsDto(int Version, bool ManagedByServer, string Method, string? Host, int Port, string Security, string? UserName,
     string? TenantId, string? ClientId, bool HasSecret, string? From, string? To, int Hour, int Days, string? Provider, string? Region, string? Domain, string? Stream,
-    string? ConfigurationSet);
+    string? ConfigurationSet, bool UseCertificate);
 
 /// <param name="Methods">The recommended one is first.</param>
 public sealed record EmailProviderDto(string Provider, IReadOnlyList<EmailMethodDto> Methods);
@@ -59,10 +60,11 @@ public sealed record EmailRegionDto(string Region, string Host);
 
 /// <param name="Provider">Left out by older apps, and then worked out from the mail server.</param>
 /// <param name="Secret">The SMTP password, API key or client secret. Blank keeps the saved one, if the server and account are unchanged.</param>
+/// <param name="UseCertificate">For Microsoft 365: sign in with the server's certificate. No secret is needed.</param>
 /// <param name="SessionToken">Only with temporary AWS keys, and sent together with their secret.</param>
 public sealed record EmailSettingsInput(string Method, string? Host = null, int? Port = null, string? Security = null, string? UserName = null,
     string? TenantId = null, string? ClientId = null, string? Secret = null, string? From = null, string? To = null, int? Hour = null, int? Days = null, string? Provider = null,
-    string? Region = null, string? Domain = null, string? Stream = null, string? ConfigurationSet = null, string? SessionToken = null);
+    string? Region = null, string? Domain = null, string? Stream = null, string? ConfigurationSet = null, string? SessionToken = null, bool UseCertificate = false);
 public sealed record EmailTestRequest(string To);
 
 /// <param name="Kind">Folder or S3.</param>

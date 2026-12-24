@@ -37,7 +37,7 @@ public static class SettingsEndpoints
         });
     }
 
-    private static async Task<ServerSettingsDto> Get(SettingsStore store, StorageSettings server, ISecretProtector secrets, CustodiaDbContext db, CancellationToken ct)
+    private static async Task<ServerSettingsDto> Get(SettingsStore store, StorageSettings server, ISecretProtector secrets, CustodiaDbContext db, MicrosoftGraph microsoft, CancellationToken ct)
     {
         // Read once, so the version always belongs to the values shown with it.
         var savedEmail = await store.SavedEmailAsync(ct);
@@ -50,7 +50,7 @@ public static class SettingsEndpoints
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,
             new(savedEmail.Version, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
-                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString(), email.Region, email.Domain, email.Stream, email.ConfigurationSet),
+                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString(), email.Region, email.Domain, email.Stream, email.ConfigurationSet, email.UseCertificate),
             new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
                 bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older),
             new(sso.Version, on.Enabled, Text(on.Name), Text(on.Authority), Text(on.ClientId), on.Secret is not null, on.Scopes, on.GroupsClaim, Text(on.PublicUrl),
@@ -59,10 +59,10 @@ public static class SettingsEndpoints
                 [.. (people.Value?.Groups ?? []).Select(g => new DirectoryGroupDto(g.Id, g.Name))], last is null ? null : DirectoryEndpoints.Describe(last)),
             [.. EmailProviders.Routes.GroupBy(r => r.Provider).Select(g => new EmailProviderDto(g.Key.ToString(), [.. g.Select(r => new EmailMethodDto(r.Method.ToString(), r.Required, r.Optional, r.Host,
                 [.. (r.Ports ?? []).Select(p => new EmailPortDto(p.Port, p.Security.ToString()))],
-                [.. (r.Regions ?? []).Select(p => new EmailRegionDto(p.Region, p.Host))]))]))]);
+                [.. (r.Regions ?? []).Select(p => new EmailRegionDto(p.Region, p.Host))]))]))], microsoft.HasCertificate);
     }
 
-    private static async Task<IResult> SaveEmail(EmailSettingsInput input, HttpRequest http, SettingsStore store, CurrentUserContext current, CancellationToken ct)
+    private static async Task<IResult> SaveEmail(EmailSettingsInput input, HttpRequest http, SettingsStore store, CurrentUserContext current, MicrosoftGraph microsoft, CancellationToken ct)
     {
         if (store.EmailIsManaged) throw Managed("Email");
         var old = await store.SavedEmailAsync(ct);
@@ -79,24 +79,34 @@ public static class SettingsEndpoints
                 _ => throw new DomainException("Encryption must be StartTls, SslOnConnect or None.", "Security"),
             },
             UserName = Text(input.UserName), TenantId = Text(input.TenantId), ClientId = Text(input.ClientId),
-            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(), Stream = Text(input.Stream), ConfigurationSet = Text(input.ConfigurationSet),
+            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(), Stream = Text(input.Stream), ConfigurationSet = Text(input.ConfigurationSet), UseCertificate = input.UseCertificate,
         }.WithHost();
+        settings = Kept(settings, old.Value);
+        if (settings.UseCertificate && !microsoft.HasCertificate)
+            throw new DomainException("This server has no Microsoft certificate. Its administrator sets Microsoft__CertificatePath, or you can use a client secret.", "UseCertificate");
         if (settings.Secret is null && old.Value is { Secret: not null } before)
         {
             // Older apps insist on a user name, so Postmark's saved token may be typed there with the password left blank.
             var kept = (settings with { Secret = before.Secret }).WithoutTokenAsUser();
             if (kept.SameAccount(before)) settings = kept;
-            else if (settings.UsesServerIdentity) { } // it needs none
+            else if (settings.UsesServerIdentity || settings.UseCertificate) { } // these need none
             else if (settings.UserName is not null || settings.UsedProvider == EmailProvider.Postmark || settings.Method is EmailMethod.Api or EmailMethod.Microsoft365)
                 throw new DomainException("Enter the password or secret again, because the server or account changed.", "Secret");
         }
-        // Apps that do not know about providers leave these out. That must not change how email is sent.
-        if (settings.Provider is null && old.Value is { Provider: not null } known && settings.Method == known.Method && settings.UserName == known.UserName
-            && string.Equals(settings.Host, known.Host, StringComparison.OrdinalIgnoreCase))
-            settings = (settings with { Provider = known.Provider, Region = known.Region, Domain = known.Domain, Stream = known.Stream }).WithHost();
-        await store.SaveAsync(current.OrganisationId, settings.Checked(), old.Version, ct);
+        // Again, because the user name may only match now.
+        await store.SaveAsync(current.OrganisationId, Kept(settings, old.Value).Checked(), old.Version, ct);
         return Results.NoContent();
     }
+
+    /// <summary>Apps that do not know about providers leave some settings out. That must not change how email is sent.</summary>
+    private static EmailSettings Kept(EmailSettings settings, EmailSettings? saved) =>
+        settings.Provider is not null || saved is not { Provider: not null } || settings.Method != saved.Method || settings.UserName != saved.UserName
+            || !string.Equals(settings.Host, saved.Host, StringComparison.OrdinalIgnoreCase) ? settings
+        : (settings with
+        {
+            Provider = saved.Provider, Region = saved.Region, Domain = saved.Domain, Stream = saved.Stream, TenantId = settings.TenantId ?? saved.TenantId, ClientId = settings.ClientId ?? saved.ClientId,
+            UseCertificate = saved.UseCertificate && settings.Secret is null,
+        }).WithHost();
 
     private static async Task<IResult> TestEmail(EmailTestRequest request, SettingsStore store, IEmailSender sender, CancellationToken ct)
     {
