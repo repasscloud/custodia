@@ -207,6 +207,25 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Null((await Get()).Email.Region);
     }
 
+    [Theory]
+    [InlineData("Postmark", "Broadcast", "smtp-broadcasts.postmarkapp.com", null)]
+    [InlineData("Mailgun", "EU", "smtp.eu.mailgun.org", "postmaster@example.com")]
+    [InlineData("SendGrid", "EU", "smtp.eu.sendgrid.net", "apikey")]
+    public async Task Settings_saved_before_a_provider_had_regions_can_still_be_changed(string provider, string region, string host, string? user)
+    {
+        var named = Mailgun with { Provider = provider, Region = region, Host = null, UserName = user, To = null };
+        Assert.Equal(204, (await Put("email", named, 0)).Status);
+        await using var db = api.Database.Open();
+        var values = (await db.ServerSettings.AsNoTracking().SingleAsync(Ct)).Values;
+        var before = values.Replace($"\"Region\":\"{region}\"", "\"Region\":null");
+        Assert.NotEqual(values, before);
+        await db.ServerSettings.ExecuteUpdateAsync(s => s.SetProperty(x => x.Values, before), Ct);
+
+        Assert.Equal(204, (await Put("email", Mailgun with { Host = host, UserName = user, Secret = null, To = null, Hour = 9 }, 1)).Status);
+        var now = (await Get()).Email;
+        Assert.Equal((provider, region, host, 9, true), (now.Provider, now.Region, now.Host, now.Hour, now.HasSecret));
+    }
+
     [Fact]
     public async Task A_saved_secret_is_not_reused_for_another_provider_or_method()
     {
