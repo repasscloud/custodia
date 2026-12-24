@@ -92,7 +92,39 @@ public sealed class DeliveryTests
         if (provider != "Microsoft365") Assert.DoesNotContain("[]", web.Body);
     }
 
-    public static TheoryData<string> Apis => ["Mailgun", "SendGrid", "Postmark", "AmazonSes", "Microsoft365"];
+    // From the real list, so a provider added there is tested here or fails.
+    public static TheoryData<string> Apis => [.. EmailProviders.Routes.Where(r => r.Method != EmailMethod.Smtp).Select(r => r.Provider.ToString())];
+    public static TheoryData<EmailProvider> SmtpProviders => [.. EmailProviders.Routes.Where(r => r.Method == EmailMethod.Smtp).Select(r => r.Provider)];
+
+    [Theory, MemberData(nameof(SmtpProviders))]
+    public async Task Every_mail_server_gets_the_right_sign_in_over_an_encrypted_connection(EmailProvider provider)
+    {
+        var route = EmailProviders.Find(provider, EmailMethod.Smtp)!;
+        var plain = Base with { Provider = provider, Method = EmailMethod.Smtp, Secret = "p", UserName = "someone@example.com", Host = "mail.example.com", TenantId = "contoso.example.com", ClientId = "11111111-2222-3333-4444-555555555555" };
+        var (user, secret) = provider switch { EmailProvider.SendGrid => ("apikey", "p"), _ => ("someone@example.com", "p") };
+        foreach (var region in route.Regions ?? [new("", route.Host ?? "mail.example.com")])
+            foreach (var port in route.Ports ?? [new(587, SecureSocketOptions.StartTls), new(465, SecureSocketOptions.SslOnConnect)])
+            {
+                var settings = (plain with { Region = region.Region, Port = port.Port, Security = port.Security }).Checked();
+                Assert.Equal((region.Host, port.Port, port.Security), (settings.Host, settings.Port, settings.Security));
+            }
+        foreach (var security in (route.Ports ?? [new(0, SecureSocketOptions.StartTls), new(0, SecureSocketOptions.SslOnConnect)]).Select(p => p.Security).Distinct())
+        {
+            string? signIn = null;
+            using var certificate = MailServer.NewCertificate();
+            using var server = new MailServer(certificate, security == SecureSocketOptions.SslOnConnect, auth: line => { signIn = line; return "235 ok"; });
+            // Checked first, then sent to this computer in place of the real server.
+            var port = route.Ports?.First(p => p.Security == security).Port ?? 587;
+            var settings = (plain with { Region = route.Regions?[0].Region, Port = port, Security = security }).Checked() with { Host = "localhost", Port = server.Port };
+            var http = new HttpClient(new Web());
+            await new EmailSender(new MicrosoftGraph(http, new ConfigurationBuilder().Build()), null!) { TestCertificate = (_, _, _, _) => true }.SendAsync(settings, Full, Ct);
+            Assert.Equal(provider == EmailProvider.Microsoft365 ? "AUTH XOAUTH2 " + Encode("user=someone@example.com\u0001auth=Bearer tok\u0001\u0001") : "AUTH PLAIN " + Encode($"\0{user}\0{secret}"), signIn);
+            var received = await server.Received;
+            Assert.True(received.IndexOf("(encrypted)", StringComparison.Ordinal) is var at && at >= 0 && at < received.IndexOf("AUTH", StringComparison.Ordinal));
+            Assert.Contains("Plain words", received);
+        }
+        static string Encode(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+    }
 
     [Theory, MemberData(nameof(Apis))]
     public async Task Every_api_says_whether_a_failed_email_may_have_gone_out(string provider)
@@ -172,6 +204,8 @@ public sealed class DeliveryTests
         var text = await server.Received;
         foreach (var part in new[] { "RCPT TO:<ann@example.com>", "RCPT TO:<carl@example.com>", "RCPT TO:<bob@example.com>", "To: ann@example.com", "Cc: carl@example.com", "Reply-To: help@example.com", "Plain words", "<p>Rich words</p>", "list.csv", id! })
             Assert.Contains(part, text);
+        Assert.EndsWith("@example.com", id);
+        Assert.DoesNotContain(Environment.MachineName + ">", text);
         var letter = text[text.IndexOf("DATA", StringComparison.Ordinal)..];
         Assert.DoesNotContain("bob@", letter);
         Assert.DoesNotContain("Bcc", letter, StringComparison.OrdinalIgnoreCase);

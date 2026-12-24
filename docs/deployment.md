@@ -113,6 +113,26 @@ Custodia can send one plain-text email a day about overdue and upcoming work, th
 - Each server allows five test emails a minute. Change that with `Limits__TestEmailsPerMinute`.
 - **Replies** go to the sender, unless you enter another address for them.
 
+**Changing a password or key.** Do this on a schedule, and at once if one may have leaked.
+1. Create the new one at the service, and keep the old one for now.
+2. In Custodia, choose **Change**, keep the same service, enter the new one and save. If email is set in the server's environment, change it there and restart.
+3. Send a test, then delete the old one at the service.
+
+Microsoft client secrets and temporary AWS keys end by themselves, so note the date. If Custodia's own encryption key may have leaked together with the database, replace every saved password this way.
+
+**If email does not arrive:**
+
+| What you see | What to check |
+| --- | --- |
+| The test was accepted, but nothing came | The junk folder, then the message ID in the service's own log |
+| "could not be reached" | The server needs outgoing access: port 443 for APIs and Microsoft Graph, or the SMTP port. Many hosts block port 25. |
+| "A secure connection ... could not be made" | The port and encryption must match the table below. A private authority needs `SSL_CERT_FILE`. |
+| The user name, password, key or token was refused | It must be the kind described below, for the same region |
+| The sender was refused | Verify the address or domain at the service, in the same region or account |
+| "Enter it again" beside the password | The encryption key folder was lost or replaced |
+| The test works, but no daily email comes | Someone must be listed under **Daily reminders**, and something must be due. The hour uses your [time zone](#time-zone). |
+| "may still have been sent" | Look in the inbox or the service's log before you try again |
+
 The API lists every provider it supports, how it can send through each, and which settings are needed (`emailProviders` in `GET /api/settings`). It refuses any other combination. Settings saved by an earlier version keep working unchanged: the provider shown is worked out from the mail server. Changing the provider, method, server or account always needs the password or secret again.
 
 **Mailgun's API.** Recommended over SMTP. In Mailgun, add and verify your sending domain, then create a **domain sending key**, which can only send from that domain. Custodia needs the region (US, EU or AU), the domain and the key. The region must be the one the domain was created in. Mailgun's SMTP user name and password are different and do not work here.
