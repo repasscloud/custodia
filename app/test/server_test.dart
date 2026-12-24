@@ -36,7 +36,12 @@ Map<String, Object?> settings({bool managed = false}) => {
 };
 
 void main() {
-  Future<FakeServer> open(WidgetTester tester, {bool managed = false, Size size = const Size(1200, 1000)}) async {
+  Future<FakeServer> open(
+    WidgetTester tester, {
+    bool managed = false,
+    Size size = const Size(1200, 1000),
+    Map<String, Object?>? email,
+  }) async {
     tester.view
       ..physicalSize = size
       ..devicePixelRatio = 1;
@@ -48,7 +53,7 @@ void main() {
         {'id': 'r2', 'name': 'System Administrator'},
       ])
       ..replies['GET /api/licence'] = ((_) => {'isValid': true, 'organisation': 'Example'})
-      ..replies['GET /api/settings'] = (_) => settings(managed: managed);
+      ..replies['GET /api/settings'] = (_) => {...settings(managed: managed), 'email': ?email};
     final session = sessionFor(server, signedIn);
     await session.start();
     await tester.pumpWidget(CustodiaApp(session: session));
@@ -86,6 +91,23 @@ void main() {
     await tester.tap(find.text('Save email settings'));
     await tester.pumpAndSettle();
     expect(find.text('API key is required'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    _session!.dispose();
+  });
+
+  testWidgets("Postmark's one token is asked for once, and can be kept", (tester) async {
+    final saved = {...settings()['email'] as Map<String, Object?>, 'host': 'smtp.postmarkapp.com', 'userName': null};
+    final server = await open(tester, email: saved);
+    await tester.tap(find.text('Change').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Postmark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save email settings'));
+    await tester.pumpAndSettle();
+    expect(
+      sent(server, '/api/settings/email'),
+      allOf(containsPair('host', 'smtp.postmarkapp.com'), containsPair('userName', null), containsPair('secret', null)),
+    );
     await tester.pumpWidget(const SizedBox());
     _session!.dispose();
   });

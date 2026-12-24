@@ -175,6 +175,12 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal(204, (await Put("email", older with { UserName = null, Secret = null, Hour = 9 }, 1)).Status);
         Assert.DoesNotContain(Password, await db.ServerSettings.Select(s => s.Values).SingleAsync(Ct));
 
+        // An older app insists on a user name. The saved token works there without the password, and any other does not.
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 2)).Status);
+        Assert.Equal((null, true, 10), ((await Get()).Email.UserName, (await Get()).Email.HasSecret, (await Get()).Email.Hour));
+        Assert.DoesNotContain(Password, await db.ServerSettings.Select(s => s.Values).SingleAsync(Ct));
+        Assert.Equal(422, (await Put("email", older with { UserName = "another-token", Secret = null }, 3)).Status);
+
         await Restart(new() { ["Reminders:Host"] = "smtp.postmarkapp.com", ["Reminders:From"] = "a@example.com", ["Reminders:UserName"] = Password, ["Reminders:Password"] = Password });
         Assert.Null((await Get()).Email.UserName);
     }

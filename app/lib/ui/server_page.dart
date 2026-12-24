@@ -20,7 +20,13 @@ const _services = <_MailService>[
     userLabel: 'SMTP user name (not an access key)',
     secretLabel: 'SMTP password',
   ),
-  (name: 'Postmark', host: 'smtp.postmarkapp.com', user: null, userLabel: 'Server API token', secretLabel: 'Server API token again'),
+  (
+    name: 'Postmark',
+    host: 'smtp.postmarkapp.com',
+    user: null,
+    userLabel: 'Access key (only if the stream has its own)',
+    secretLabel: 'Server API token, or the secret key',
+  ),
   (name: 'Another mail server', host: '', user: null, userLabel: 'User name (blank if none)', secretLabel: 'Password'),
 ];
 
@@ -110,7 +116,12 @@ class _Email extends StatelessWidget {
             initial: same ? now['security'] : 'StartTls',
             required: true,
           ),
-          Ask.text('userName', service.userLabel, initial: same ? now['userName'] : service.user, required: service.host.isNotEmpty),
+          Ask.text(
+            'userName',
+            service.userLabel,
+            initial: same ? now['userName'] : service.user,
+            required: service.host.isNotEmpty && service.name != 'Postmark',
+          ),
           Ask.text('secret', '${service.secretLabel}$keep', secret: true, required: service.host.isNotEmpty && keep.isEmpty),
         ],
         Ask.text('from', service == null ? 'Send from this mailbox' : 'Send from this address', initial: now['from'], required: true),

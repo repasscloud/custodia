@@ -81,7 +81,9 @@ public static class SettingsEndpoints
         }.WithHost();
         if (settings.Secret is null && old.Value is { Secret: not null } before)
         {
-            if (settings.SameAccount(before)) settings = settings with { Secret = before.Secret };
+            // Older apps insist on a user name, so Postmark's saved token may be typed there with the password left blank.
+            var kept = (settings with { Secret = before.Secret }).WithoutTokenAsUser();
+            if (kept.SameAccount(before)) settings = kept;
             else if (settings.UserName is not null || settings.UsedProvider == EmailProvider.Postmark || settings.Method is EmailMethod.Api or EmailMethod.Microsoft365)
                 throw new DomainException("Enter the password or secret again, because the server or account changed.", "Secret");
         }
