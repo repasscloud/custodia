@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Amazon;
 using Amazon.Runtime;
 using Amazon.SimpleEmailV2;
@@ -16,16 +17,16 @@ namespace Custodia.Infrastructure.Email;
 public sealed class EmailApis(HttpClient http)
 {
     /// <returns>The provider's ID for the message, if it gave one.</returns>
-    public Task<string?> SendAsync(EmailSettings settings, IReadOnlyList<MailboxAddress> to, string subject, string text, CancellationToken ct) => settings.Provider switch
+    public Task<string?> SendAsync(EmailSettings settings, Outgoing mail, CancellationToken ct) => settings.Provider switch
     {
-        EmailProvider.Mailgun => MailgunAsync(settings, to, subject, text, ct),
-        EmailProvider.SendGrid => SendGridAsync(settings, to, subject, text, ct),
-        EmailProvider.Postmark => PostmarkAsync(settings, to, subject, text, ct),
-        EmailProvider.AmazonSes => AmazonAsync(settings, to, subject, text, ct),
+        EmailProvider.Mailgun => MailgunAsync(settings, mail, ct),
+        EmailProvider.SendGrid => SendGridAsync(settings, mail, ct),
+        EmailProvider.Postmark => PostmarkAsync(settings, mail, ct),
+        EmailProvider.AmazonSes => AmazonAsync(settings, mail, ct),
         _ => throw new IntegrationException("Email is not set up."),
     };
 
-    private async Task<string?> MailgunAsync(EmailSettings settings, IReadOnlyList<MailboxAddress> to, string subject, string text, CancellationToken ct)
+    private async Task<string?> MailgunAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
     {
         using var form = new MultipartFormDataContent();
         void Add(string name, string value)
@@ -35,12 +36,21 @@ public sealed class EmailApis(HttpClient http)
             form.Add(part, $"\"{name}\"");
         }
         Add("from", settings.From!);
-        foreach (var address in to) Add("to", address.ToString());
-        Add("subject", subject);
-        Add("text", text);
+        foreach (var (field, people) in new[] { ("to", mail.To), ("cc", mail.Cc), ("bcc", mail.Bcc) })
+            foreach (var address in people) Add(field, address.ToString());
+        if (mail.ReplyTo is not null) Add("h:Reply-To", mail.ReplyTo.ToString());
+        Add("subject", mail.Subject);
+        Add("text", mail.Text);
+        if (mail.Html is not null) Add("html", mail.Html);
+        foreach (var file in mail.Attachments)
+        {
+            var part = new ByteArrayContent(file.Content);
+            part.Headers.ContentType = MediaTypeHeaderValue.Parse(file.ContentType);
+            form.Add(part, "attachment", file.Name);
+        }
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3/{Uri.EscapeDataString(settings.Domain!)}/messages") { Content = form };
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"api:{settings.Secret}")));
-        var (status, body, _) = await Exchange("Mailgun", request, ct);
+        var (status, body, headers) = await Exchange("Mailgun", request, ct);
         if (status == HttpStatusCode.OK) return Text(body, "id");
         var said = Said(Text(body, "message"), settings);
         throw new IntegrationException((int)status switch
@@ -48,21 +58,25 @@ public sealed class EmailApis(HttpClient http)
             401 or 403 => $"Mailgun refused the sending key. Check the key, and that the {settings.Region} region is where your domain is.{said}",
             404 => $"Mailgun does not know the domain {settings.Domain} in the {settings.Region} region. Check both.{said}",
             420 or 429 => "Mailgun is limiting how much you send. Try again later.",
-            >= 500 => $"Mailgun has a problem ({(int)status}). Try again later.",
+            >= 500 => Trouble("Mailgun", (int)status),
             _ => $"Mailgun refused the message ({(int)status}).{said}",
-        });
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
     }
 
-    private async Task<string?> SendGridAsync(EmailSettings settings, IReadOnlyList<MailboxAddress> to, string subject, string text, CancellationToken ct)
+    private async Task<string?> SendGridAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
     {
         static object Person(MailboxAddress m) => string.IsNullOrEmpty(m.Name) ? new { email = m.Address } : new { email = m.Address, name = m.Name };
+        static IEnumerable<object>? People(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : list.Select(Person);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3/mail/send")
         {
             Content = JsonContent.Create(new
             {
-                personalizations = new[] { new { to = to.Select(Person) } },
-                from = Person(MailboxAddress.Parse(settings.From!)), subject, content = new[] { new { type = "text/plain", value = text } },
-            }),
+                // It refuses empty lists, so those are left out.
+                personalizations = new[] { new { to = People(mail.To), cc = People(mail.Cc), bcc = People(mail.Bcc) } },
+                from = Person(mail.From), reply_to = mail.ReplyTo is null ? null : Person(mail.ReplyTo), subject = mail.Subject,
+                content = mail.Html is null ? new[] { new { type = "text/plain", value = mail.Text } } : [new { type = "text/plain", value = mail.Text }, new { type = "text/html", value = mail.Html }],
+                attachments = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { content = f.Content, type = f.ContentType, filename = f.Name }),
+            }, options: NoBlanks),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Secret);
         var (status, body, headers) = await Exchange("SendGrid", request, ct);
@@ -75,21 +89,26 @@ public sealed class EmailApis(HttpClient http)
             403 => $"SendGrid did not allow this. Check that the key has Mail Send access and that the sender address or its domain is verified.{said}",
             413 => "SendGrid says the message is too large.",
             429 => "SendGrid is limiting how much you send. Try again later.",
-            >= 500 => $"SendGrid has a problem ({(int)status}). Try again later.",
+            >= 500 => Trouble("SendGrid", (int)status),
             _ => $"SendGrid refused the message ({(int)status}).{said}",
-        });
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
     }
 
-    private async Task<string?> PostmarkAsync(EmailSettings settings, IReadOnlyList<MailboxAddress> to, string subject, string text, CancellationToken ct)
+    private async Task<string?> PostmarkAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
     {
+        static string? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : string.Join(", ", list);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/email")
         {
-            Content = JsonContent.Create(new { From = settings.From, To = string.Join(", ", to), Subject = subject, TextBody = text, MessageStream = settings.Stream ?? "outbound" },
-                options: JsonSerializerOptions.Default), // Postmark's names start with capitals
+            Content = JsonContent.Create(new
+            {
+                From = settings.From, To = List(mail.To), Cc = List(mail.Cc), Bcc = List(mail.Bcc), ReplyTo = mail.ReplyTo?.ToString(), mail.Subject, TextBody = mail.Text, HtmlBody = mail.Html,
+                MessageStream = settings.Stream ?? "outbound",
+                Attachments = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { f.Name, f.Content, f.ContentType }),
+            }, options: NoBlanks),
         };
         request.Headers.Add("X-Postmark-Server-Token", settings.Secret);
         request.Headers.Accept.ParseAdd("application/json");
-        var (status, body, _) = await Exchange("Postmark", request, ct);
+        var (status, body, headers) = await Exchange("Postmark", request, ct);
         var code = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("ErrorCode", out var number) && number.TryGetInt32(out var n) ? n : -1;
         if (status == HttpStatusCode.OK && code == 0) return Text(body, "MessageID");
         var said = Said(Text(body, "Message"), settings);
@@ -101,13 +120,13 @@ public sealed class EmailApis(HttpClient http)
             (_, 412 or 413) => $"Postmark has not approved this account for general sending yet.{said}",
             (_, 406) => $"Postmark has blocked a recipient after an earlier bounce or complaint.{said}",
             (429, _) => "Postmark is limiting how much you send. Try again later.",
-            ( >= 500, _) => $"Postmark has a problem ({(int)status}). Try again later.",
+            ( >= 500, _) => Trouble("Postmark", (int)status),
             _ => $"Postmark refused the message ({(int)status}).{said}",
-        });
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
     }
 
     /// <summary>Amazon's library signs the request. It never tries again: an email that seemed to fail may have been sent.</summary>
-    private async Task<string?> AmazonAsync(EmailSettings settings, IReadOnlyList<MailboxAddress> to, string subject, string text, CancellationToken ct)
+    private async Task<string?> AmazonAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
     {
         var config = new AmazonSimpleEmailServiceV2Config
         {
@@ -117,18 +136,26 @@ public sealed class EmailApis(HttpClient http)
         static Content Utf8(string data) => new() { Charset = "UTF-8", Data = data };
         // Names must be plain ASCII here, so others are encoded. That can add line breaks, which do not belong in an address.
         static string Plain(MailboxAddress m) => m.ToString(true).ReplaceLineEndings("");
+        static List<string>? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : [.. list.Select(Plain)];
         try
         {
             using var client = settings.UsesServerIdentity ? new AmazonSimpleEmailServiceV2Client(config) : new AmazonSimpleEmailServiceV2Client(
                 settings.Secrets is [var key, var session] ? new SessionAWSCredentials(settings.UserName, key, session) : new BasicAWSCredentials(settings.UserName, settings.Secret), config);
             var sent = await client.SendEmailAsync(new SendEmailRequest
             {
-                FromEmailAddress = Plain(MailboxAddress.Parse(settings.From!)), Destination = new() { ToAddresses = [.. to.Select(Plain)] }, ConfigurationSetName = settings.ConfigurationSet,
-                Content = new() { Simple = new() { Subject = Utf8(subject), Body = new() { Text = Utf8(text) } } },
+                FromEmailAddress = Plain(mail.From), ReplyToAddresses = mail.ReplyTo is null ? null : [Plain(mail.ReplyTo)], Destination = new() { ToAddresses = List(mail.To), CcAddresses = List(mail.Cc), BccAddresses = List(mail.Bcc) }, ConfigurationSetName = settings.ConfigurationSet,
+                Content = new()
+                {
+                    Simple = new()
+                    {
+                        Subject = Utf8(mail.Subject), Body = new() { Text = Utf8(mail.Text), Html = mail.Html is null ? null : Utf8(mail.Html) },
+                        Attachments = mail.Attachments.Count == 0 ? null : [.. mail.Attachments.Select(f => new Attachment { FileName = f.Name, ContentType = f.ContentType, RawContent = new MemoryStream(f.Content) })],
+                    },
+                },
             }, ct);
             return sent.MessageId;
         }
-        catch (OperationCanceledException e) when (!ct.IsCancellationRequested) { throw new IntegrationException("Amazon SES did not answer in time. The email may still have been sent.", e); }
+        catch (OperationCanceledException e) when (!ct.IsCancellationRequested) { throw new IntegrationException("Amazon SES did not answer in time. The email may still have been sent.", e, Failure.Unknown); }
         catch (AmazonServiceException e) when (e.StatusCode != 0)
         {
             var said = Said(e.Message, settings);
@@ -143,14 +170,14 @@ public sealed class EmailApis(HttpClient http)
                 (_, "UnrecognizedClientException" or "InvalidClientTokenId" or "InvalidSignatureException" or "SignatureDoesNotMatch" or "IncompleteSignature", _) =>
                     $"AWS refused the access key. Check the key, its secret and the server's clock.{said}",
                 (_, _, 401 or 403) => $"AWS did not allow this. The key or role needs the ses:SendEmail permission for this sender.{said}",
-                (_, _, >= 500) => $"Amazon SES has a problem ({(int)e.StatusCode}). Try again later.",
+                (_, _, >= 500) => Trouble("Amazon SES", (int)e.StatusCode),
                 _ => $"Amazon SES refused the message ({(int)e.StatusCode}).{said}",
-            }, e);
+            }, e, e is LimitExceededException or TooManyRequestsException || e.ErrorCode is "Throttling" or "ThrottlingException" ? Failure.Temporary : Delivery.Of((int)e.StatusCode));
         }
         catch (Exception e) when (settings.UsesServerIdentity && e is AmazonClientException && e.InnerException is not HttpRequestException)
         { throw new IntegrationException("This server has no AWS identity to send with. Give it a role, or enter an access key.", e); }
         catch (Exception e) when (e is AmazonServiceException or AmazonClientException or HttpRequestException or IOException)
-        { throw new IntegrationException("Amazon SES could not be reached. Check that the server may connect to the internet.", e); }
+        { throw Unreachable("Amazon SES", e); }
     }
 
     /// <summary>Lets Amazon's library use the same connections as the other providers.</summary>
@@ -174,10 +201,19 @@ public sealed class EmailApis(HttpClient http)
         }
         catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
         {
-            throw new IntegrationException($"{provider} did not answer in time. The email may still have been sent.", e);
+            throw new IntegrationException($"{provider} did not answer in time. The email may still have been sent.", e, Failure.Unknown);
         }
-        catch (HttpRequestException e) { throw new IntegrationException($"{provider} could not be reached. Check that the server may connect to the internet.", e); }
+        catch (HttpRequestException e) { throw Unreachable(provider, e); }
     }
+
+    private static string Trouble(string provider, int status) =>
+        $"{provider} has a problem ({status}). {(Delivery.Of(status) == Failure.Unknown ? "The email may still have been sent." : "Try again later.")}";
+
+    private static IntegrationException Unreachable(string provider, Exception e) => Delivery.Of(e) is Failure.Temporary
+        ? new($"{provider} could not be reached. Check that the server may connect to the internet.", e, Failure.Temporary)
+        : new($"The connection to {provider} was lost. The email may still have been sent.", e, Failure.Unknown);
+
+    private static readonly JsonSerializerOptions NoBlanks = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     private static string? Text(JsonElement body, string name) =>
         body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Custodia.Contracts;
+using Custodia.Domain.Common;
 using Custodia.Domain.Custody;
 using Custodia.Domain.Maintenance;
 using Custodia.Infrastructure.Assets;
@@ -42,21 +43,34 @@ public sealed class ReminderService(CustodiaDbContext db, OrganisationCalendar c
 
 public sealed class ReminderDigest(CustodiaDbContext db, ReminderService reminders, OrganisationCalendar calendar, IEmailSender sender, TimeProvider clock)
 {
-    /// <summary>Sends today's email once, however many servers run. Returns false if there was nothing to do.</summary>
+    /// <summary>
+    /// Sends today's email at most once, however many servers run. Returns false if there was nothing to do.
+    /// The day is marked as sent first, and the mark is only taken away when it is certain that nothing was sent. So a lost answer or a crash can cost one email, but never repeats one.
+    /// </summary>
     public async Task<bool> SendAsync(EmailSettings settings, CancellationToken ct)
     {
         if (!settings.SendsReminders) return false;
         var organisation = await db.Organisations.AsNoTracking().FirstOrDefaultAsync(ct);
         if (organisation is null || await db.ReminderEmails.AnyAsync(r => r.OrganisationId == organisation.Id && r.Day == calendar.Today, ct)) return false;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        db.Add(new ReminderEmail(organisation.Id, calendar.Today, clock.GetUtcNow()));
-        // The unique index makes a second server wait here, then fail. If sending fails, the rollback lets the next try send it.
+        var due = await reminders.DueAsync(new AssetScope(organisation.Id, null), settings.Days, ct);
+        var mark = new ReminderEmail(organisation.Id, calendar.Today, clock.GetUtcNow());
+        db.Add(mark);
+        // The unique index lets only one server past here.
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) { return false; }
-        var due = await reminders.DueAsync(new AssetScope(organisation.Id, null), settings.Days, ct);
-        if (due.Count > 0) await sender.SendAsync(settings, settings.To!, $"Custodia: {due.Count(d => d.IsOverdue)} overdue, {due.Count(d => !d.IsOverdue)} coming up", Text(organisation.Name, due), ct);
-        await transaction.CommitAsync(ct);
-        return due.Count > 0;
+        if (due.Count == 0) return false;
+        try
+        {
+            // Not stopped halfway when the server shuts down, because then nobody would know whether it was sent.
+            await sender.SendAsync(settings, new(settings.To!, $"Custodia: {due.Count(d => d.IsOverdue)} overdue, {due.Count(d => !d.IsOverdue)} coming up", Text(organisation.Name, due)), CancellationToken.None);
+        }
+        catch (IntegrationException e) when (e.Failure != Failure.Unknown)
+        {
+            db.Remove(mark);
+            await db.SaveChangesAsync(CancellationToken.None);
+            throw;
+        }
+        return true;
     }
 
     private static string Text(string organisation, List<ReminderDto> due)

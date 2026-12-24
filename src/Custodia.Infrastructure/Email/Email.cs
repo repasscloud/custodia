@@ -45,6 +45,8 @@ public sealed partial record EmailSettings
     /// <summary>The SMTP password, the provider's API key, or the Microsoft app's client secret. For temporary Amazon keys see <see cref="WithSession"/>.</summary>
     public string? Secret { get; init; }
     public string? From { get; init; }
+    /// <summary>Where answers go, if not to the sender.</summary>
+    public string? ReplyTo { get; init; }
     /// <summary>Who gets the daily reminders, separated by commas. Blank sends none.</summary>
     public string? To { get; init; }
     public int Hour { get; init; } = 7;
@@ -94,6 +96,7 @@ public sealed partial record EmailSettings
         if (!MailboxAddress.TryParse(From ?? "", out _)) throw new DomainException("Enter the address that Custodia sends from.", "From");
         if (!string.IsNullOrWhiteSpace(To) && (!InternetAddressList.TryParse(To, out var list) || list.Count is 0 or > 50 || list.Mailboxes.Count() != list.Count))
             throw new DomainException("Enter one or more email addresses separated by commas.", "To");
+        if (ReplyTo is not null && !MailboxAddress.TryParse(ReplyTo, out _)) throw new DomainException("Enter one email address for replies.", "ReplyTo");
         if (Hour is < 0 or > 23) throw new DomainException("The hour must be from 0 to 23.", "Hour");
         if (Days is < 0 or > 366) throw new DomainException("The days ahead must be from 0 to 366.", "Days");
         if (Method == EmailMethod.Microsoft365 || Provider == EmailProvider.Microsoft365)
@@ -156,7 +159,7 @@ public sealed partial record EmailSettings
         return new EmailSettings
         {
             Method = Text("Host") is null ? EmailMethod.Off : EmailMethod.Smtp,
-            Host = Text("Host"), From = Text("From"), To = Text("To"), UserName = Text("UserName"), Secret = Text("Password"),
+            Host = Text("Host"), From = Text("From"), ReplyTo = Text("ReplyTo"), To = Text("To"), UserName = Text("UserName"), Secret = Text("Password"),
             Port = Number("Port", 587, 65535), Hour = Number("Hour", 7, 23), Days = Number("Days", 14, 366),
             Security = Text("Security") is { } text ? Enum.Parse<SecureSocketOptions>(text, ignoreCase: true) : SecureSocketOptions.StartTls,
         }.WithoutTokenAsUser();
@@ -175,7 +178,7 @@ public sealed partial record EmailSettings
 public interface IEmailSender
 {
     /// <returns>The provider's ID for the message, if it gave one.</returns>
-    Task<string?> SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct);
+    Task<string?> SendAsync(EmailSettings settings, EmailMessage message, CancellationToken ct);
 }
 
 /// <summary>Uses only the mail service the customer set up.</summary>
@@ -183,23 +186,22 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
 {
     /// <summary>For tests only, whose mail server has its own certificate. Otherwise null, and nothing can turn the check off.</summary>
     internal RemoteCertificateValidationCallback? TestCertificate { get; init; }
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(20);
 
-    public async Task<string?> SendAsync(EmailSettings settings, string to, string subject, string text, CancellationToken ct)
+    public async Task<string?> SendAsync(EmailSettings settings, EmailMessage message, CancellationToken ct)
     {
         if (settings.Method == EmailMethod.Off || settings.From is null) throw new IntegrationException("Email is not set up.");
-        // Some providers refuse a message that names someone twice.
-        var recipients = new InternetAddressList(InternetAddressList.Parse(to).Mailboxes.DistinctBy(m => m.Address, StringComparer.OrdinalIgnoreCase));
+        var mail = Outgoing.Read(settings, message);
         if (settings.Method == EmailMethod.Microsoft365)
         {
             if (settings.Secret is null && !settings.UseCertificate) throw Lost();
-            await graph.SendMailAsync(new(settings.TenantId!, settings.ClientId!, settings.Secret), MailboxAddress.Parse(settings.From).Address,
-                recipients.Mailboxes.Select(m => m.Address), subject, text, ct);
+            await graph.SendMailAsync(new(settings.TenantId!, settings.ClientId!, settings.Secret), mail, ct);
             return null; // Microsoft gives none
         }
         if (settings.Method == EmailMethod.Api)
         {
             if (settings.Secret is null && !settings.UsesServerIdentity) throw Lost();
-            return await apis.SendAsync(settings, [.. recipients.Mailboxes], subject, text, ct);
+            return await apis.SendAsync(settings, mail, ct);
         }
         var microsoft = settings.Provider == EmailProvider.Microsoft365;
         if ((settings.UserName is not null || microsoft || settings.UsedProvider == EmailProvider.Postmark) && settings.Secret is null && !settings.UseCertificate) throw Lost();
@@ -208,12 +210,19 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
         if (settings.Security is not (SecureSocketOptions.StartTls or SecureSocketOptions.SslOnConnect or SecureSocketOptions.None))
             throw new IntegrationException("Encryption must be StartTls, SslOnConnect or None. The others could send email unencrypted without saying so.");
         if (settings is { Security: SecureSocketOptions.None, LoginName: not null }) throw new IntegrationException("A password cannot be sent without encryption. Choose STARTTLS or TLS.");
-        var message = new MimeMessage { Subject = subject, Body = new TextPart("plain") { Text = text } };
-        message.From.Add(MailboxAddress.Parse(settings.From));
-        message.To.AddRange(recipients);
-        if (settings.Stream is not null) message.Headers.Add("X-PM-Message-Stream", settings.Stream);
+        var body = new BodyBuilder { TextBody = mail.Text, HtmlBody = mail.Html };
+        foreach (var file in mail.Attachments) body.Attachments.Add(file.Name, file.Content, ContentType.Parse(file.ContentType));
+        var mime = new MimeMessage { Subject = mail.Subject, Body = body.ToMessageBody() };
+        mime.From.Add(mail.From);
+        if (mail.ReplyTo is not null) mime.ReplyTo.Add(mail.ReplyTo);
+        mime.To.AddRange(mail.To);
+        mime.Cc.AddRange(mail.Cc);
+        mime.Bcc.AddRange(mail.Bcc); // only for the server: the library leaves it out of what people get
+        if (settings.Stream is not null) mime.Headers.Add("X-PM-Message-Stream", settings.Stream);
         var token = microsoft ? await graph.SmtpTokenAsync(new(settings.TenantId!, settings.ClientId!, settings.Secret), ct) : null;
-        using var client = new SmtpClient { Timeout = 20_000 };
+        using var client = new SmtpClient { Timeout = (int)Patience.TotalMilliseconds };
+        // From here on, silence no longer means that nothing was sent.
+        var submitting = false;
         client.ServerCertificateValidationCallback = TestCertificate ?? ((_, _, chain, errors) => IsTrusted(errors, (chain?.ChainStatus ?? []).Select(s => s.Status)));
         try
         {
@@ -221,10 +230,16 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
             else await client.ConnectAsync(settings.Host!, settings.Port, settings.Security, ct);
             if (token is not null) await client.AuthenticateAsync(new SaslMechanismOAuth2(settings.LoginName!, token), ct);
             else if (settings.LoginName is { } user) await client.AuthenticateAsync(user, settings.Secret!, ct);
-            await client.SendAsync(new SmtpSendRequest(message), ct);
-            await client.DisconnectAsync(true, ct);
-            return message.MessageId;
+            submitting = true;
+            await client.SendAsync(new SmtpSendRequest(mime), ct);
+            // The email is accepted. A problem while saying goodbye must not look like a failure, or it would be sent again.
+            try { await client.DisconnectAsync(true, CancellationToken.None); }
+            catch (Exception e) when (e is SocketException or IOException or ProtocolException or CommandException or TimeoutException or OperationCanceledException) { }
+            return mime.MessageId;
         }
+        // The server's code is only certain to be at the start of the message: for a token, the library gives no inner exception.
+        catch (AuthenticationException e) when (e.Message is ['4', >= '0' and <= '9', >= '0' and <= '9', ':', ..])
+        { throw new IntegrationException("The mail server could not check the sign-in just now. Try again later.", e, Failure.Temporary); }
         catch (AuthenticationException e) when (microsoft)
         {
             throw new IntegrationException(e.Message.Contains("SmtpClientAuthentication is disabled", StringComparison.OrdinalIgnoreCase)
@@ -236,9 +251,11 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
         catch (AuthenticationException e) { throw new IntegrationException("The mail server refused the user name or password.", e); }
         catch (SslHandshakeException e) { throw new IntegrationException("A secure connection to the mail server could not be made. Check the port, the encryption choice and its certificate.", e); }
         catch (NotSupportedException e) { throw new IntegrationException("The mail server does not offer that kind of encryption or sign-in.", e); }
-        catch (SmtpCommandException e) { throw new IntegrationException($"The mail server refused the message: {(e.Message.Length > 200 ? e.Message[..200] : e.Message)}", e); }
+        catch (SmtpCommandException e) { throw new IntegrationException($"The mail server refused the message: {(e.Message.Length > 200 ? e.Message[..200] : e.Message)}", e, (int)e.StatusCode is >= 400 and < 500 ? Failure.Temporary : Failure.Refused); }
+        catch (Exception e) when (submitting && (e is SocketException or IOException or ProtocolException or TimeoutException))
+        { throw new IntegrationException("The connection to the mail server was lost. The email may still have been sent.", e, Failure.Unknown); }
         catch (Exception e) when (e is SocketException or IOException or ProtocolException or TimeoutException)
-        { throw new IntegrationException("The mail server could not be reached. Check its name and port.", e); }
+        { throw new IntegrationException("The mail server could not be reached. Check its name and port.", e, Failure.Temporary); }
     }
 
     /// <summary>Without encryption, the address really connected to must be private. Checking the name alone would not do: it can lead elsewhere next time.</summary>

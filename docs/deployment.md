@@ -100,6 +100,19 @@ Custodia can send one plain-text email a day about overdue and upcoming work, th
 
 **Mail services.** In the app, open **Server settings**, then **Email**, and choose Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. The app recommends a way to send and asks only for what it needs. Then use **Send a test**. Verify your sending domain with the service first.
 
+**When an email fails,** Custodia looks at whether it could have been sent. It never switches to another way of sending.
+
+| What happened | Daily reminder email |
+| --- | --- |
+| Not sent, for a passing reason: the service is busy or cannot be reached | Tried again after 10 minutes, then after longer each time, or as long as the service asks. At most six tries a day for each server. |
+| Refused, such as for a wrong password | Not tried again that day, unless the email settings change or the server restarts. |
+| Nobody can tell, because the connection was lost or the answer never came | Not tried again that day, so that nobody gets it twice. |
+
+- The server's log says which of these it was. If the server is stopped in the middle of sending, that day's email may be missed.
+- **Send a test** says the same, and shows the service's message ID if it gives one. Accepted means that the service took the email, not that it reached the inbox.
+- Each server allows five test emails a minute. Change that with `Limits__TestEmailsPerMinute`.
+- **Replies** go to the sender, unless you enter another address for them.
+
 The API lists every provider it supports, how it can send through each, and which settings are needed (`emailProviders` in `GET /api/settings`). It refuses any other combination. Settings saved by an earlier version keep working unchanged: the provider shown is worked out from the mail server. Changing the provider, method, server or account always needs the password or secret again.
 
 **Mailgun's API.** Recommended over SMTP. In Mailgun, add and verify your sending domain, then create a **domain sending key**, which can only send from that domain. Custodia needs the region (US, EU or AU), the domain and the key. The region must be the one the domain was created in. Mailgun's SMTP user name and password are different and do not work here.
@@ -153,7 +166,7 @@ Do not also grant `Mail.Send` as an application permission in Entra ID. It lets 
 
 For Microsoft's national clouds, use Graph and set `Microsoft__LoginUrl` and `Microsoft__GraphUrl`.
 
-**From the environment.** SMTP only: `Reminders__Host`, `Reminders__From` and `Reminders__To` (comma separated). Optional: `Reminders__Port` (587), `Reminders__Security` (`StartTls`, `SslOnConnect` or `None`), `Reminders__UserName`, `Reminders__Password`, `Reminders__Hour` (7, in your time zone) and `Reminders__Days` (14).
+**From the environment.** SMTP only: `Reminders__Host`, `Reminders__From` and `Reminders__To` (comma separated). Optional: `Reminders__Port` (587), `Reminders__Security` (`StartTls`, `SslOnConnect` or `None`), `Reminders__ReplyTo`, `Reminders__UserName`, `Reminders__Password`, `Reminders__Hour` (7, in your time zone) and `Reminders__Days` (14).
 
 ## Single sign-on (optional)
 People can sign in to the desktop, mobile and web apps with their work account from Entra ID (Azure AD), Okta or another OpenID Connect provider. Set it up in the app under **Server settings**. It needs the encryption key folder described above, and an `https` address for your server.

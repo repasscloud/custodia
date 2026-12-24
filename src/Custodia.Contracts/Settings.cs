@@ -44,7 +44,7 @@ public sealed record SsoSettingsInput(bool Enabled, string Name, string Authorit
 /// <param name="Provider">Null when email is off. Worked out from the mail server if it was saved by an older version.</param>
 public sealed record EmailSettingsDto(int Version, bool ManagedByServer, string Method, string? Host, int Port, string Security, string? UserName,
     string? TenantId, string? ClientId, bool HasSecret, string? From, string? To, int Hour, int Days, string? Provider, string? Region, string? Domain, string? Stream,
-    string? ConfigurationSet, bool UseCertificate);
+    string? ConfigurationSet, bool UseCertificate, string? ReplyTo);
 
 /// <param name="Methods">The recommended one is first.</param>
 public sealed record EmailProviderDto(string Provider, IReadOnlyList<EmailMethodDto> Methods);
@@ -62,10 +62,14 @@ public sealed record EmailRegionDto(string Region, string Host);
 /// <param name="Secret">The SMTP password, API key or client secret. Blank keeps the saved one, if the server and account are unchanged.</param>
 /// <param name="UseCertificate">For Microsoft 365: sign in with the server's certificate. No secret is needed.</param>
 /// <param name="SessionToken">Only with temporary AWS keys, and sent together with their secret.</param>
+/// <param name="ReplyTo">Left out keeps the saved one, because older apps do not know it. Empty clears it.</param>
 public sealed record EmailSettingsInput(string Method, string? Host = null, int? Port = null, string? Security = null, string? UserName = null,
     string? TenantId = null, string? ClientId = null, string? Secret = null, string? From = null, string? To = null, int? Hour = null, int? Days = null, string? Provider = null,
-    string? Region = null, string? Domain = null, string? Stream = null, string? ConfigurationSet = null, string? SessionToken = null, bool UseCertificate = false);
+    string? Region = null, string? Domain = null, string? Stream = null, string? ConfigurationSet = null, string? SessionToken = null, bool UseCertificate = false, string? ReplyTo = null);
 public sealed record EmailTestRequest(string To);
+/// <param name="Delivery">Accepted. A test that fails is an error, whose <c>delivery</c> is Rejected or, if it may still have been sent, Unknown.</param>
+/// <param name="MessageId">The provider's ID for the message, if it gave one.</param>
+public sealed record EmailTestResult(string Delivery, string? MessageId);
 
 /// <param name="Kind">Folder or S3.</param>
 /// <param name="Older">Buckets that hold older files and are still read.</param>

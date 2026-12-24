@@ -35,7 +35,7 @@ public sealed class EmailApiTests
     }
 
     private static Task<string?> Send(EmailSettings settings, HttpMessageHandler provider) =>
-        new EmailSender(null!, new EmailApis(new HttpClient(provider))).SendAsync(settings.Checked(), "Ann <ann@example.com>, bob@example.com, ANN@example.com", "Überfällig", "Line one\nLine two", Ct);
+        new EmailSender(null!, new EmailApis(new HttpClient(provider))).SendAsync(settings.Checked(), new("Ann <ann@example.com>, bob@example.com, ANN@example.com", "Überfällig", "Line one\nLine two"), Ct);
 
     private static async Task<string> Problem(EmailSettings settings, HttpMessageHandler provider)
     {
@@ -72,7 +72,8 @@ public sealed class EmailApiTests
     [InlineData(400, """{"message":"to parameter is not a valid address, key-very-secret"}""", "not a valid address, (hidden)")]
     [InlineData(420, "", "limiting")]
     [InlineData(429, """{"message":"Too many requests"}""", "limiting")]
-    [InlineData(500, "<html>oops</html>", "Try again later")]
+    [InlineData(500, "<html>oops</html>", "may still have been sent")]
+    [InlineData(503, "", "Try again later")]
     [InlineData(302, "", "refused the message (302)")]
     public async Task Mailgun_problems_say_what_to_fix(int status, string body, string expected) =>
         Assert.Contains(expected, await Problem(Mailgun("US"), new Provider((HttpStatusCode)status, body)));
@@ -172,7 +173,7 @@ public sealed class EmailApiTests
     [Fact]
     public async Task A_provider_that_cannot_be_reached_or_does_not_answer_is_explained()
     {
-        Assert.Contains("could not be reached", await Problem(Mailgun("US"), new Provider(0, "", new HttpRequestException("no", new SocketException()))));
+        Assert.Contains("could not be reached", await Problem(Mailgun("US"), new Provider(0, "", new HttpRequestException(HttpRequestError.ConnectionError, "no", new SocketException()))));
         Assert.Contains("may still have been sent", await Problem(Mailgun("US"), new Provider(0, "", new TaskCanceledException())));
     }
 
@@ -229,7 +230,8 @@ public sealed class EmailApiTests
     [InlineData(400, "SendingPausedException", "", "stopped this account")]
     [InlineData(400, "LimitExceededException", "", "limiting")]
     [InlineData(429, "TooManyRequestsException", "", "limiting")]
-    [InlineData(500, "InternalFailure", "", "Try again later")]
+    [InlineData(500, "InternalFailure", "", "may still have been sent")]
+    [InlineData(503, "ServiceUnavailable", "", "Try again later")]
     [InlineData(400, "BadRequestException", "Missing final '@domain'", "Missing final '@domain'")]
     public async Task Amazon_SES_problems_say_what_to_fix(int status, string code, string message, string expected)
     {
@@ -243,7 +245,7 @@ public sealed class EmailApiTests
     {
         var slow = new Provider(HttpStatusCode.OK, "", new TaskCanceledException());
         Assert.Contains("may still have been sent", await Problem(Ses(), slow));
-        var gone = new Provider(HttpStatusCode.OK, "", new HttpRequestException("no route"));
+        var gone = new Provider(HttpStatusCode.OK, "", new HttpRequestException(HttpRequestError.NameResolutionError, "no route"));
         Assert.Contains("could not be reached", await Problem(Ses(), gone));
         Assert.Equal((1, 1), (slow.Calls, gone.Calls));
     }

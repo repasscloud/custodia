@@ -18,7 +18,9 @@ public sealed class MailServer : IDisposable
     /// <param name="fromStart">Encrypts from the first byte instead of offering STARTTLS.</param>
     /// <param name="auth">Answers a sign-in, given what was sent.</param>
     /// <param name="sender">Answers MAIL FROM.</param>
-    public MailServer(X509Certificate2? certificate = null, bool fromStart = false, Func<string, string>? auth = null, string sender = "250 ok")
+    /// <param name="accepted">Answers the whole message. "drop" closes the connection, and "silence" never answers.</param>
+    /// <param name="rude">Closes the connection instead of saying goodbye.</param>
+    public MailServer(X509Certificate2? certificate = null, bool fromStart = false, Func<string, string>? auth = null, string sender = "250 ok", string accepted = "250 ok", bool rude = false)
     {
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -50,12 +52,13 @@ public sealed class MailServer : IDisposable
                 for (var inBody = false; await Line() is { } line;)
                 {
                     all.AppendLine(line);
-                    if (inBody) { if (line == ".") { inBody = false; await Say("250 ok"); } }
+                    if (inBody) { if (line == ".") { inBody = false; if (accepted == "drop") break; if (accepted != "silence") await Say(accepted); } }
                     else if (line.StartsWith("EHLO", StringComparison.Ordinal) && certificate is not null) await Say(stream is SslStream ? "250-test\r\n250 AUTH PLAIN XOAUTH2" : "250-test\r\n250 STARTTLS");
                     else if (line == "STARTTLS") { await Say("220 go"); await Encrypt(); }
                     else if (line.StartsWith("AUTH", StringComparison.Ordinal)) await Say(auth?.Invoke(line) ?? "235 ok");
                     else if (line.StartsWith("MAIL", StringComparison.Ordinal)) await Say(sender);
                     else if (line == "DATA") { inBody = true; await Say("354 go"); }
+                    else if (line == "QUIT" && rude) break;
                     else if (line == "QUIT") { await Say("221 bye"); break; }
                     else await Say("250 ok");
                 }

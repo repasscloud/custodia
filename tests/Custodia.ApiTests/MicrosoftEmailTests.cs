@@ -61,7 +61,7 @@ public sealed class MicrosoftEmailTests
     private static async Task Send(EmailSettings settings, HttpMessageHandler microsoft, string? certificate = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection([new("Microsoft:CertificatePath", certificate), new("Microsoft:CertificatePassword", "pfx-password")]).Build();
-        await new EmailSender(new MicrosoftGraph(new HttpClient(microsoft), configuration), null!) { TestCertificate = (_, _, _, _) => true }.SendAsync(settings, "ann@example.com", "Subject here", "Body here", Ct);
+        await new EmailSender(new MicrosoftGraph(new HttpClient(microsoft), configuration), null!) { TestCertificate = (_, _, _, _) => true }.SendAsync(settings, new("ann@example.com", "Subject here", "Body here"), Ct);
     }
 
     private static async Task<string> Problem(EmailSettings settings, HttpMessageHandler microsoft, string? certificate = null)
@@ -100,6 +100,16 @@ public sealed class MicrosoftEmailTests
         Assert.Contains("Subject here", received);
         Assert.True(received.IndexOf("(encrypted)", StringComparison.Ordinal) < received.IndexOf("AUTH", StringComparison.Ordinal));
         Assert.DoesNotContain(Password, received);
+    }
+
+    [Theory]
+    [InlineData("454 4.7.0 Temporary authentication failure", Failure.Temporary)]
+    [InlineData("535 5.7.3 Authentication unsuccessful", Failure.Refused)]
+    public async Task A_busy_sign_in_can_be_tried_again(string auth, Failure expected)
+    {
+        using var certificate = MailServer.NewCertificate();
+        using var server = new MailServer(certificate, auth: _ => auth);
+        Assert.Equal(expected, (await Assert.ThrowsAsync<IntegrationException>(() => Send(Smtp with { Host = "localhost", Port = server.Port }, new Entra()))).Failure);
     }
 
     [Fact]

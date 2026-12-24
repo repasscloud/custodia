@@ -50,7 +50,7 @@ public static class SettingsEndpoints
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,
             new(savedEmail.Version, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
-                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString(), email.Region, email.Domain, email.Stream, email.ConfigurationSet, email.UseCertificate),
+                email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days, email.UsedProvider?.ToString(), email.Region, email.Domain, email.Stream, email.ConfigurationSet, email.UseCertificate, email.ReplyTo),
             new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
                 bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older),
             new(sso.Version, on.Enabled, Text(on.Name), Text(on.Authority), Text(on.ClientId), on.Secret is not null, on.Scopes, on.GroupsClaim, Text(on.PublicUrl),
@@ -79,7 +79,7 @@ public static class SettingsEndpoints
                 _ => throw new DomainException("Encryption must be StartTls, SslOnConnect or None.", "Security"),
             },
             UserName = Text(input.UserName), TenantId = Text(input.TenantId), ClientId = Text(input.ClientId),
-            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(), Stream = Text(input.Stream), ConfigurationSet = Text(input.ConfigurationSet), UseCertificate = input.UseCertificate,
+            Secret = string.IsNullOrEmpty(input.Secret) ? null : input.Secret, From = Text(input.From), ReplyTo = input.ReplyTo is null ? old.Value?.ReplyTo : Text(input.ReplyTo), To = Text(input.To), Hour = input.Hour ?? 7, Days = input.Days ?? 14, Region = Text(input.Region), Domain = Text(input.Domain)?.ToLowerInvariant(), Stream = Text(input.Stream), ConfigurationSet = Text(input.ConfigurationSet), UseCertificate = input.UseCertificate,
         }.WithHost();
         settings = Kept(settings, old.Value);
         if (settings.UseCertificate && !microsoft.HasCertificate)
@@ -108,11 +108,22 @@ public static class SettingsEndpoints
             UseCertificate = saved.UseCertificate && settings.Secret is null,
         }).WithHost();
 
-    private static async Task<IResult> TestEmail(EmailTestRequest request, SettingsStore store, IEmailSender sender, CancellationToken ct)
+    private static async Task<IResult> TestEmail(EmailTestRequest request, SettingsStore store, IEmailSender sender, TestEmailLimit limit, ILogger<TestEmailLimit> log, CancellationToken ct)
     {
         if (!MailboxAddress.TryParse(request.To ?? "", out var to)) throw new DomainException("Enter an email address.", "To");
-        await sender.SendAsync(await store.EmailAsync(ct), to.Address, "Custodia test email", "Email from Custodia works. This message was sent from the server settings page.", ct);
-        return Results.NoContent();
+        limit.Take();
+        try
+        {
+            var id = await sender.SendAsync(await store.EmailAsync(ct), new(to.Address, "Custodia test email", "Email from Custodia works. This message was sent from the server settings page."), ct);
+            return Results.Ok(new EmailTestResult("Accepted", id));
+        }
+        catch (IntegrationException e)
+        {
+            log.LogWarning(e, "A test email was not accepted");
+            var problem = ApiExceptionHandler.Problem(422, "integration_failed", e.Message);
+            problem.Extensions["delivery"] = e.Failure == Failure.Unknown ? "Unknown" : "Rejected";
+            return Results.Problem(problem);
+        }
     }
 
     private static async Task<IResult> SaveStorage(StorageSettingsInput input, HttpRequest http, SettingsStore store, StorageSettings server, FileStorage storage,

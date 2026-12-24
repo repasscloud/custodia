@@ -37,7 +37,7 @@ builder.Services.AddCustodiaReports(builder.Configuration);
 builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<ScanLookup>().AddScoped<CustodyService>().AddScoped<AssetContext>().AddScoped<AssetImporter>();
 builder.Services.AddSingleton(StorageSettings.Read(builder.Configuration)).AddSingleton<S3Clients>().AddScoped<FileStorage>();
 builder.Services.AddSingleton(s => OrganisationCalendar.From(s.GetRequiredService<TimeProvider>(), builder.Configuration));
-builder.Services.AddSingleton(EmailSettings.Read(builder.Configuration)).AddTransient<IEmailSender, EmailSender>();
+builder.Services.AddSingleton(EmailSettings.Read(builder.Configuration)).AddTransient<IEmailSender, EmailSender>().AddSingleton<Custodia.Api.Settings.TestEmailLimit>();
 // Never follows a redirect, which could carry an API key to another address.
 builder.Services.AddHttpClient<EmailApis>(c => c.Timeout = TimeSpan.FromSeconds(30)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient<MicrosoftGraph>(c => c.Timeout = TimeSpan.FromSeconds(30));

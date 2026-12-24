@@ -299,11 +299,47 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         using (var server = new MailServer())
         {
             Assert.Equal(204, (await Put("email", new EmailSettingsInput("Smtp", "127.0.0.1", server.Port, "None", From: "custodia@example.com"), 0)).Status);
-            Assert.Equal(HttpStatusCode.NoContent, (await _admin.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest("me@example.com"), Ct)).StatusCode);
+            var sent = await (await _admin.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest("me@example.com"), Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<EmailTestResult>(Ct);
+            Assert.Equal("Accepted", sent!.Delivery);
+            Assert.NotEmpty(sent.MessageId!);
             Assert.Contains("RCPT TO:<me@example.com>", await server.Received);
         }
         var failed = await _admin.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest("me@example.com"), Ct);
-        Assert.Contains("could not be reached", await failed.Content.ReadAsStringAsync(Ct));
+        var text = await failed.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("could not be reached", text);
+        Assert.Contains("\"delivery\":\"Rejected\"", text);
+        using (var silent = new MailServer(accepted: "drop"))
+        {
+            Assert.Equal(204, (await Put("email", new EmailSettingsInput("Smtp", "127.0.0.1", silent.Port, "None", From: "custodia@example.com"), 1)).Status);
+            var unknown = await _admin.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest("me@example.com"), Ct);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
+            Assert.Contains("\"delivery\":\"Unknown\"", await unknown.Content.ReadAsStringAsync(Ct));
+        }
+    }
+
+    [Fact]
+    public async Task Test_emails_are_limited_and_only_for_administrators()
+    {
+        await Restart(new() { ["Limits:TestEmailsPerMinute"] = "2" });
+        async Task<HttpStatusCode> Try(HttpClient who, string to = "me@example.com") => (await who.PostAsJsonAsync("/api/settings/email/test", new EmailTestRequest(to), Ct)).StatusCode;
+        // Neither of these uses up a try.
+        for (var i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.Forbidden, await Try(await api.As("Asset Manager")));
+        for (var i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.UnprocessableEntity, await Try(_admin, "nobody"));
+        Assert.Equal([HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, HttpStatusCode.TooManyRequests], [await Try(_admin), await Try(_admin), await Try(_admin)]);
+    }
+
+    [Fact]
+    public async Task Replies_can_go_elsewhere_and_older_apps_keep_that()
+    {
+        Assert.Contains("ReplyTo", (await Put("email", Mailgun with { Provider = "Mailgun", Region = "US", ReplyTo = "nobody" }, 0)).Body);
+        Assert.Equal(204, (await Put("email", Mailgun with { Provider = "Mailgun", Region = "US", ReplyTo = "help@example.com" }, 0)).Status);
+        Assert.Equal(204, (await Put("email", Mailgun with { Secret = null, Hour = 9 }, 1)).Status);
+        Assert.Equal(("help@example.com", 9), ((await Get()).Email.ReplyTo, (await Get()).Email.Hour));
+        // This one knows about providers, but not about replies.
+        Assert.Equal(204, (await Put("email", Mailgun with { Provider = "Mailgun", Region = "US", Secret = null }, 2)).Status);
+        Assert.Equal("help@example.com", (await Get()).Email.ReplyTo);
+        Assert.Equal(204, (await Put("email", Mailgun with { Provider = "Mailgun", Region = "US", Secret = null, ReplyTo = "" }, 3)).Status);
+        Assert.Null((await Get()).Email.ReplyTo);
     }
 
     [Fact]
@@ -414,7 +450,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     }.Checked();
 
     private static Task Send(HttpMessageHandler handler) =>
-        new EmailSender(new MicrosoftGraph(new HttpClient(handler), new ConfigurationBuilder().Build()), null!).SendAsync(Microsoft365, "a@example.com, b@example.com", "Hello", "Text", Ct);
+        new EmailSender(new MicrosoftGraph(new HttpClient(handler), new ConfigurationBuilder().Build()), null!).SendAsync(Microsoft365, new("a@example.com, b@example.com", "Hello", "Text"), Ct);
 
     [Fact]
     public async Task Microsoft_365_email_signs_in_as_the_app_and_sends_from_the_mailbox()
