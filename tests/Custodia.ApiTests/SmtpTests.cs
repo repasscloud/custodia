@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using Custodia.Domain.Common;
 using Custodia.Infrastructure.Email;
 using MailKit.Security;
@@ -46,6 +48,21 @@ public sealed class SmtpTests
         Assert.Contains("secure connection", await Refused(To(server, security)));
         NothingSent(await server.Received);
     }
+
+    [Theory]
+    [InlineData(SslPolicyErrors.None, X509ChainStatusFlags.NoError, true)]
+    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors, X509ChainStatusFlags.RevocationStatusUnknown, true)]
+    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors, X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation, true)]
+    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors, X509ChainStatusFlags.Revoked, false)]
+    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors, X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.NotTimeValid, false)]
+    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors, X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.UntrustedRoot, false)]
+    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors, X509ChainStatusFlags.PartialChain, false)]
+    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors, X509ChainStatusFlags.NoError, false)]
+    [InlineData(SslPolicyErrors.RemoteCertificateNameMismatch, X509ChainStatusFlags.RevocationStatusUnknown, false)]
+    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors | SslPolicyErrors.RemoteCertificateNameMismatch, X509ChainStatusFlags.RevocationStatusUnknown, false)]
+    [InlineData(SslPolicyErrors.RemoteCertificateNotAvailable, X509ChainStatusFlags.NoError, false)]
+    public void Only_an_unanswered_revocation_check_is_let_through(SslPolicyErrors errors, X509ChainStatusFlags problems, bool expected) =>
+        Assert.Equal(expected, EmailSender.IsTrusted(errors, Enum.GetValues<X509ChainStatusFlags>().Where(f => f != 0 && problems.HasFlag(f))));
 
     [Fact]
     public async Task A_server_without_encryption_gets_nothing()

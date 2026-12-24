@@ -1,0 +1,15 @@
+# Added when testing with a share: the volume from docs/deployment.md.
+services:
+  smb:
+    networks: { test: { ipv4_address: 172.31.250.10 } } # Docker itself mounts the share, and cannot use the service's name
+  api:
+    volumes: ['files:/data/files']
+networks:
+  test: { ipam: { config: [{ subnet: 172.31.250.0/24 }] } }
+volumes:
+  files:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: //172.31.250.10/custodia
+      o: username=custodia,password=${PASSWORD},uid=1654,gid=1654,file_mode=0600,dir_mode=0700,vers=3.1.1,seal
