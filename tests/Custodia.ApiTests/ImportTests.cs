@@ -164,6 +164,81 @@ public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await _admin.PostAsync($"/api/imports/{second.Id}/undo", null, Ct)).StatusCode);
     }
 
+    private async Task<ImportUndoResult> Undo(ImportUpload upload, bool check = false)
+    {
+        var response = await _admin.PostAsync($"/api/imports/{upload.Id}/undo{(check ? "?check=true" : "")}", null, Ct);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<ImportUndoResult>(Ct))!;
+    }
+
+    [Fact]
+    public async Task Undo_puts_every_changed_value_back_and_leaves_later_edits_alone()
+    {
+        var field = (await (await _admin.PostAsJsonAsync("/api/custom-fields", new CustomFieldInput($"Bay {_p}", "Text"), Ct)).Content.ReadFromJsonAsync<CustomFieldDto>(Ct))!;
+        var first = await Upload("Tag,Name,Category,Location,Status,Condition,Cost,Currency,Purchase Date,Assigned To,Bay {p},Notes\n{p}1,Laptop,Things,Depot {p},Available,Good,10.50,AUD,2026-01-02,Sam {p},A1,Old\n{p}2,Desk,Things,,,,,,,,,\n");
+        await Run(first, "commit", Suggested(first));
+        var before = await Get("1");
+
+        var second = await Upload("Tag,Name,Category,Location,Status,Condition,Cost,Currency,Purchase Date,Assigned To,Bay {p},Notes,Model\n{p}1,Renamed,Other {p},Site {p},Retired,Poor,99,USD,2026-02-03,Lee {p},B2,New,X\n{p}2,Table,,,,,,,,,C3,,\n{p}3,New one,Things,,,,,,,,,,\n");
+        Assert.Equal((1, 2), ((await Run(second, "commit", Suggested(second))) is var r ? (r.Created, r.Updated) : default));
+        var edit = await Upload("Tag,Notes\n{p}2,Edited later\n");
+        await Run(edit, "commit", Suggested(edit));
+
+        var check = await Undo(second, check: true);
+        Assert.Equal((1, 1, 1), (check.Restored, check.Archived, check.Skipped));
+        Assert.Equal("Renamed", (await Get("1")).Summary.Name);
+
+        var undone = await Undo(second);
+        Assert.Equal((1, 1, 1), (undone.Restored, undone.Archived, undone.Skipped));
+        Assert.Equal(_p + "2", Assert.Single(undone.Problems).Tag);
+        var after = await Get("1");
+        Assert.Equal(before.Summary with { Version = 0, UpdatedAt = default }, after.Summary with { Version = 0, UpdatedAt = default });
+        Assert.Equal((before.PurchasePrice, before.Currency, before.PurchaseDate, before.Notes), (after.PurchasePrice, after.Currency, after.PurchaseDate, after.Notes));
+        Assert.Equal("A1", after.Fields.Single(f => f.FieldId == field.Id).Value);
+        var kept = await Get("2");
+        Assert.Equal(("Table", "Edited later"), (kept.Summary.Name, kept.Notes));
+        Assert.True((await Get("3")).Summary.IsArchived);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await _admin.PostAsync($"/api/imports/{second.Id}/undo", null, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Undo_handles_a_field_that_only_the_new_category_has()
+    {
+        var first = await Upload("Tag,Name,Category\n{p}1,Van,Things {p}\n{p}2,Car,Vehicles {p}\n");
+        await Run(first, "commit", Suggested(first));
+        await using (var db = api.Database.Open())
+        {
+            var vehicles = await db.AssetCategories.SingleAsync(c => c.Name == $"Vehicles {_p}", Ct);
+            await _admin.PostAsJsonAsync("/api/custom-fields", new CustomFieldInput($"Plate {_p}", "Text", vehicles.Id, IsUnique: true), Ct);
+        }
+        var second = await Upload("Tag,Category,Plate {p}\n{p}1,Vehicles {p},ABC\n");
+        await Run(second, "commit", Suggested(second));
+        Assert.Equal(1, (await Undo(second)).Restored);
+        var van = await Get("1");
+        Assert.Equal(($"Things {_p}", 0), (van.Summary.Category, van.Fields.Count(f => f.Value == "ABC")));
+        // The number plate is free again.
+        var third = await Upload("Tag,Plate {p}\n{p}2,ABC\n");
+        Assert.Equal(1, (await Run(third, "commit", Suggested(third))).Updated);
+    }
+
+    [Fact]
+    public async Task Undo_does_not_take_back_a_unique_value_that_another_asset_now_has()
+    {
+        await _admin.PostAsJsonAsync("/api/custom-fields", new CustomFieldInput($"Rego {_p}", "Text", IsUnique: true), Ct);
+        var first = await Upload("Tag,Name,Category,Rego {p}\n{p}1,Van,Things,ABC\n{p}2,Car,Things,\n");
+        await Run(first, "commit", Suggested(first));
+        var second = await Upload("Tag,Rego {p}\n{p}1,DEF\n");
+        await Run(second, "commit", Suggested(second));
+        var third = await Upload("Tag,Rego {p}\n{p}2,ABC\n");
+        await Run(third, "commit", Suggested(third));
+        var refused = await _admin.PostAsync($"/api/imports/{second.Id}/undo", null, Ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains((await Get("1")).Fields, f => f.Value == "DEF");
+        await Undo(third);
+        Assert.Equal(1, (await Undo(second)).Restored);
+        Assert.Contains((await Get("1")).Fields, f => f.Value == "ABC");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("Tag,Name\n")]

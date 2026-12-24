@@ -4,7 +4,7 @@
 2. **Map** columns. The response suggests a mapping; correct it, and choose **Save this layout** to use it again. Saved layouts are shared by everyone who can import. They remember the options too, but never "leave problem rows out", which you choose for each file.
 3. **Preview**: `POST /api/imports/{id}/preview`. Nothing is saved. Returns counts, a sample, records that would be created, and every problem with its spreadsheet row number. `errors.csv` gives the problems as a file.
 4. **Commit**: `POST /api/imports/{id}/commit`. All valid rows are saved together or none are. Repeating a commit is safe.
-5. **Undo**: `POST /api/imports/{id}/undo` archives assets the import created, if none has changed since. Imports that also updated existing assets cannot be undone automatically.
+5. **Undo**: `POST /api/imports/{id}/undo` archives the assets the import added, and puts back the earlier values of those it updated. Assets that have changed since are left alone and listed. Add `?check=true` to see the result without changing anything. Categories, places and people that the import added stay. An import can be undone once.
 
 ## Rules
 - Rows are matched by asset tag. Mode `Create`, `Update` or `Upsert`.

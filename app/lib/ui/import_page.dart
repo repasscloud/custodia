@@ -147,6 +147,30 @@ class _ImportPageState extends State<ImportPage> {
     _layout = _layouts.any((l) => l['id'] == chosen) ? chosen : null;
   });
 
+  /// Asks the server first, so the question says exactly what will happen.
+  Future<void> _undo(Json job, Future<void> Function() reload) async {
+    final api = context.session.api, path = '/api/imports/${job['id']}/undo';
+    Json? plan;
+    await _run(() async => plan = await api.send('POST', path, query: {'check': true}, body: const <String, Object?>{}));
+    if (plan == null || !mounted) return;
+    final int restored = plan!['restored'], archived = plan!['archived'], skipped = plan!['skipped'];
+    final tags = [for (final p in (plan!['problems'] as List).take(5)) p['tag'] ?? 'one you cannot see'].join(', ');
+    final detail = [
+      if (restored > 0) 'Assets that get their earlier values back: $restored.',
+      if (archived > 0) 'Added assets that are archived: $archived.',
+      if (skipped > 0)
+        'Assets left as they are, because they have changed since or cannot be put back: $skipped ($tags${skipped > 5 ? ' and more' : ''}).',
+      'Categories, locations and people that it added stay. An import can be undone only once.',
+    ];
+    if (!await confirm(context, 'Undo this import?', detail.join('\n\n'), 'Undo import')) return;
+    await _run(() async {
+      final done = await api.post(path) as Json;
+      if (mounted)
+        say(context, 'Import undone: ${done['restored']} put back, ${done['archived']} archived, ${done['skipped']} left as they are');
+      await reload();
+    });
+  }
+
   Future<void> _check() => _run(() async {
     _result = await context.session.api.post('/api/imports/${_upload!['id']}/preview', _options);
     _step = 2;
@@ -255,28 +279,8 @@ class _ImportPageState extends State<ImportPage> {
                     subtitle: Text(
                       '${j['created']} added, ${j['updated']} updated, ${j['skipped']} skipped. ${j['createdBy']}, ${showDate(j['committedAt'] ?? j['createdAt'], time: true)}',
                     ),
-                    trailing: j['status'] == 'Committed' && j['updated'] == 0 && context.session.can('assets.archive')
-                        ? TextButton(
-                            onPressed: () async {
-                              if (!await confirm(
-                                    context,
-                                    'Undo this import?',
-                                    'The ${j['created']} assets it added are archived. This is refused if any of them has changed since.',
-                                    'Undo import',
-                                  ) ||
-                                  !context.mounted) {
-                                return;
-                              }
-                              if (await attempt(
-                                context,
-                                () => context.session.api.post('/api/imports/${j['id']}/undo'),
-                                done: 'Import undone',
-                              )) {
-                                await reload();
-                              }
-                            },
-                            child: const Text('Undo'),
-                          )
+                    trailing: j['status'] == 'Committed' && context.session.can('assets.archive')
+                        ? TextButton(onPressed: _busy ? null : () => _undo(j, reload), child: const Text('Undo'))
                         : j['status'] == 'Committed'
                         ? null
                         : Text(words(j['status']), style: const TextStyle(color: Palette.quiet)),

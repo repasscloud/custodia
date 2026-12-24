@@ -9,6 +9,7 @@ No version has been released yet, so this is everything so far.
 - **Assets:** a register with custom fields, categories, locations and departments, photos and documents, search and filters. (#46, #50, #74)
 - **Import** from CSV and Excel, with a preview and undo. (#48)
 - **Saved import layouts:** keep the column choices and options for files that arrive in the same layout every time. (#27)
+- **Undo imports that updated assets:** earlier values are put back, and assets that have changed since are left alone and listed. (#27)
 - **Loans,** reservations, kits, and onboarding and return checklists. (#53, #72)
 - **Maintenance** plans and repair jobs, with reminders and a daily email. (#54, #73)
 - **Stocktakes,** scanning, and printable QR and barcode labels. (#51, #52)
