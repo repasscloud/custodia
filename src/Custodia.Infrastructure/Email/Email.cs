@@ -237,6 +237,9 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
             catch (Exception e) when (e is SocketException or IOException or ProtocolException or CommandException or TimeoutException or OperationCanceledException) { }
             return mime.MessageId;
         }
+        // The server's code is only certain to be at the start of the message: for a token, the library gives no inner exception.
+        catch (AuthenticationException e) when (e.Message is ['4', >= '0' and <= '9', >= '0' and <= '9', ':', ..])
+        { throw new IntegrationException("The mail server could not check the sign-in just now. Try again later.", e, Failure.Temporary); }
         catch (AuthenticationException e) when (microsoft)
         {
             throw new IntegrationException(e.Message.Contains("SmtpClientAuthentication is disabled", StringComparison.OrdinalIgnoreCase)
@@ -245,8 +248,7 @@ public sealed class EmailSender(MicrosoftGraph graph, EmailApis apis) : IEmailSe
         }
         catch (SmtpCommandException e) when (microsoft && (e.Message.Contains("SendAsDenied", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("5.7.60", StringComparison.Ordinal)))
         { throw new IntegrationException($"Microsoft does not let {settings.LoginName} send as {settings.From}. Use that mailbox's own address, or give it Send As permission.", e); }
-        catch (AuthenticationException e) { throw e.InnerException is SmtpCommandException { StatusCode: var code } && (int)code is >= 400 and < 500
-            ? new IntegrationException("The mail server could not check the password just now. Try again later.", e, Failure.Temporary) : new IntegrationException("The mail server refused the user name or password.", e); }
+        catch (AuthenticationException e) { throw new IntegrationException("The mail server refused the user name or password.", e); }
         catch (SslHandshakeException e) { throw new IntegrationException("A secure connection to the mail server could not be made. Check the port, the encryption choice and its certificate.", e); }
         catch (NotSupportedException e) { throw new IntegrationException("The mail server does not offer that kind of encryption or sign-in.", e); }
         catch (SmtpCommandException e) { throw new IntegrationException($"The mail server refused the message: {(e.Message.Length > 200 ? e.Message[..200] : e.Message)}", e, (int)e.StatusCode is >= 400 and < 500 ? Failure.Temporary : Failure.Refused); }

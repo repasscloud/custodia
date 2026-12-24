@@ -102,6 +102,16 @@ public sealed class MicrosoftEmailTests
         Assert.DoesNotContain(Password, received);
     }
 
+    [Theory]
+    [InlineData("454 4.7.0 Temporary authentication failure", Failure.Temporary)]
+    [InlineData("535 5.7.3 Authentication unsuccessful", Failure.Refused)]
+    public async Task A_busy_sign_in_can_be_tried_again(string auth, Failure expected)
+    {
+        using var certificate = MailServer.NewCertificate();
+        using var server = new MailServer(certificate, auth: _ => auth);
+        Assert.Equal(expected, (await Assert.ThrowsAsync<IntegrationException>(() => Send(Smtp with { Host = "localhost", Port = server.Port }, new Entra()))).Failure);
+    }
+
     [Fact]
     public async Task Each_email_gets_a_new_token()
     {
