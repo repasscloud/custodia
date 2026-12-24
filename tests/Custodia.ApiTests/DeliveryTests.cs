@@ -110,8 +110,35 @@ public sealed class DeliveryTests
 
         foreach (var never in new[] { HttpRequestError.NameResolutionError, HttpRequestError.ConnectionError, HttpRequestError.SecureConnectionError })
             Assert.Equal(Failure.Temporary, (await Fails(new Web(failure: new HttpRequestException(never, "x", new SocketException())))).Failure);
-        foreach (var maybe in new Exception[] { new TaskCanceledException(), new HttpRequestException(HttpRequestError.ResponseEnded, "x"), new HttpRequestException("reset", new IOException()) })
+        foreach (var maybe in new Exception[] { new TaskCanceledException(), new HttpRequestException(HttpRequestError.ResponseEnded, "x"), new HttpRequestException("reset", new IOException()), new HttpRequestException(HttpRequestError.ConnectionError, "reset", new IOException("x", new SocketException())) })
             Assert.Equal(Failure.Unknown, (await Fails(new Web(failure: maybe))).Failure);
+    }
+
+    [Theory]
+    [InlineData("nobody there", Failure.Temporary)]
+    [InlineData("no such name", Failure.Temporary)]
+    [InlineData("reset", Failure.Unknown)] // after it had the whole request
+    [InlineData("closed", Failure.Unknown)]
+    [InlineData("reset in the answer", Failure.Unknown)]
+    public async Task Real_connections_that_fail_are_understood(string what, Failure expected)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var address = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/";
+        if (what == "nobody there") listener.Stop();
+        var server = what.StartsWith("no", StringComparison.Ordinal) ? Task.CompletedTask : Task.Run(async () =>
+        {
+            using var client = await listener.AcceptSocketAsync(Ct);
+            var (text, buffer) = ("", new byte[4096]);
+            while (!text.Contains("the whole email", StringComparison.Ordinal)) text += Encoding.UTF8.GetString(buffer, 0, await client.ReceiveAsync(buffer, Ct));
+            if (what == "reset in the answer") await client.SendAsync("HTTP/1.1 202 Accepted\r\nContent-Length: 10\r\n\r\nab"u8.ToArray(), Ct);
+            if (what == "closed") client.Shutdown(SocketShutdown.Both);
+            else client.LingerState = new(true, 0); // closing now resets the connection
+        }, Ct);
+        using var http = new HttpClient();
+        var e = await Assert.ThrowsAsync<HttpRequestException>(() => http.PostAsync(what == "no such name" ? "http://nothing.invalid/" : address, new StringContent("the whole email"), Ct));
+        await server;
+        Assert.Equal(expected, Delivery.Of(e));
     }
 
     [Fact]

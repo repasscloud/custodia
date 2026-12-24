@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using Custodia.Domain.Common;
 using MimeKit;
 
@@ -37,7 +38,9 @@ public static class Delivery
     /// <summary>For no answer. Only a connection that was never made is certain not to have sent anything.</summary>
     public static Failure Of(Exception? e) => e switch
     {
-        HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError } => Failure.Temporary,
+        // A connection that breaks later has an IOException in between, so only a bare socket error proves that it was never made.
+        HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError, InnerException: SocketException } => Failure.Temporary,
+        HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError } => Failure.Temporary,
         { InnerException: { } inner } and not HttpRequestException => Of(inner),
         _ => Failure.Unknown,
     };
