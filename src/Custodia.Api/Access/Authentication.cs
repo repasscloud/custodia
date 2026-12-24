@@ -75,7 +75,7 @@ public static class AccessSetup
 {
     public static IServiceCollection AddCustodiaAccess(this IServiceCollection services)
     {
-        services.AddScoped<CurrentUserContext>();
+        services.AddScoped<CurrentUserContext>().AddScoped<SessionIssuer>().AddSingleton<OpenIdProvider>();
         services.AddScoped<IActor>(s => s.GetRequiredService<CurrentUserContext>());
         services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, null);

@@ -77,6 +77,7 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapCapabilities();
 app.MapAccess();
+app.MapSingleSignOn();
 app.MapLicensing();
 app.MapStructure();
 app.MapAssets();

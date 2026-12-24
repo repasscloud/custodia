@@ -455,16 +455,25 @@ class _Users extends StatelessWidget {
               if (u == null) const Ask.text('userName', 'User name', required: true),
               Ask.text('displayName', 'Display name', initial: u?['displayName'], required: true),
               if (u == null) const Ask.text('password', 'First password (12 characters or more)', required: true, secret: true),
-              Ask.choice('roleId', 'Role', choices, initial: u?['roleId'], required: true),
-              Ask.choice(
-                'departmentScopeId',
-                'Only this department (blank for all)',
-                nodeChoices(session.lookups.departments),
-                initial: u?['departmentScopeId'],
-              ),
+              // With single sign-on, both come from the provider's groups.
+              if (u?['singleSignOn'] != true) ...[
+                Ask.choice('roleId', 'Role', choices, initial: u?['roleId'], required: true),
+                Ask.choice(
+                  'departmentScopeId',
+                  'Only this department (blank for all)',
+                  nodeChoices(session.lookups.departments),
+                  initial: u?['departmentScopeId'],
+                ),
+              ],
               if (u != null) Ask.yes('isActive', 'Can sign in', initial: u['isActive']),
             ],
-            save: (v) => u == null ? api.post('/api/users', v) : api.put('/api/users/${u['id']}', v, u['version']),
+            save: (v) => u == null
+                ? api.post('/api/users', v)
+                : api.put('/api/users/${u['id']}', {
+                    'roleId': u['roleId'],
+                    'departmentScopeId': u['departmentScopeId'],
+                    ...v,
+                  }, u['version']),
           )) {
             await reload();
           }
@@ -484,27 +493,32 @@ class _Users extends StatelessWidget {
                     [
                       u['userName'],
                       u['roleName'],
+                      if (u['singleSignOn'] == true) 'single sign-on',
                       if (u['isActive'] != true) 'cannot sign in',
                       if (u['isLocked'] == true) 'locked after failed attempts',
                     ].join(', '),
                   ),
                   onTap: () => edit(u),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      if (await askAndSave(
-                            context,
-                            title: 'New password for ${u['displayName']}',
-                            action: 'Set password',
-                            asks: const [Ask.text('newPassword', 'New password (12 characters or more)', required: true, secret: true)],
-                            save: (v) => api.post('/api/users/${u['id']}/reset-password', v),
-                          ) &&
-                          context.mounted) {
-                        say(context, 'Password set. They are signed out everywhere.');
-                        await reload();
-                      }
-                    },
-                    child: const Text('Reset password'),
-                  ),
+                  trailing: u['singleSignOn'] == true
+                      ? null
+                      : TextButton(
+                          onPressed: () async {
+                            if (await askAndSave(
+                                  context,
+                                  title: 'New password for ${u['displayName']}',
+                                  action: 'Set password',
+                                  asks: const [
+                                    Ask.text('newPassword', 'New password (12 characters or more)', required: true, secret: true),
+                                  ],
+                                  save: (v) => api.post('/api/users/${u['id']}/reset-password', v),
+                                ) &&
+                                context.mounted) {
+                              say(context, 'Password set. They are signed out everywhere.');
+                              await reload();
+                            }
+                          },
+                          child: const Text('Reset password'),
+                        ),
                 ),
             ],
           ),

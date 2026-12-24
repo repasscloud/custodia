@@ -20,7 +20,7 @@ public static class AccessEndpoints
         var auth = app.MapGroup("/api/auth").WithTags("Sign-in").WithoutSeat();
         auth.MapPost("/sign-in", SignIn).AllowAnonymous().RequireRateLimiting("sign-in");
         auth.MapPost("/sign-out", SignOut);
-        auth.MapGet("/me", (CurrentUserContext current) => Describe(current.Required, current.Role!));
+        auth.MapGet("/me", (CurrentUserContext current) => SessionIssuer.Describe(current.Required, current.Role!));
         auth.MapPost("/change-password", ChangePassword);
 
         var users = app.MapGroup("/api/users").WithTags("Users").Requires(Permissions.UsersManage).WithoutSeat();
@@ -34,11 +34,8 @@ public static class AccessEndpoints
             .WithTags("Users").Requires(Permissions.UsersManage).WithoutSeat();
     }
 
-    private static CurrentUser Describe(User user, Role role) =>
-        new(user.Id, user.UserName, user.DisplayName, role.Name, role.Permissions, user.DepartmentScopeId);
-
     private static async Task<SignInResponse> SignIn(SignInRequest request, CustodiaDbContext db, CurrentUserContext current,
-        IConfiguration configuration, TimeProvider clock, CancellationToken ct)
+        SessionIssuer sessions, TimeProvider clock, CancellationToken ct)
     {
         // One message for every failure, so an attacker cannot learn which names exist or are locked.
         var failure = new ApiException(401, "sign_in_failed",
@@ -47,7 +44,7 @@ public static class AccessEndpoints
         var name = Guard.Normalise(request.UserName ?? "");
         var user = await db.Users.SingleOrDefaultAsync(u => u.NormalisedUserName == name, ct);
         var correct = PasswordHasher.Verify(request.Password ?? "", user?.PasswordHash ?? PasswordHasher.Decoy);
-        if (user is null || !user.IsActive || user.IsLocked(now)) throw failure;
+        if (user is null || !user.IsActive || user.IsExternal || user.IsLocked(now)) throw failure;
 
         current.User = user;
         if (!correct)
@@ -58,21 +55,7 @@ public static class AccessEndpoints
             throw failure;
         }
 
-        var limit = configuration.GetValue("Sessions:MaxDevicesPerUser", 5);
-        await db.UserSessions.Where(s => s.UserId == user.Id && s.ExpiresAt <= now).ExecuteDeleteAsync(ct);
-        var sessions = await db.UserSessions.Where(s => s.UserId == user.Id).OrderBy(s => s.LastSeenAt).ToListAsync(ct);
-        // The least recently used device is signed out, so a lost phone can never lock someone out.
-        db.RemoveRange(sessions.Take(Math.Max(0, sessions.Count - limit + 1)));
-
-        var token = SessionToken.Create();
-        var session = new UserSession(user.Id, SessionToken.Hash(token), request.DeviceName, now,
-            now.AddDays(configuration.GetValue("Sessions:LifetimeDays", 30)));
-        db.Add(session);
-        user.RecordSuccessfulSignIn();
-        db.Audit(user.OrganisationId, "signed_in", nameof(User), user.Id, new { session.DeviceName });
-        await db.SaveChangesAsync(ct);
-        var role = await db.Roles.AsNoTracking().SingleAsync(r => r.Id == user.RoleId, ct);
-        return new SignInResponse(token, session.ExpiresAt, Describe(user, role));
+        return await sessions.IssueAsync(user, request.DeviceName, null, ct);
     }
 
     private static async Task<IResult> SignOut(CustodiaDbContext db, CurrentUserContext current, SeatService seats, CancellationToken ct)
@@ -88,6 +71,7 @@ public static class AccessEndpoints
         CurrentUserContext current, CancellationToken ct)
     {
         var user = await db.Users.SingleAsync(u => u.Id == current.Required.Id, ct);
+        if (user.IsExternal) throw NoPassword();
         if (!PasswordHasher.Verify(request.CurrentPassword ?? "", user.PasswordHash))
             throw new DomainException("Current password is incorrect.", "CurrentPassword");
         user.SetPasswordHash(PasswordHasher.Hash(request.NewPassword));
@@ -97,13 +81,15 @@ public static class AccessEndpoints
         return Results.NoContent();
     }
 
+    private static DomainException NoPassword() => new("This account uses single sign-on, so it has no Custodia password.");
+
     private static async Task<List<UserDto>> ListUsers(CustodiaDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         return await (from u in db.Users join r in db.Roles on u.RoleId equals r.Id
                       orderby u.DisplayName
                       select new UserDto(u.Id, u.Version, u.UserName, u.DisplayName, r.Id, r.Name, u.DepartmentScopeId,
-                          u.IsActive, u.LockedUntil > now)).ToListAsync(ct);
+                          u.IsActive, u.LockedUntil > now, u.ExternalId != null)).ToListAsync(ct);
     }
 
     private static async Task<IResult> CreateUser(CreateUserRequest request, CustodiaDbContext db, CurrentUserContext current,
@@ -125,14 +111,17 @@ public static class AccessEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == id, ct) ?? throw ApiException.NotFound("User");
         http.RequireMatch(user);
+        if (user.IsExternal && (user.RoleId, user.DepartmentScopeId) != (request.RoleId, request.DepartmentScopeId))
+            throw new DomainException("This account's role and department come from its single sign-on group. Change them in Server settings.", "RoleId");
         user.Rename(request.DisplayName);
         (user.RoleId, user.DepartmentScopeId, user.IsActive) = (request.RoleId, request.DepartmentScopeId, request.IsActive);
         await db.SaveChangesAsync(ct);
 
         var roles = await db.Roles.AsNoTracking().ToListAsync(ct);
         var admins = roles.Where(r => r.Permissions.Contains(Permissions.UsersManage)).Select(r => r.Id).ToList();
-        if (!await db.Users.AnyAsync(u => u.IsActive && admins.Contains(u.RoleId), ct))
-            throw new DomainException("At least one active user must be able to manage users.");
+        // It must have a password, so that a problem at the sign-in provider can never lock everyone out.
+        if (!await db.Users.AnyAsync(u => u.IsActive && u.ExternalId == null && admins.Contains(u.RoleId), ct))
+            throw new DomainException("At least one active user with a password must be able to manage users.");
         if (!user.IsActive)
         {
             await db.UserSessions.Where(s => s.UserId == id).ExecuteDeleteAsync(ct);
@@ -145,6 +134,7 @@ public static class AccessEndpoints
     private static async Task<IResult> ResetPassword(Guid id, ResetPasswordRequest request, CustodiaDbContext db, CancellationToken ct)
     {
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == id, ct) ?? throw ApiException.NotFound("User");
+        if (user.IsExternal) throw NoPassword();
         user.SetPasswordHash(PasswordHasher.Hash(request.NewPassword));
         user.RecordSuccessfulSignIn(); // clears any lock
         await db.SaveChangesAsync(ct);

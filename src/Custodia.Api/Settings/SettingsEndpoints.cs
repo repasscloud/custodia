@@ -4,11 +4,14 @@ using Custodia.Api.Licensing;
 using Custodia.Contracts;
 using Custodia.Domain.Access;
 using Custodia.Domain.Common;
+using Custodia.Infrastructure.Access;
 using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Email;
+using Custodia.Infrastructure.Persistence;
 using Custodia.Infrastructure.Settings;
 using Custodia.Infrastructure.Storage;
 using MailKit.Security;
+using Microsoft.EntityFrameworkCore;
 using MimeKit;
 
 namespace Custodia.Api.Settings;
@@ -22,6 +25,8 @@ public static class SettingsEndpoints
         settings.MapPut("/email", SaveEmail);
         settings.MapPost("/email/test", TestEmail);
         settings.MapPut("/storage", SaveStorage);
+        // It decides who gets which role, so it needs the right to manage users as well.
+        settings.MapPut("/sso", SaveSso).Requires(Permissions.UsersManage);
         settings.MapPost("/storage/test", async (FileStorage storage, CancellationToken ct) =>
         {
             await FileStorage.TestAsync(await storage.CurrentAsync(ct), ct);
@@ -36,12 +41,16 @@ public static class SettingsEndpoints
         var email = store.InUse(savedEmail);
         var saved = await store.SavedStorageAsync(ct);
         var bucket = server.IsManaged ? server.S3 : saved.Value?.Current;
+        var sso = await store.SavedSsoAsync(ct);
+        var on = sso.Value ?? new SsoSettings();
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,
             new(savedEmail.Version, store.EmailIsManaged, email.Method.ToString(), email.Host, email.Port, email.Security.ToString(), email.UserName, email.TenantId,
                 email.ClientId, email.Secret is not null, email.From, email.To, email.Hour, email.Days),
             new(saved.Version, server.IsManaged, bucket is null ? "Folder" : "S3", bucket?.Bucket, bucket?.Region, bucket?.Endpoint, bucket?.Prefix,
-                bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older));
+                bucket?.AccessKey, bucket?.SecretKey is not null, bucket?.PathStyle ?? true, bucket?.AllowHttp ?? false, older),
+            new(sso.Version, on.Enabled, Text(on.Name), Text(on.Authority), Text(on.ClientId), on.Secret is not null, on.Scopes, on.GroupsClaim, Text(on.PublicUrl),
+                sso.Value is null ? null : on.RedirectUrl, on.SessionHours, [.. on.Groups.Select(g => new SsoGroupDto(g.Group, g.Name, g.RoleId, g.DepartmentId))]));
     }
 
     private static async Task<IResult> SaveEmail(EmailSettingsInput input, HttpRequest http, SettingsStore store, CurrentUserContext current, CancellationToken ct)
@@ -98,6 +107,32 @@ public static class SettingsEndpoints
         // Tried first: saving storage that does not work would stop every upload.
         await FileStorage.TestAsync(storage.Open(bucket), ct);
         await store.SaveAsync(current.OrganisationId, new SavedStorage(bucket, [.. known.Where(k => k.Location != bucket?.Location)]), old.Version, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SaveSso(SsoSettingsInput input, HttpRequest http, SettingsStore store, OpenIdProvider provider, CustodiaDbContext db,
+        CurrentUserContext current, CancellationToken ct)
+    {
+        var old = await store.SavedSsoAsync(ct);
+        http.RequireMatch(old.Version);
+        var defaults = new SsoSettings();
+        var settings = new SsoSettings
+        {
+            Enabled = input.Enabled, Name = Text(input.Name) ?? "", Authority = Text(input.Authority)?.TrimEnd('/') ?? "", ClientId = Text(input.ClientId) ?? "",
+            Secret = Text(input.Secret), Scopes = Text(input.Scopes) ?? defaults.Scopes, GroupsClaim = Text(input.GroupsClaim) ?? defaults.GroupsClaim,
+            PublicUrl = Text(input.PublicUrl)?.TrimEnd('/') ?? "", SessionHours = input.SessionHours ?? defaults.SessionHours,
+            Groups = [.. (input.Groups ?? []).Select(g => new SsoGroup(Text(g.Group) ?? "", Text(g.Name), g.RoleId, g.DepartmentId))],
+        };
+        if (settings.Secret is null && old.Value is { Secret: not null } before)
+            settings = settings with { Secret = (before.Authority, before.ClientId) == (settings.Authority, settings.ClientId) ? before.Secret
+                : throw new DomainException("Enter the client secret again, because the provider or client ID changed.", "Secret") };
+        settings.Checked();
+        var (roles, departments) = (await db.Roles.Select(r => r.Id).ToListAsync(ct), await db.Departments.Select(d => d.Id).ToListAsync(ct));
+        if (settings.Groups.Any(g => !roles.Contains(g.RoleId) || g.DepartmentId is { } d && !departments.Contains(d)))
+            throw new DomainException("A group has a role or department that no longer exists.", "Groups");
+        // Turning it off must work even while the provider is down.
+        if (settings.Enabled) await provider.DiscoverAsync(settings, ct, again: true);
+        await store.SaveAsync(current.OrganisationId, settings, old.Version, ct);
         return Results.NoContent();
     }
 

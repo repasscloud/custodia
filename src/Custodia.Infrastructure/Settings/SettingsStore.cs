@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Custodia.Domain.Settings;
+using Custodia.Infrastructure.Access;
 using Custodia.Infrastructure.Email;
 using Custodia.Infrastructure.Persistence;
 using Custodia.Infrastructure.Storage;
@@ -25,7 +26,7 @@ public sealed record SavedStorage(S3Settings? Current, IReadOnlyList<S3Settings>
 /// <summary>Settings saved in the app. Settings in the server's environment take priority over these.</summary>
 public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets, EmailSettings serverEmail)
 {
-    private const string Email = "email", Storage = "storage";
+    private const string Email = "email", Storage = "storage", Sso = "sso";
 
     public bool EmailIsManaged => serverEmail.Host is not null;
     public async Task<EmailSettings> EmailAsync(CancellationToken ct) => InUse(await SavedEmailAsync(ct));
@@ -40,6 +41,17 @@ public sealed class SettingsStore(CustodiaDbContext db, ISecretProtector secrets
 
     public Task SaveAsync(Guid organisationId, EmailSettings settings, int version, CancellationToken ct) =>
         Save(organisationId, Email, settings with { Secret = null }, settings.Secret, version, ct);
+
+    /// <summary>Null when it is not set up, or its secret can no longer be read.</summary>
+    public async Task<SsoSettings?> SsoAsync(CancellationToken ct) => (await SavedSsoAsync(ct)).Value is { Secret: not null } sso ? sso : null;
+
+    public async Task<Saved<SsoSettings>> SavedSsoAsync(CancellationToken ct)
+    {
+        var saved = await Load<SsoSettings>(Sso, ct);
+        return saved with { Value = saved.Value is null ? null : saved.Value with { Secret = saved.Secret } };
+    }
+
+    public Task SaveAsync(Guid organisationId, SsoSettings settings, int version, CancellationToken ct) => Save(organisationId, Sso, settings with { Secret = null }, settings.Secret, version, ct);
 
     /// <summary>A bucket whose secret can no longer be read comes back with an access key and no secret.</summary>
     public async Task<Saved<SavedStorage>> SavedStorageAsync(CancellationToken ct)

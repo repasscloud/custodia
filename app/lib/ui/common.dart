@@ -24,6 +24,15 @@ void say(BuildContext context, String message) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(message)));
 
+/// Asks for one of a few choices.
+Future<T?> pickOne<T>(BuildContext context, String title, List<(T, String)> choices) => showDialog<T>(
+  context: context,
+  builder: (dialog) => SimpleDialog(
+    title: Text(title),
+    children: [for (final (value, name) in choices) SimpleDialogOption(onPressed: () => Navigator.pop(dialog, value), child: Text(name))],
+  ),
+);
+
 /// Runs an action, then says what happened. Returns false if it failed.
 Future<bool> attempt(BuildContext context, Future<void> Function() action, {String? done}) async {
   try {

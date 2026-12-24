@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, api, heartbeat, isSignedIn, loadLookups, seat, setOnSignedOut, setToken, touched, type Lookups, type User } from './api';
+import { ApiError, api, finishSingleSignOn, heartbeat, isSignedIn, loadLookups, seat, setOnSignedOut, setToken, startSingleSignOn, takeSignInCode, touched, type Lookups, type User } from './api';
 import { AssetPage } from './AssetPage';
 import { AssetsPage } from './AssetsPage';
 import { ReportsPage } from './ReportsPage';
@@ -35,12 +35,15 @@ export function useLoad<T>(key: string, load: () => Promise<T>) {
 }
 
 export function App() {
+  const [code] = useState(takeSignInCode); // first, because it also puts the address back
   const [path, setPath] = useState(location.pathname);
   const [user, setUser] = useState<User>();
   const [lookups, setLookups] = useState<Lookups>();
-  const [stage, setStage] = useState<'starting' | 'signedOut' | 'ready'>(isSignedIn() ? 'starting' : 'signedOut');
+  const [stage, setStage] = useState<'starting' | 'signedOut' | 'ready'>(code || isSignedIn() ? 'starting' : 'signedOut');
   const [notice, setNotice] = useState('');
   const [seatProblem, setSeatProblem] = useState(seat.problem);
+
+  const used = useRef(false);
 
   const go: Go = (to) => { history.pushState(null, '', to); setPath(new URL(to, location.href).pathname); scrollTo?.(0, 0); };
   const enter = useCallback(async () => {
@@ -62,9 +65,12 @@ export function App() {
     addEventListener('popstate', moved);
     addEventListener('pointerdown', touched);
     addEventListener('keydown', touched);
-    if (isSignedIn()) void enter();
+    if (code && !used.current) {
+      used.current = true; // it works once
+      finishSingleSignOn(code).then(enter, (e) => { setNotice(messageOf(e)); setStage('signedOut'); });
+    } else if (!code && isSignedIn()) void enter();
     return () => { removeEventListener('popstate', moved); removeEventListener('pointerdown', touched); removeEventListener('keydown', touched); };
-  }, [enter]);
+  }, [enter, code]);
   useEffect(() => {
     if (stage !== 'ready') return;
     const timer = setInterval(() => void heartbeat(), 60_000);
@@ -100,6 +106,9 @@ export function App() {
 function SignIn({ notice, enter }: { notice: string; enter: () => Promise<void> }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [provider, setProvider] = useState<string | null>(null);
+  // Optional: without an answer, people can still use a password.
+  useEffect(() => { api<{ singleSignOn?: string }>('/api/auth/options').then((o) => setProvider(o.singleSignOn ?? null), () => {}); }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -116,6 +125,12 @@ function SignIn({ notice, enter }: { notice: string; enter: () => Promise<void> 
     <form className="sign-in" onSubmit={submit}>
       <span className="tag large">Custodia</span>
       <h1>Sign in</h1>
+      {provider && (
+        <>
+          <button type="button" className="main" onClick={() => { setError(''); startSingleSignOn().catch((e) => setError(messageOf(e))); }}>Sign in with {provider}</button>
+          <p className="quiet">Or use a Custodia password</p>
+        </>
+      )}
       <label>User name<input name="user" autoComplete="username" autoCapitalize="none" required autoFocus /></label>
       <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
       {(error || notice) && <p role="alert" className="bad">{error || notice}</p>}

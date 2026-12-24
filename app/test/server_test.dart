@@ -20,6 +20,19 @@ Map<String, Object?> settings({bool managed = false}) => {
     'version': 0, 'managedByServer': managed, 'kind': 'Folder', 'hasSecret': false, 'pathStyle': true, 'allowHttp': false, //
     'older': ['old-bucket'],
   },
+  'singleSignOn': {
+    'version': 2,
+    'enabled': true,
+    'name': 'Microsoft',
+    'authority': 'https://login.microsoftonline.com/tenant-1/v2.0',
+    'clientId': 'client-1', //
+    'hasSecret': true, 'scopes': 'openid profile email', 'groupsClaim': 'groups', 'publicUrl': 'https://assets.example.com',
+    'redirectUrl': 'https://assets.example.com/sign-in/callback', 'sessionHours': 12,
+    'groups': [
+      {'group': 'g1', 'name': 'Everyone', 'roleId': 'r1', 'departmentId': null},
+      {'group': 'g2', 'name': 'IT team', 'roleId': 'r2', 'departmentId': null},
+    ],
+  },
 };
 
 void main() {
@@ -29,11 +42,18 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final server = FakeServer()
-      ..permissions = const ['system.manage']
+      ..permissions = const ['system.manage', 'users.manage']
+      ..replies['GET /api/roles'] = ((_) => [
+        {'id': 'r1', 'name': 'Read-only User'},
+        {'id': 'r2', 'name': 'System Administrator'},
+      ])
+      ..replies['GET /api/licence'] = ((_) => {'isValid': true, 'organisation': 'Example'})
       ..replies['GET /api/settings'] = (_) => settings(managed: managed);
     final session = sessionFor(server, signedIn);
     await session.start();
     await tester.pumpWidget(CustodiaApp(session: session));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Server settings').last);
     await tester.pumpAndSettle();
     _session = session;
     return server;
@@ -96,6 +116,29 @@ void main() {
       scrollable: find.descendant(of: find.byType(Page), matching: find.byType(Scrollable)).first,
     );
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    _session!.dispose();
+  });
+
+  testWidgets('groups can be put in order, and the saved secret is kept for the same provider', (tester) async {
+    final server = await open(tester, size: const Size(1200, 1600));
+    expect(find.text('https://assets.example.com/sign-in/callback'), findsOneWidget);
+    await tester.tap(find.byTooltip('Move up'));
+    await tester.pumpAndSettle();
+    expect([for (final g in sent(server, '/api/settings/sso')['groups']) g['group']], ['g2', 'g1']);
+    expect(sent(server, '/api/settings/sso')['secret'], isNull);
+
+    await tester.tap(find.text('Change').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Microsoft Entra ID (Azure AD)'));
+    await tester.pumpAndSettle();
+    expect(find.text('tenant-1'), findsOneWidget);
+    await tester.tap(find.text('Check and save'));
+    await tester.pumpAndSettle();
+    final saved = sent(server, '/api/settings/sso');
+    expect(saved['authority'], 'https://login.microsoftonline.com/tenant-1/v2.0');
+    expect(saved['groups'], hasLength(2));
+    expect(saved.containsKey('tenant'), isFalse);
     await tester.pumpWidget(const SizedBox());
     _session!.dispose();
   });

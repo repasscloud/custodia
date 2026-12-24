@@ -68,6 +68,9 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
         return client;
     }
 
+    /// <summary>Like a web browser following links: no version header, and redirects are left for the test to check.</summary>
+    public HttpClient Browser() => _factory.CreateClient(new() { AllowAutoRedirect = false });
+
     public async Task<User> AddUser(string role, Guid? departmentScope = null)
     {
         await using var db = Database.Open();

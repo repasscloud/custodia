@@ -1,7 +1,18 @@
 namespace Custodia.Contracts;
 
 /// <param name="CanKeepSecrets">False when the server has no folder for its encryption key, so passwords cannot be saved.</param>
-public sealed record ServerSettingsDto(bool CanKeepSecrets, EmailSettingsDto Email, StorageSettingsDto Storage);
+public sealed record ServerSettingsDto(bool CanKeepSecrets, EmailSettingsDto Email, StorageSettingsDto Storage, SsoSettingsDto SingleSignOn);
+
+/// <param name="Group">Exactly what the provider sends: an object ID from Entra ID, usually a name from Okta.</param>
+/// <param name="DepartmentId">Limits the group to one department and those below it.</param>
+public sealed record SsoGroupDto(string Group, string? Name, Guid RoleId, Guid? DepartmentId);
+/// <param name="RedirectUrl">Register this with the provider.</param>
+/// <param name="Groups">In order: the first one that someone belongs to decides their role.</param>
+public sealed record SsoSettingsDto(int Version, bool Enabled, string? Name, string? Authority, string? ClientId, bool HasSecret, string Scopes, string GroupsClaim,
+    string? PublicUrl, string? RedirectUrl, int SessionHours, IReadOnlyList<SsoGroupDto> Groups);
+/// <param name="Secret">Blank keeps the saved one, if the provider and client ID are unchanged.</param>
+public sealed record SsoSettingsInput(bool Enabled, string Name, string Authority, string ClientId, string PublicUrl, string? Secret = null, string? Scopes = null,
+    string? GroupsClaim = null, int? SessionHours = null, IReadOnlyList<SsoGroupDto>? Groups = null);
 
 /// <param name="Version">Send it back in If-Match. 0 when nothing has been saved.</param>
 /// <param name="ManagedByServer">Set in the server's environment, so it cannot be changed here.</param>
