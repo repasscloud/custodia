@@ -11,3 +11,8 @@ public sealed record CustomFieldDto(Guid Id, int Version, string Name, string Ty
 public sealed record CustomFieldInput(string Name, string Type, Guid? CategoryId = null, IReadOnlyList<string>? Options = null,
     bool IsRequired = false, bool IsUnique = false, bool IsSearchable = true, bool IsFilterable = true, bool IsActive = true,
     int SortOrder = 100);
+/// <summary>Ready-made categories and fields. IsNew marks what adding the set would create; the rest is already there and stays as it is.</summary>
+public sealed record FieldSetDto(string Id, string Name, string Description, IReadOnlyList<FieldSetCategoryDto> Categories);
+public sealed record FieldSetCategoryDto(string Name, bool IsNew, IReadOnlyList<FieldSetFieldDto> Fields);
+public sealed record FieldSetFieldDto(string Name, string Type, bool IsNew);
+public sealed record FieldSetResult(int Categories, int Fields);

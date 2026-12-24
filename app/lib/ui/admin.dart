@@ -174,6 +174,44 @@ class NodesTab extends StatelessWidget {
   }
 }
 
+/// Offers the server's ready-made categories and fields, and lists exactly what is missing before anything is added.
+Future<void> _addSet(BuildContext context) async {
+  final session = context.session;
+  var sets = <Json>[];
+  if (!await attempt(context, () async => sets = (await session.api.get('/api/field-sets') as List).cast<Json>()) || !context.mounted) {
+    return;
+  }
+  final id = await pickOne(context, 'What kind of organisation is it?', [
+    for (final s in sets) (s['id'] as String, '${s['name']}: ${s['description']}'),
+  ]);
+  if (id == null || !context.mounted) return;
+  final set = sets.firstWhere((s) => s['id'] == id);
+  final adds = <String>[];
+  for (final c in (set['categories'] as List).cast<Json>()) {
+    final fields = [
+      for (final f in c['fields'] as List)
+        if (f['isNew']) f['name'],
+    ];
+    if (!c['isNew'] && fields.isEmpty) continue;
+    adds.add('${c['name']}${c['isNew'] ? ' (new category)' : ''}${fields.isEmpty ? '' : ': ${fields.join(', ')}'}');
+  }
+  if (adds.isEmpty) return say(context, 'Everything in "${set['name']}" is already here');
+  if (!await confirm(
+        context,
+        'Add fields for ${set['name']}?',
+        '${adds.join('\n')}\n\nNothing that is already here is changed. Afterwards you can edit these, or stop using them.',
+        'Add',
+      ) ||
+      !context.mounted) {
+    return;
+  }
+  Json? done;
+  if (await attempt(context, () async => done = await session.api.post('/api/field-sets/$id')) && context.mounted) {
+    say(context, '${done!['categories']} categories and ${done!['fields']} fields added');
+    await attempt(context, session.refreshLookups);
+  }
+}
+
 class _FieldsTab extends StatelessWidget {
   const _FieldsTab();
   static const _types = [
@@ -231,6 +269,15 @@ class _FieldsTab extends StatelessWidget {
     return _Rows(
       add: write ? edit : null,
       addLabel: 'Add field',
+      top: write && session.can('structure.write') && !session.isLocal
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextButton(onPressed: () => _addSet(context), child: const Text('Add ready-made fields')),
+              ),
+            )
+          : null,
       empty: 'Custom fields record details that only your organisation needs, such as RAM or registration number.',
       rows: [
         for (final f in l.fields)
