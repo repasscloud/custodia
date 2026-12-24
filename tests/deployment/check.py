@@ -22,9 +22,11 @@ def check(name, ok, detail=""):
     failed |= not ok
 
 
-def compose(*args):
+def compose(*args, data=None, binary=False):
     files = ["-f", "compose.yaml"] + (["-f", "smb.yaml"] if STORAGE == "SMB" else [])
-    return subprocess.run(["docker", "compose", *files, "--profile", "*", *args], check=True, capture_output=True, text=True).stdout
+    done = subprocess.run(["docker", "compose", *files, "--profile", "*", *args], input=data, capture_output=True)
+    if done.returncode: sys.exit(f"FAIL  {' '.join(args)[:200]}\n{done.stderr.decode()[-1500:]}")
+    return done.stdout if binary else done.stdout.decode()
 
 
 def png(size=64):
@@ -101,6 +103,67 @@ if STORAGE == "S3":
         if readable(photo): break
         time.sleep(1)
     check("photos return with the storage", readable(photo))
+
+# Backup and restore, with the commands from docs/backup.md.
+DATABASE = os.environ["DATABASE"]
+db = DATABASE.lower()
+sql = lambda text: compose("exec", "-T", db, "sh", "-c", '/opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "$0"', text)
+BAK = "/var/opt/mssql/data/custodia.bak"
+in_data = lambda *args, data=None: compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "tar", "api", *args, data=data, binary=True)
+
+
+def content(item):
+    return call("GET", f"/api/attachments/{item['id']}/content")
+
+
+def email_works():
+    return call("POST", "/api/settings/email/test", {"to": "someone@example.com"})
+
+
+before, picture = call("GET", "/api/assets?pageSize=1")[1]["total"], content(photo)[1]
+compose("stop", "api")
+if DATABASE == "PostgreSQL":
+    dump = compose("exec", "-T", db, "pg_dump", "-U", "custodia", "-Fc", "custodia", binary=True)
+else:
+    sql(f"BACKUP DATABASE custodia TO DISK = '{BAK}' WITH INIT, CHECKSUM")
+    dump = compose("exec", "-T", db, "cat", BAK, binary=True)
+files, keys = in_data("-cf", "-", "-C", "/data", "files", "reports"), in_data("-cf", "-", "-C", "/data", "keys")
+compose("start", "api")
+compose("up", "--detach", "--wait", "api")
+check("back up the database, files and key", min(len(dump), len(files), len(keys)) > 1000, (len(dump), len(files), len(keys)))
+sign_in()
+s, later = upload(); check("carry on working after the backup", s == 201, later)
+
+# The server is lost. Only a bucket, which is kept elsewhere, is still there.
+if STORAGE == "SMB": compose("exec", "-T", "smb", "find", "/share", "-mindepth", "1", "-delete")
+compose("rm", "--force", "--stop", "--volumes", "api", db)
+for name in subprocess.run(["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={os.environ['COMPOSE_PROJECT_NAME']}"], check=True, capture_output=True, text=True).stdout.split():
+    if name.endswith("_data"): subprocess.run(["docker", "volume", "rm", name], check=True, capture_output=True)
+compose("up", "--detach", "--wait", db)
+if DATABASE == "PostgreSQL":
+    empty = compose("exec", "-T", db, "psql", "-U", "custodia", "-Atc", "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'").strip()
+    check("the new database is empty", empty == "0", empty)
+    compose("exec", "-T", db, "pg_restore", "-U", "custodia", "-d", "custodia", "--exit-on-error", data=dump)
+else:
+    check("the new database is empty", "nothing here" in sql("IF DB_ID('custodia') IS NULL PRINT 'nothing here'"))
+    compose("exec", "-T", db, "sh", "-c", f"cat > {BAK}", data=dump)
+    sql(f"RESTORE DATABASE custodia FROM DISK = '{BAK}' WITH CHECKSUM")
+in_data("-xf", "-", "-C", "/data", data=files)
+compose("run", "--rm", "migrate", "migrator/Custodia.Migrator.dll", "status") # fails unless the database is complete and up to date
+compose("up", "--detach", "--wait", "api")
+sign_in()
+check("sign in with the same password", token is not None)
+check("every asset is back", call("GET", "/api/assets?pageSize=1")[1]["total"] == before)
+check("work after the backup is not", content(later)[0] == 404, content(later)[0])
+s, b = email_works(); check("without the key, saved passwords do not work and it says so", s == 422 and "again" in b["title"], (s, b))
+if STORAGE == "SMB": check("the photo is the same", content(photo)[1] == picture)
+
+in_data("-xf", "-", "-C", "/data", data=keys)
+compose("up", "--detach", "--force-recreate", "--wait", "api")
+sign_in()
+check("with the key, the photo is the same", content(photo)[1] == picture)
+s, b = email_works(); check("and saved passwords work", s == 204, (s, b))
+s, b = upload(); check("and new photos can be added", s == 201, b)
 
 s, b = call("DELETE", f"/api/attachments/{photo['id']}", headers={"If-Match": '"1"'}); check("delete the photo", s == 204, (s, b))
 check("its files are gone from the storage", stored(photo) == 0, stored(photo))
