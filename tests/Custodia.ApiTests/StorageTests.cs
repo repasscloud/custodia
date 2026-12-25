@@ -11,6 +11,7 @@ using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Custodia.ApiTests;
@@ -111,6 +112,8 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
         await api.RestartAsync(settings);
         admin = await api.As("System Administrator");
         var inSecond = await Upload(admin, asset);
+        await Upload(admin, asset);
+        Assert.True((await Check()).IsComplete);
         foreach (var id in new[] { inFolder, inFirst, inSecond })
             Assert.Equal(Pdf, await (await Get(admin, id)).Content.ReadAsByteArrayAsync(Ct));
 
@@ -125,11 +128,22 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
         admin = await api.As("System Administrator");
         Assert.Equal(HttpStatusCode.OK, (await Get(admin, inSecond)).StatusCode);
         await Upload(admin, asset);
-        Assert.Single(await s3.Files(second));
+        Assert.Equal(2, (await s3.Files(second)).Length);
         await api.RestartAsync([]);
         admin = await api.As("System Administrator");
         await Refused(await Get(admin, inSecond));
         Assert.Equal(HttpStatusCode.OK, (await Get(admin, inFolder)).StatusCode);
+        // What cannot be reached is never reported as lost, or as checked.
+        var check = await Check();
+        Assert.Empty(check.Problems);
+        Assert.Equal((2, false), (Assert.Single(check.Unreachable).Value, check.IsComplete));
+        Assert.True(check.Checked >= 2);
+    }
+
+    private async Task<FileCheckResult> Check()
+    {
+        await using var scope = api.Scope();
+        return await scope.ServiceProvider.GetRequiredService<FileCheck>().RunAsync(Ct);
     }
 
     [Fact]

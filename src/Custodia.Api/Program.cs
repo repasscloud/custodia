@@ -35,7 +35,7 @@ builder.Services.AddCustodiaDatabase(builder.Configuration);
 builder.Services.AddCustodiaLicensing(builder.Configuration);
 builder.Services.AddCustodiaReports(builder.Configuration);
 builder.Services.AddScoped<AssetWriter>().AddScoped<AssetReader>().AddScoped<ScanLookup>().AddScoped<CustodyService>().AddScoped<AssetContext>().AddScoped<AssetImporter>();
-builder.Services.AddSingleton(StorageSettings.Read(builder.Configuration)).AddSingleton<S3Clients>().AddScoped<FileStorage>();
+builder.Services.AddSingleton(StorageSettings.Read(builder.Configuration)).AddSingleton<S3Clients>().AddScoped<FileStorage>().AddScoped<FileCheck>();
 builder.Services.AddSingleton(s => OrganisationCalendar.From(s.GetRequiredService<TimeProvider>(), builder.Configuration));
 builder.Services.AddSingleton(EmailSettings.Read(builder.Configuration)).AddTransient<IEmailSender, EmailSender>().AddSingleton<Custodia.Api.Settings.TestEmailLimit>();
 // Never follows a redirect, which could carry an API key to another address.
@@ -63,6 +63,18 @@ builder.Services.AddRateLimiter(o =>
 });
 
 var app = builder.Build();
+
+// Usage: Custodia.Api check-files. It is here and not in the migrator because only the API has the files and the key.
+if (args is ["check-files"])
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var result = await scope.ServiceProvider.GetRequiredService<FileCheck>().RunAsync(default);
+    foreach (var problem in result.Problems) Console.WriteLine(problem);
+    foreach (var (place, count) in result.Unreachable) Console.WriteLine($"{place} Not checked: {count}.");
+    Console.WriteLine($"Photos and documents checked: {result.Checked}. {(result.IsComplete ? "All are there and unchanged." : "Problems were found.")}");
+    Environment.ExitCode = result.IsComplete ? 0 : 1;
+    return;
+}
 
 app.UseExceptionHandler();
 // Gives empty error responses (404, 405...) a problem+json body.
