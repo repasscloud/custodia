@@ -6,12 +6,10 @@
 4. **Commit**: `POST /api/imports/{id}/commit`. All valid rows are saved together or none are. Repeating a commit is safe.
 5. **Undo**: `POST /api/imports/{id}/undo` archives the assets the import added, and puts back the earlier values of those it updated. Assets that have changed since are left alone and listed. Add `?check=true` to see the result without changing anything. Categories, places and people that the import added stay. An import can be undone once.
 
-<<<<<<< HEAD
 To bring a whole standalone register with its photos, see [moving to a server](standalone.md#moving-to-a-server).
-=======
+
 ## What is kept
 The spreadsheet is deleted from the server when its import finishes. One that was uploaded and never imported is deleted after 7 days, at the next upload. The list of imports, what each changed, and saved layouts stay.
->>>>>>> origin/dev
 
 ## Rules
 - Rows are matched by asset tag. Mode `Create`, `Update` or `Upsert`.
