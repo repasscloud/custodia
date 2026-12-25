@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, file, pathOf, query, type Asset, type Lookups, type Node, type Page } from './api';
 import { Link, useLoad, type Go } from './App';
 import { BulkForm, bulkLimit } from './BulkForm';
-import { Failure, Pager, useFilter } from './parts';
+import { Failure, Headings, Pager, useFilter } from './parts';
 
 const size = 50;
 const columns = [['Tag', 'tag'], ['Name', 'name'], ['Status', 'status'], ['Location', 'location'], ['Held by', 'custodian'], ['Category', 'category'], ['Serial number', ''], ['Warranty ends', 'warranty']] as const;
@@ -69,12 +69,7 @@ export function AssetsPage({ lookups, can, go }: { lookups: Lookups; can: (permi
       {data && data.total > 0 && (
         <div className="scroll">
           <table aria-busy={loading}>
-            <thead><tr>{canChange && <th><input type="checkbox" aria-label="Choose all on this page" disabled={stale} checked={items.length > 0 && items.every((a) => chosen.has(a.id))} onChange={(e) => choose(items, e.target.checked)} /></th>}<th>Photo</th>{columns.map(([title, key]) => {
-              const on = key !== '' && (sort ?? 'tag') === key, down = descending === 'true';
-              return <th key={title} aria-sort={on ? (down ? 'descending' : 'ascending') : undefined}>
-                {key ? <button onClick={() => set({ sort: key, descending: on && !down ? 'true' : '' })}>{title}{on ? (down ? ' ▾' : ' ▴') : ''}</button> : title}
-              </th>;
-            })}</tr></thead>
+            <thead><tr>{canChange && <th><input type="checkbox" aria-label="Choose all on this page" disabled={stale} checked={items.length > 0 && items.every((a) => chosen.has(a.id))} onChange={(e) => choose(items, e.target.checked)} /></th>}<th>Photo</th><Headings columns={columns} filter={filter} set={set} usual="tag" /></tr></thead>
             <tbody>{data.items.map((a) => (
               <tr key={a.id}>
                 {canChange && <td><input type="checkbox" aria-label={`Choose ${a.tag}`} disabled={stale} checked={chosen.has(a.id)} onChange={(e) => choose([a], e.target.checked)} /></td>}

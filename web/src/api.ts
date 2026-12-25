@@ -115,6 +115,14 @@ export type AssetDetail = {
 };
 export type History = { at: string; actor: string; action: string };
 export type Attachment = { id: string; kind: string; caption?: string; fileName: string; hasThumbnail: boolean };
+export type Plan = {
+  id: string; version: number; assetId: string; assetTag: string; assetName: string; kind: string; name: string; nextDue: string; isOverdue: boolean; intervalMonths?: number;
+  supplierId?: string; supplier?: string; isActive: boolean;
+};
+export type Job = {
+  id: string; version: number; assetId: string; assetTag: string; assetName: string; planId?: string; kind: string; status: string; title: string; supplier?: string; notes?: string; openedAt: string;
+  completedOn?: string; outcome?: string; cost?: number; currency?: string; reference?: string; validUntil?: string;
+};
 export type Page<T> = { items: T[]; total: number };
 export type Node = { id: string; version: number; name: string; parentId?: string; isActive: boolean; kind?: string };
 export type Person = { id: string; version: number; name: string; email?: string; externalId?: string; departmentId?: string; isActive: boolean; fromDirectory: boolean };

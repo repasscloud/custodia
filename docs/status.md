@@ -23,7 +23,8 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Customer-written reports, 9 included; Excel, CSV, PDF | API, app and web |
 | Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |
 | Stocktakes, reminders, daily email | API and app |
-| Loans, checklists, kits and maintenance as searchable, filtered tables | API and app |
+| Loans, checklists and kits as searchable, filtered tables | API and app |
+| Maintenance plans and work | API, apps and web |
 | Single sign-on with OpenID Connect, with groups mapped to roles | API, desktop, mobile and web |
 | People imported from Entra ID groups, with a preview and an optional nightly run | API and app |
 | Email through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server | API and app |
@@ -41,7 +42,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | App tests | Every change on Linux; standalone file tests also on Windows |
 | Every app screen used against the demo server | macOS, iPhone simulator, Android emulator |
 | Standalone: add, photo, backup, restore, move to a server | macOS |
-| Web app: sign in, search, edit, report, people and places, phone width | Chrome |
+| Web app: sign in, search, edit, report, people and places, bulk changes, maintenance, phone width | Chrome |
 | Demo from a clean clone, 27 checks | Docker on macOS |
 | The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, a storage outage, and [backup and restore](backup.md) ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
 
