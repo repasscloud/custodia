@@ -55,6 +55,31 @@ public sealed class FieldSetTests(DatabaseServer server) : IAsyncLifetime
         Assert.Contains(fields, f => f.CategoryId == vehicle.Id && f.Name == "Registration expiry");
     }
 
+    [Theory]
+    [InlineData("Plant", "Safety gear")]
+    [InlineData("Safety gear", "Plant")]
+    public async Task No_asset_gets_two_fields_with_the_same_name(string parent, string child)
+    {
+        async Task<Guid> Category(string name, Guid? inside = null) =>
+            (await (await _admin.PostAsJsonAsync("/api/categories", new NodeInput(name, inside), Ct)).Content.ReadFromJsonAsync<NodeDto>(Ct))!.Id;
+        var top = await Category(parent);
+        await Category(child, top);
+        // This one is already on a subcategory, so adding it to Power tools would give drills two of them.
+        var drills = await Category("Drills", await Category("Power tools"));
+        await _admin.PostAsJsonAsync("/api/custom-fields", new CustomFieldInput("Voltage", "Text", drills), Ct);
+
+        await Add("construction");
+
+        var parents = (await Categories()).ToDictionary(c => c.Id, c => c.ParentId);
+        var fields = await Fields();
+        foreach (var id in parents.Keys)
+        {
+            var above = new HashSet<Guid?> { null };
+            for (Guid? c = id; c is { } at; c = parents[at]) above.Add(at);
+            Assert.Distinct(fields.Where(f => above.Contains(f.CategoryId)).Select(f => f.Name));
+        }
+    }
+
     [Fact]
     public async Task Sets_can_be_combined_and_added_by_two_people_at_once()
     {

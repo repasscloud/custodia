@@ -74,7 +74,8 @@ public static class FieldSets
 
     /// <summary>
     /// Works out what a set would add, and adds it to the context when asked. A category counts as present when one has the
-    /// same name, wherever it is in the tree. A field does when one with its name already applies to that category.
+    /// same name, wherever it is in the tree. A field does when one with its name already applies to that category or to one
+    /// inside it, so no asset ever gets two fields with the same name.
     /// Existing records are never changed. The caller saves.
     /// </summary>
     public static async Task<IReadOnlyList<PlannedCategory>> PlanAsync(CustodiaDbContext db, Guid organisationId, FieldSet set, bool add, CancellationToken ct)
@@ -85,7 +86,7 @@ public static class FieldSets
         var byName = categories.OrderByDescending(c => c.IsActive).GroupBy(c => Guard.Normalise(c.Name)).ToDictionary(g => g.Key, g => g.First().Id);
         var parents = categories.ToDictionary(c => c.Id, c => c.ParentId);
         var fields = (await db.CustomFields.AsNoTracking().Where(f => f.OrganisationId == organisationId).Select(f => new { f.Name, f.CategoryId }).ToListAsync(ct))
-            .ToLookup(f => Guard.Normalise(f.Name), f => f.CategoryId);
+            .GroupBy(f => Guard.Normalise(f.Name)).ToDictionary(g => g.Key, g => g.Select(f => f.CategoryId).ToList());
 
         var planned = new List<PlannedCategory>();
         foreach (var wanted in set.Categories)
@@ -99,9 +100,13 @@ public static class FieldSets
                 if (add) db.Add(category);
             }
             var above = TreeQueries.SelfAndAncestors(parents, id).ToHashSet();
+            bool Related(Guid? other) => other is not { } o || above.Contains(o) || TreeQueries.SelfAndAncestors(parents, o).Contains(id);
             planned.Add(new(wanted.Name, isNew, wanted.Fields.Select((field, i) =>
             {
-                var missing = !fields[Guard.Normalise(field.Name)].Any(c => c is null || above.Contains(c.Value));
+                var name = Guard.Normalise(field.Name);
+                if (!fields.TryGetValue(name, out var used)) fields[name] = used = [];
+                var missing = !used.Exists(Related);
+                if (missing) used.Add(id);
                 if (missing && add)
                     db.Add(new CustomFieldDefinition(organisationId, id, field.Name, field.Type, field.Options) { IsUnique = field.Unique, SortOrder = 100 + i });
                 return new PlannedField(field, missing);
