@@ -1,10 +1,10 @@
 name: web
 on:
   pull_request:
-    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', 'Directory.Packages.props', '.github/workflows/web.yml']
+    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', 'Directory.Packages.props', 'src/**/*.csproj', '.github/workflows/web.yml']
   push:
     branches: [dev, main]
-    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', 'Directory.Packages.props', '.github/workflows/web.yml']
+    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', 'Directory.Packages.props', 'src/**/*.csproj', '.github/workflows/web.yml']
   # New problems are found in old software, so look again every week. GitHub runs this on the default branch only.
   schedule: [{ cron: '17 20 * * 0' }]
 permissions:
