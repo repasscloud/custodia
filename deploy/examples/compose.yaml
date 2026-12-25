@@ -2,7 +2,7 @@
 #   docker compose run --rm migrate
 #   docker compose run --rm -e CUSTODIA_ADMIN_PASSWORD migrate migrator/Custodia.Migrator.dll create-admin <name>
 #   docker compose up -d
-# Put your own HTTPS reverse proxy in front: the API is published on this host's loopback address only.
+# The API is published on this host's loopback address only. Put HTTPS in front: https.yaml, or your own reverse proxy.
 name: custodia
 x-custodia: &custodia
   image: ${CUSTODIA_IMAGE:?set CUSTODIA_IMAGE to a release tag}
@@ -18,6 +18,9 @@ x-custodia: &custodia
     Database__Provider: PostgreSQL
     Database__ConnectionString: Host=db;Database=custodia;Username=custodia
     Organisation__Name: ${ORGANISATION_NAME:?set ORGANISATION_NAME}
+    # Reads each person's own address from the proxy, so that the sign-in limit is not shared by everyone.
+    # Remove this if people can reach the API without a proxy, because they could then pretend to be anyone.
+    ASPNETCORE_FORWARDEDHEADERS_ENABLED: 'true'
 services:
   db:
     image: postgres:18-alpine
