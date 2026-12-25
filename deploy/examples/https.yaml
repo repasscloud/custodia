@@ -1,0 +1,19 @@
+# Optional: HTTPS in front of Custodia with Caddy. Set CUSTODIA_HOST in .env, open ports 80 and 443, then:
+#   docker compose -f compose.yaml -f https.yaml up -d
+# To leave out "-f" from every command, add COMPOSE_FILE=compose.yaml:https.yaml to .env.
+services:
+  proxy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/config]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+    ports: ['80:80', '443:443']
+    environment:
+      CUSTODIA_HOST: ${CUSTODIA_HOST:?set CUSTODIA_HOST to the name people will use, such as assets.example.com}
+      CUSTODIA_TLS: ${CUSTODIA_TLS:-}
+    # ./data/proxy holds the certificates that Caddy gets. ./config/certs is only for your own.
+    volumes: ['./Caddyfile:/etc/caddy/Caddyfile:ro', './config/certs:/certs:ro', './data/proxy:/data']
+    depends_on: { api: { condition: service_healthy } }
