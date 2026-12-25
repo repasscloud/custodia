@@ -272,7 +272,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await open(tester, email: off, size: const Size(360, 640), certificate: true);
-    for (final name in ['Mailgun', 'SendGrid', 'Amazon SES', 'Postmark', 'Resend', 'Microsoft 365', 'Another mail server']) {
+    for (final name in ['Mailgun', 'SendGrid', 'Amazon SES', 'Postmark', 'Resend', 'SMTP2GO', 'Microsoft 365', 'Another mail server']) {
       await tester.tap(find.text('Set up email'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.widgetWithText(SimpleDialogOption, name));

@@ -23,6 +23,7 @@ public sealed class EmailApis(HttpClient http)
         EmailProvider.SendGrid => SendGridAsync(settings, mail, ct),
         EmailProvider.Postmark => PostmarkAsync(settings, mail, ct),
         EmailProvider.Resend => ResendAsync(settings, mail, ct),
+        EmailProvider.Smtp2Go => Smtp2GoAsync(settings, mail, ct),
         EmailProvider.AmazonSes => AmazonAsync(settings, mail, ct),
         _ => throw new IntegrationException("Email is not set up."),
     };
@@ -153,6 +154,41 @@ public sealed class EmailApis(HttpClient http)
             (429, _) => "Resend is limiting how much you send. Try again later.",
             ( >= 500, _) => Trouble("Resend", (int)status),
             _ => $"Resend refused the message ({(int)status}).{said}",
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
+    }
+
+    private async Task<string?> Smtp2GoAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
+    {
+        static IEnumerable<string>? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : list.Select(m => m.ToString());
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3/email/send")
+        {
+            Content = JsonContent.Create(new
+            {
+                sender = mail.From.ToString(), to = List(mail.To), cc = List(mail.Cc), bcc = List(mail.Bcc), subject = mail.Subject, text_body = mail.Text, html_body = mail.Html,
+                custom_headers = mail.ReplyTo is null ? null : new[] { new { header = "Reply-To", value = mail.ReplyTo.ToString() } },
+                attachments = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { filename = f.Name, fileblob = f.Content, mimetype = f.ContentType }),
+                fastaccept = false, // otherwise it does not say which recipients failed
+            }, options: NoBlanks),
+        };
+        request.Headers.Add("X-Smtp2go-Api-Key", settings.Secret);
+        var (status, body, headers) = await Exchange("SMTP2GO", request, ct);
+        var data = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("data", out var inner) ? inner : default;
+        int Count(string name) => data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var value) && value.TryGetInt32(out var n) ? n : 0;
+        // It answers 200 even when recipients failed.
+        if (status == HttpStatusCode.OK && Count("failed") == 0 && Text(data, "email_id") is { } id) return id;
+        var failures = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("failures", out var list) && list.ValueKind == JsonValueKind.Array
+            ? string.Join(" ", list.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.String).Select(f => f.GetString())) : null;
+        // Its documentation shows errors both at the top and inside data.
+        var said = Said(string.IsNullOrEmpty(failures) ? Text(data, "error") ?? Text(body, "error") : failures, settings);
+        var code = Text(data, "error_code") ?? Text(body, "error_code");
+        throw new IntegrationException(((int)status, code) switch
+        {
+            (200, _) when Count("failed") > 0 && Count("succeeded") > 0 => $"SMTP2GO sent the message to some people, but refused {Count("failed")} of them.{said}",
+            (_, "E_ApiResponseCodes.ENDPOINT_PERMISSION_DENIED") or (403, _) => $"SMTP2GO did not allow this. The API key needs the /email/send permission.{said}",
+            (401, _) => $"SMTP2GO refused the API key. Check that it is right and turned on.{said}",
+            (429, _) => "SMTP2GO is limiting how much you send. Try again later.",
+            ( >= 500, _) => Trouble("SMTP2GO", (int)status),
+            _ => $"SMTP2GO refused the message ({(int)status}). Check that the sender's domain or address is verified there.{said}",
         }, null, Delivery.Of((int)status), Delivery.Wait(headers));
     }
 

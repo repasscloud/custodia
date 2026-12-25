@@ -125,7 +125,7 @@ public sealed class SmtpTests
     private static EmailSettings Hosted(EmailProvider provider, string host, int port, SecureSocketOptions security) => new()
     {
         Method = EmailMethod.Smtp, Provider = provider, Host = host, Port = port, Security = security, From = "custodia@example.com", UserName = "someone", Secret = "the-password",
-        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider switch { EmailProvider.SendGrid => "Global", EmailProvider.AmazonSes => host.Split('.')[1], EmailProvider.Postmark => host.Contains("broadcasts") ? "Broadcast" : "Transactional", _ => "US" },
+        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider switch { EmailProvider.SendGrid or EmailProvider.Smtp2Go => "Global", EmailProvider.AmazonSes => host.Split('.')[1], EmailProvider.Postmark => host.Contains("broadcasts") ? "Broadcast" : "Transactional", _ => "US" },
     };
 
     [Theory]
@@ -136,6 +136,7 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.AmazonSes, "email-smtp.eu-west-1.amazonaws.com", 2465, SecureSocketOptions.SslOnConnect)]
     [InlineData(EmailProvider.Custom, "email-smtp-fips.us-east-1.amazonaws.com", 587, SecureSocketOptions.StartTls)]
     [InlineData(EmailProvider.Resend, "smtp.resend.com", 2465, SecureSocketOptions.SslOnConnect)]
+    [InlineData(EmailProvider.Smtp2Go, "mail.smtp2go.com", 443, SecureSocketOptions.SslOnConnect)]
     [InlineData(EmailProvider.Postmark, "smtp-broadcasts.postmarkapp.com", 2525, SecureSocketOptions.StartTls)]
     public void What_the_provider_documents_is_accepted(EmailProvider provider, string host, int port, SecureSocketOptions security) => Hosted(provider, host, port, security).Checked();
 
@@ -144,6 +145,7 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.Mailgun, "smtp.mailgun.org", 2587, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.amazonaws.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.Resend, "smtp.resend.com", 2525, SecureSocketOptions.StartTls, "Port")]
+    [InlineData(EmailProvider.Smtp2Go, "mail.smtp2go.com", 465, SecureSocketOptions.StartTls, "Security")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 465, SecureSocketOptions.StartTls, "Security")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 587, SecureSocketOptions.None, "Security")]
     [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-4.amazonaws.com", 587, SecureSocketOptions.StartTls, "Region")] // Melbourne has the API only
