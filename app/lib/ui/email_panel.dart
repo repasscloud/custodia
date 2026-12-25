@@ -279,7 +279,8 @@ class EmailPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final off = now['method'] == 'Off', managed = now['managedByServer'] == true, to = now['to'] as String?, provider = now['provider'];
     final custom = provider == 'Custom', role = provider == 'AmazonSes' && now['method'] == 'Api' && now['userName'] == null;
-    final saved = now['hasSecret'] == true, open = custom && now['userName'] == null;
+    // These two may know the server by its address, with no user name or password.
+    final saved = now['hasSecret'] == true, open = (custom || provider == 'GoogleWorkspace') && now['userName'] == null;
     return Panel(
       title: 'Email',
       child: Column(

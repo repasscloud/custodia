@@ -133,6 +133,23 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a Google relay without a password is not shown as a lost password', (tester) async {
+    final relay = email({
+      'provider': 'GoogleWorkspace',
+      'region': 'Relay',
+      'host': 'smtp-relay.gmail.com',
+      'userName': null,
+      'hasSecret': false,
+    });
+    await open(tester, email: relay);
+    expect(find.text('Google Workspace, SMTP mail server'), findsOneWidget);
+    expect(find.textContaining('cannot be read'), findsNothing);
+    await close(tester);
+    await open(tester, email: {...relay, 'userName': 'it@example.com'});
+    expect(find.textContaining('cannot be read'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a new set-up starts with the web API, and a typed key never goes to another way of sending', (tester) async {
     final server = await open(tester, email: off);
     await choose(tester, 'Mailgun');
