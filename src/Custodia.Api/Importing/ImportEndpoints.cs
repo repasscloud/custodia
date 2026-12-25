@@ -18,6 +18,8 @@ namespace Custodia.Api.Importing;
 /// <summary>Upload, map, preview, commit. Only commit changes the register.</summary>
 public static class ImportEndpoints
 {
+    private static readonly TimeSpan KeepUnfinished = TimeSpan.FromDays(7);
+
     public static void MapImports(this IEndpointRouteBuilder app)
     {
         var imports = app.MapGroup("/api/imports").WithTags("Import").Requires(Permissions.AssetsImport);
@@ -74,8 +76,31 @@ public static class ImportEndpoints
         await files.SaveAsync(job.StorageKey, buffer, ct);
         x.Db.Add(job);
         await x.Db.SaveChangesAsync(ct);
+        await RemoveUnfinished(x, storage, ct);
         return Results.Created($"/api/imports/{job.Id}", new ImportUpload(job.Id, job.FileName, sheet.Rows.Count, sheet.Columns,
             sheet.Rows.Take(5).Select(r => (IReadOnlyList<string>)r.Cells).ToList(), suggested, targets));
+    }
+
+    /// <summary>Spreadsheets hold names and email addresses, so those that nobody finished importing are not kept.</summary>
+    private static async Task RemoveUnfinished(AssetContext x, FileStorage storage, CancellationToken ct)
+    {
+        var before = x.Now - KeepUnfinished;
+        var unfinished = x.Db.ImportJobs.AsNoTracking().Where(j => j.Status == ImportStatus.Uploaded && j.CreatedAt < before);
+        // Each storage by itself, and in any order, so that neither a bucket that is gone nor one stubborn file holds up the rest.
+        foreach (var place in await unfinished.Select(j => j.StoredIn).Distinct().ToListAsync(ct))
+            foreach (var old in await unfinished.Where(j => j.StoredIn == place).OrderBy(_ => Guid.NewGuid()).Take(20).ToListAsync(ct))
+            {
+                // The record goes only after its file, so what fails now is tried again next time.
+                if (!await RemoveFile(storage, old)) break;
+                // The status is checked again in case it is being imported right now.
+                await x.Db.ImportJobs.Where(j => j.Id == old.Id && j.Status == ImportStatus.Uploaded).ExecuteDeleteAsync(ct);
+            }
+    }
+
+    private static async Task<bool> RemoveFile(FileStorage storage, ImportJob job)
+    {
+        try { await (await storage.AtAsync(job.StoredIn, CancellationToken.None)).DeleteAsync(job.StorageKey, CancellationToken.None); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or StorageException) { return false; }
     }
 
     private static async Task<List<ImportJobDto>> List(AssetContext x, CancellationToken ct) =>
@@ -111,6 +136,7 @@ public static class ImportEndpoints
         x.Db.Audit(x.Current.OrganisationId, "imported", nameof(ImportJob), id, new { job.FileName, result.Created, result.Updated, Skipped = result.Invalid });
         await x.Db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        await RemoveFile(storage, job); // never read again
         return result with { Status = tracked.Status.ToString() };
     }
 
