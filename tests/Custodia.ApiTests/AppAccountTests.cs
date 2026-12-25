@@ -67,7 +67,15 @@ public sealed class AppAccountTests(DatabaseServer server)
         var account = Quote(database, database.AppAccount);
         var name = new DbConnectionStringBuilder { ConnectionString = database.Connection }["Database"];
         (string Give, string Take)[] ways = database.Provider == DatabaseSetup.SqlServer
-            ? [($"ALTER ROLE db_ddladmin ADD MEMBER {account}", $"ALTER ROLE db_ddladmin DROP MEMBER {account}")]
+            ?
+            [
+                ($"ALTER ROLE db_ddladmin ADD MEMBER {account}", $"ALTER ROLE db_ddladmin DROP MEMBER {account}"),
+                ($"ALTER ROLE db_securityadmin ADD MEMBER {account}", $"ALTER ROLE db_securityadmin DROP MEMBER {account}"),
+                ($"GRANT ALTER ON dbo.Assets TO {account}", $"REVOKE ALTER ON dbo.Assets FROM {account}"),
+                ($"GRANT CONTROL ON SCHEMA::dbo TO {account}", $"REVOKE CONTROL ON SCHEMA::dbo FROM {account}"),
+                ($"GRANT CREATE TABLE TO {account}", $"REVOKE CREATE TABLE FROM {account}"),
+                ($"CREATE ROLE helpers; GRANT ALTER ON dbo.Loans TO helpers; ALTER ROLE helpers ADD MEMBER {account}", $"ALTER ROLE helpers DROP MEMBER {account}"),
+            ]
             :
             [
                 ($"ALTER DATABASE \"{name}\" OWNER TO {account}", $"ALTER DATABASE \"{name}\" OWNER TO CURRENT_USER"),

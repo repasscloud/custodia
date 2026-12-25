@@ -84,8 +84,17 @@ public static partial class AppAccount
             var relink = $"ALTER USER {user} WITH LOGIN = {user}";
             await db.Database.ExecuteSqlRawAsync(relink, ct);
         }
-        if (await db.Database.SqlQuery<bool>($"SELECT CAST(CASE WHEN IS_ROLEMEMBER('db_owner', {account}) = 1 OR IS_ROLEMEMBER('db_ddladmin', {account}) = 1 THEN 1 ELSE 0 END AS bit) AS [Value]").SingleAsync(ct))
-            throw TooMuch(account);
+        // Asked as the account itself, so it counts rights from every role as well as its own.
+        var tooMuch = await db.Database.SqlQuery<int>($"""
+            EXECUTE AS USER = {account};
+            SELECT COUNT(*) AS [Value] FROM (
+                SELECT permission_name FROM fn_my_permissions(NULL, 'DATABASE')
+                UNION ALL SELECT permission_name FROM fn_my_permissions('dbo', 'SCHEMA')
+                UNION ALL SELECT p.permission_name FROM sys.tables t CROSS APPLY fn_my_permissions(QUOTENAME(SCHEMA_NAME(t.schema_id)) + '.' + QUOTENAME(t.name), 'OBJECT') p
+            ) mine WHERE permission_name LIKE 'ALTER%' OR permission_name LIKE 'CREATE%' OR permission_name IN ('CONTROL', 'TAKE OWNERSHIP');
+            REVERT;
+            """).ToListAsync(ct);
+        if (tooMuch[0] > 0) throw TooMuch(account);
     }
 
     private static DomainException Missing(string account) => new($"The database account '{account}' does not exist. Create it first, then run the migrator again.");
