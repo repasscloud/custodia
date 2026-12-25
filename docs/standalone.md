@@ -30,7 +30,7 @@ Everything, photos included, is in one SQLite file named `custodia.db`. The Back
 
 **What does not:** history, and settings. The register here is not changed, so keep a final backup, and stop using it once the move is done.
 
-**When something is already on the server:** categories, places and the like are matched by name, and people by external ID, then email, then a name that only one person has. What is on the server is kept as it is. A custom field that does not suit the values is added beside it, with "(moved)" after its name. Names of statuses and custom fields longer than 100 characters are shortened.
+**When something is already on the server:** categories, places and the like are matched by name, and people by external ID, then email, then a name that only one person has. What is on the server is kept as it is. A custom field that does not suit the values is added beside it, with "(moved)" after its name. Names of statuses and custom fields longer than 100 characters are shortened. A Reference field becomes a Text field.
 
 **To undo:** Import, Earlier imports, "Standalone register". This archives the assets that the move added. Categories, places and people stay.
 

@@ -238,6 +238,7 @@ public sealed partial class AssetImporter
         {
             var category = Mapped(categories, field.CategoryId, "category");
             var type = AssetWriter.ParseEnum<CustomFieldType>(field.Type, "Type");
+            if (type is CustomFieldType.Reference) type = CustomFieldType.Text; // here it must be a record ID, but standalone accepts any text
             var name = Guard.Normalise(Guard.Required(field.Name, "Field name", 200));
             bool Covers(CustomFieldDefinition f) => !taken.Contains(f.Id) && f.IsActive && f.Type == type && Guard.Normalise(f.Name) == name && (field.IsUnique || !f.IsUnique)
                 && (f.CategoryId is not { } limit || (category is { } c && TreeQueries.SelfAndAncestors(parents, c).Contains(limit)))

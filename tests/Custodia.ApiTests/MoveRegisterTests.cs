@@ -223,6 +223,18 @@ public sealed class MoveRegisterTests(ApiFixture api) : IClassFixture<ApiFixture
     }
 
     [Fact]
+    public async Task A_reference_moves_as_text_because_standalone_accepts_anything_there()
+    {
+        var register = Register();
+        var order = new MovedField(Guid.NewGuid(), $"{_p} Order", "Reference");
+        var desk = register.Assets![1] with { Asset = register.Assets[1].Asset with { Fields = new Dictionary<Guid, string?> { [order.Id] = "PO-123" } } };
+        Assert.Empty((await Move(With(register, desk) with { Fields = [order] })).Problems);
+        await using var db = api.Database.Open();
+        Assert.Equal("PO-123", (await db.CustomFieldValues.SingleAsync(v => v.AssetId == desk.Id, Ct)).Display);
+        Assert.Equal(CustomFieldType.Text, (await db.CustomFields.SingleAsync(f => f.Id == order.Id, Ct)).Type);
+    }
+
+    [Fact]
     public async Task Names_that_are_too_long_here_are_shortened_and_stay_apart()
     {
         var register = Register();
