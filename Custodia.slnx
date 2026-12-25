@@ -5,6 +5,7 @@
     <Project Path="src/Custodia.Contracts/Custodia.Contracts.csproj" />
     <Project Path="src/Custodia.Domain/Custodia.Domain.csproj" />
     <Project Path="src/Custodia.Infrastructure/Custodia.Infrastructure.csproj" />
+    <Project Path="src/Custodia.Migrations.MySql/Custodia.Migrations.MySql.csproj" />
     <Project Path="src/Custodia.Migrations.PostgreSql/Custodia.Migrations.PostgreSql.csproj" />
     <Project Path="src/Custodia.Migrations.SqlServer/Custodia.Migrations.SqlServer.csproj" />
     <Project Path="src/Custodia.Migrator/Custodia.Migrator.csproj" />

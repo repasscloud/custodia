@@ -1,7 +1,10 @@
 using Custodia.Infrastructure.Persistence;
 using DotNet.Testcontainers.Containers;
 using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
+using Testcontainers.MariaDb;
 using Testcontainers.MsSql;
+using Testcontainers.MySql;
 using Testcontainers.PostgreSql;
 using Xunit;
 
@@ -10,8 +13,8 @@ using Xunit;
 namespace Custodia.ApiTests;
 
 /// <summary>
-/// One database server for the whole run. CUSTODIA_TEST_PROVIDER=SqlServer switches engine.
-/// CUSTODIA_TEST_CONNECTION uses a server that is already running, which saves starting one each time. Each run leaves its databases there.
+/// One database server for the whole run. CUSTODIA_TEST_PROVIDER=SqlServer, MySql or MariaDb switches engine.
+/// CUSTODIA_TEST_CONNECTION, for an administrator, uses a server that is already running, which saves starting one each time. Each run leaves its databases there.
 /// </summary>
 public sealed class DatabaseServer : IAsyncLifetime
 {
@@ -30,6 +33,20 @@ public sealed class DatabaseServer : IAsyncLifetime
             await sql.StartAsync();
             _connection = sql.GetConnectionString();
         }
+        else if (Provider == DatabaseSetup.MySql)
+        {
+            var mysql = new MySqlBuilder("mysql:8.4").WithUsername("root").WithCommand("--max-connections=500").Build();
+            _container = mysql;
+            await mysql.StartAsync();
+            _connection = mysql.GetConnectionString();
+        }
+        else if (Provider == DatabaseSetup.MariaDb)
+        {
+            var mariadb = new MariaDbBuilder("mariadb:11.8").WithUsername("root").WithCommand("--max-connections=500").Build();
+            _container = mariadb;
+            await mariadb.StartAsync();
+            _connection = mariadb.GetConnectionString();
+        }
         else
         {
             // Every test class has its own database, and so its own connection pool. Together they need more than the usual 100.
@@ -38,7 +55,29 @@ public sealed class DatabaseServer : IAsyncLifetime
             await postgres.StartAsync();
             _connection = postgres.GetConnectionString();
         }
+        if (IsMySqlFamily) await CreateOwnerAsync();
     }
+
+    private bool IsMySqlFamily => Provider is DatabaseSetup.MySql or DatabaseSetup.MariaDb;
+
+    /// <summary>The migrator's account, with the rights that docs/deployment.md asks for and no more, so that a missing one is noticed here.</summary>
+    private async Task CreateOwnerAsync()
+    {
+        await using var connection = new MySqlConnection(_connection);
+        await connection.OpenAsync();
+        var owner = "owner_" + Guid.NewGuid().ToString("N")[..12];
+        foreach (var sql in new[]
+                 {
+                     $"CREATE USER {owner} IDENTIFIED BY '{AccountPassword}'", $"CREATE USER {_account} IDENTIFIED BY '{AccountPassword}'",
+                     $"GRANT ALL ON `t%`.* TO {owner} WITH GRANT OPTION", $"GRANT SELECT ON mysql.* TO {owner}",
+                 })
+            await new MySqlCommand(sql, connection).ExecuteNonQueryAsync();
+        _administrator = _connection;
+        _connection = new MySqlConnectionStringBuilder(_connection) { UserID = owner, Password = AccountPassword }.ConnectionString;
+        _hasAccount = true;
+    }
+
+    private string? _administrator;
 
     private readonly string _account = "app_" + Guid.NewGuid().ToString("N")[..12];
     private const string AccountPassword = "Test-only-1234";
@@ -64,10 +103,10 @@ public sealed class DatabaseServer : IAsyncLifetime
     {
         var builder = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = _connection };
         builder["Database"] = "t" + Guid.NewGuid().ToString("N");
-        string app = Provider == DatabaseSetup.SqlServer
+        string app = IsMySqlFamily ? new MySqlConnectionStringBuilder(builder.ConnectionString) { UserID = _account, Password = AccountPassword }.ConnectionString : Provider == DatabaseSetup.SqlServer
             ? new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(builder.ConnectionString) { UserID = _account, Password = AccountPassword }.ConnectionString
             : new Npgsql.NpgsqlConnectionStringBuilder(builder.ConnectionString) { Username = _account, Password = AccountPassword }.ConnectionString;
-        var database = new TestDatabase(Provider, builder.ConnectionString, app, _account);
+        var database = new TestDatabase(Provider, builder.ConnectionString, app, _account, _administrator);
         await using var db = database.Open();
         await db.Database.MigrateAsync();
         database.OrganisationId = await Seeder.SeedAsync(db, "Test organisation", default);
@@ -84,13 +123,24 @@ public sealed class DatabaseServer : IAsyncLifetime
 
 /// <param name="connection">For the account that owns the schema.</param>
 /// <param name="appConnection">For the API's account.</param>
-public sealed class TestDatabase(string provider, string connection, string appConnection, string appAccount)
+/// <param name="administrator">For the server's own administrator, where that is not the owner.</param>
+public sealed class TestDatabase(string provider, string connection, string appConnection, string appAccount, string? administrator = null)
 {
     public string Provider => provider;
     public string Connection => connection;
     public string AppConnection => appConnection;
     public string AppAccount => appAccount;
     public Guid OrganisationId { get; set; }
+    public bool IsMySqlFamily => provider is DatabaseSetup.MySql or DatabaseSetup.MariaDb;
+
+    /// <summary>Runs SQL that only the server's administrator may, such as making a role.</summary>
+    public async Task AsAdministratorAsync(string sql)
+    {
+        await using var db = Open();
+        if (administrator is not null)
+            db.Database.SetConnectionString(new MySqlConnectionStringBuilder(administrator) { Database = new MySqlConnectionStringBuilder(connection).Database }.ConnectionString);
+        await db.Database.ExecuteSqlRawAsync(sql, TestContext.Current.CancellationToken);
+    }
 
     public CustodiaDbContext Open(IActor? actor = null, bool asApp = false)
     {

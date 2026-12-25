@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        provider: [PostgreSQL, SqlServer]
+        provider: [PostgreSQL, SqlServer, MySql, MariaDb]
     env:
       CUSTODIA_TEST_PROVIDER: ${{ matrix.provider }}
     steps:

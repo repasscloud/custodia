@@ -14,7 +14,7 @@ public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private HttpClient _admin = null!;
-    private readonly string _p = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(); // keeps tags unique per test
+    private readonly string _p = "Q" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(); // keeps tags unique per test. No tag holds a Q elsewhere, so a search never finds another test's
     public async ValueTask InitializeAsync() => _admin = await api.As("System Administrator");
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
@@ -43,6 +43,21 @@ public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
     private static ImportOptions Suggested(ImportUpload upload) => new(upload.SuggestedMapping, CreateMissing: true);
     private async Task<int> Count() => (await _admin.GetFromJsonAsync<Page<AssetSummary>>($"/api/assets?search={_p}", Ct))!.Total;
     private async Task<AssetDetail> Get(string tag) => (await _admin.GetFromJsonAsync<AssetDetail>($"/api/assets/by-tag/{_p}{tag}", Ct))!;
+
+    [Fact]
+    public async Task An_import_started_several_times_at_once_happens_once()
+    {
+        var upload = await Upload("Asset Tag,Name,Category\n{p}1,Laptop,Same\n{p}2,Desk,Same\n");
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => _admin.PostAsJsonAsync($"/api/imports/{upload.Id}/commit", Suggested(upload), Ct)));
+        // One that comes after the first has finished is told what the first did.
+        var succeeded = results.Where(r => r.IsSuccessStatusCode).ToList();
+        Assert.NotEmpty(succeeded);
+        foreach (var response in succeeded) Assert.Equal(2, (await response.Content.ReadFromJsonAsync<ImportResult>(Ct))!.Created);
+        Assert.All(results.Where(r => !r.IsSuccessStatusCode), r => Assert.True((int)r.StatusCode is 409 or 422, r.StatusCode.ToString()));
+        Assert.Equal(2, await Count());
+        await using var db = api.Database.Open();
+        Assert.Equal(1, await db.AuditEvents.CountAsync(e => e.RecordId == upload.Id && e.Action == "imported", Ct));
+    }
 
     [Fact]
     public async Task Preview_changes_nothing_and_commit_does_what_it_showed()
