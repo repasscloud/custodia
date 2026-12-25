@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide Page;
 
 import '../data/api.dart';
 import 'common.dart';
+import 'move_page.dart';
 import 'theme.dart';
 
 /// Upload, match columns, check, import. Nothing in the register changes until the last step.
@@ -23,12 +24,15 @@ class _ImportPageState extends State<ImportPage> {
   Map<String, String> _mapping = {};
   String _mode = 'Upsert', _dates = 'yyyy-MM-dd';
   String? _category, _status;
-  bool _create = true, _skip = false;
+  bool _create = true, _skip = false, _moving = false;
   List<Json> _layouts = [];
   String? _layout;
 
+  /// What the last check used. The import sends the same, even if someone changed an option while the check ran.
+  Json? _checked;
+
   Json get _options => {
-    'mapping': _mapping,
+    'mapping': {..._mapping},
     'mode': _mode,
     'createMissing': _create,
     'dateFormat': _dates,
@@ -173,13 +177,15 @@ class _ImportPageState extends State<ImportPage> {
   }
 
   Future<void> _check() => _run(() async {
-    _result = await context.session.api.post('/api/imports/${_upload!['id']}/preview', _options);
+    final options = _options;
+    _result = await context.session.api.post('/api/imports/${_upload!['id']}/preview', options);
+    _checked = options;
     _step = 2;
   });
 
   Future<void> _commit() => _run(() async {
     final session = context.session;
-    _result = await session.api.post('/api/imports/${_upload!['id']}/commit', _options);
+    _result = await session.api.post('/api/imports/${_upload!['id']}/commit', {..._checked!, 'skipInvalidRows': _skip});
     _step = 3;
     await session.refreshLookups();
   });
@@ -190,53 +196,58 @@ class _ImportPageState extends State<ImportPage> {
   });
 
   @override
-  Widget build(BuildContext context) => Page(
-    title: 'Import assets',
-    child: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-      children: [
-        Wrap(
-          spacing: 22,
-          runSpacing: 8,
-          children: [
-            for (final (i, name) in _steps.indexed)
-              Semantics(
-                selected: i == _step,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      i < _step ? Icons.check_circle : Icons.circle_outlined,
-                      size: 18,
-                      color: i < _step
-                          ? Palette.good
-                          : i == _step
-                          ? Palette.label
-                          : Palette.done,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        '${i + 1}. $name',
-                        style: TextStyle(color: i == _step ? Palette.text : Palette.quiet, fontWeight: i == _step ? FontWeight.w600 : null),
+  Widget build(BuildContext context) => _moving
+      ? MovePage(close: () => setState(() => _moving = false))
+      : Page(
+          title: 'Import assets',
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            children: [
+              Wrap(
+                spacing: 22,
+                runSpacing: 8,
+                children: [
+                  for (final (i, name) in _steps.indexed)
+                    Semantics(
+                      selected: i == _step,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            i < _step ? Icons.check_circle : Icons.circle_outlined,
+                            size: 18,
+                            color: i < _step
+                                ? Palette.good
+                                : i == _step
+                                ? Palette.label
+                                : Palette.done,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              '${i + 1}. $name',
+                              style: TextStyle(
+                                color: i == _step ? Palette.text : Palette.quiet,
+                                fontWeight: i == _step ? FontWeight.w600 : null,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        if (_busy) const LinearProgressIndicator(),
-        switch (_step) {
-          0 => _start(),
-          1 => _match(),
-          2 => _review(),
-          _ => _done(),
-        },
-      ],
-    ),
-  );
+              const SizedBox(height: 16),
+              if (_busy) const LinearProgressIndicator(),
+              switch (_step) {
+                0 => _start(),
+                1 => _match(),
+                2 => _review(),
+                _ => _done(),
+              },
+            ],
+          ),
+        );
 
   Widget _start() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -259,6 +270,24 @@ class _ImportPageState extends State<ImportPage> {
           ],
         ),
       ),
+      // It brings people and places that everyone shares, so it covers the whole organisation.
+      if (isDesktop && context.session.can('structure.write') && context.session.user?.departmentScopeId == null) ...[
+        const SizedBox(height: 14),
+        Panel(
+          title: 'Move a standalone register',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Brings the assets, people, places and photos that were kept on one computer. The register there is not changed.',
+                style: TextStyle(color: Palette.quiet),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton(onPressed: _busy ? null : () => setState(() => _moving = true), child: const Text('Move a register')),
+            ],
+          ),
+        ),
+      ],
       const SizedBox(height: 14),
       Panel(
         title: 'Earlier imports',
@@ -457,7 +486,7 @@ class _ImportPageState extends State<ImportPage> {
             action: isDesktop
                 ? TextButton(
                     onPressed: () => attempt(context, () async {
-                      final csv = await context.session.api.raw('POST', '/api/imports/${_upload!['id']}/errors.csv', body: _options);
+                      final csv = await context.session.api.raw('POST', '/api/imports/${_upload!['id']}/errors.csv', body: _checked);
                       if (mounted) await saveFile(context, 'import-problems.csv', csv);
                     }),
                     child: const Text('Save as CSV'),

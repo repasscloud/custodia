@@ -70,6 +70,13 @@ class ApiClient {
   Future<dynamic> get(String path, [Map<String, Object?>? query]) => send('GET', path, query: query);
   Future<dynamic> post(String path, [Object? body, int? version]) =>
       send('POST', path, body: body ?? const <String, Object?>{}, version: version);
+
+  /// For work that covers a whole register, which can take the server minutes.
+  Future<dynamic> postLong(String path, Object body, [Map<String, Object?>? query]) async {
+    final bytes = await raw('POST', path, body: body, query: query, timeout: const Duration(minutes: 10));
+    return bytes.isEmpty ? null : jsonDecode(utf8.decode(bytes));
+  }
+
   Future<dynamic> put(String path, Object body, int version) => send('PUT', path, body: body, version: version);
   Future<dynamic> delete(String path, [int? version]) => send('DELETE', path, version: version);
 
@@ -78,13 +85,20 @@ class ApiClient {
     return bytes.isEmpty ? null : jsonDecode(utf8.decode(bytes));
   }
 
-  Future<Uint8List> raw(String method, String path, {Object? body, int? version, Map<String, Object?>? query}) {
+  Future<Uint8List> raw(
+    String method,
+    String path, {
+    Object? body,
+    int? version,
+    Map<String, Object?>? query,
+    Duration timeout = const Duration(seconds: 60),
+  }) {
     final request = http.Request(method, url(path, query))..headers.addAll(headers(version));
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
-    return _finish(request);
+    return _finish(request, timeout);
   }
 
   Future<dynamic> upload(String path, {required Map<String, (String, Uint8List)> files, Map<String, String> fields = const {}}) async {

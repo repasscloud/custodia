@@ -30,6 +30,7 @@ public static class ImportEndpoints
         imports.MapPost("/{id:guid}/commit", Commit);
         imports.MapPost("/{id:guid}/errors.csv", ErrorsCsv);
         imports.MapPost("/{id:guid}/undo", Undo).Requires(Permissions.AssetsArchive);
+        imports.MapPost("/register", MoveRegister).Requires(Permissions.StructureWrite).WithMetadata(new RequestSizeLimitAttribute(SpreadsheetReader.MaxFileBytes));
 
         var presets = app.MapGroup("/api/import-presets").WithTags("Import").Requires(Permissions.AssetsImport);
         presets.MapGet("/", async (AssetContext x, CancellationToken ct) =>
@@ -154,6 +155,30 @@ public static class ImportEndpoints
         foreach (var e in result.Errors) csv.Append($"{e.Row},{Quote(e.Tag)},{Quote(e.Column)},{Quote(e.Message)}\r\n");
         // The byte order mark makes Excel read accented characters correctly.
         return Results.File(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(), "text/csv", "import-problems.csv");
+    }
+
+    /// <summary>
+    /// Brings a standalone register here. With check, says what would happen and changes nothing. It is recorded as an import, so it is
+    /// listed and undone like one. Sending it again moves only what is not here yet.
+    /// </summary>
+    private static async Task<RegisterMoveResult> MoveRegister(RegisterMove register, AssetContext x, AssetImporter importer, CancellationToken ct, bool check = false)
+    {
+        // It brings departments, people and places that everyone shares.
+        x.Current.RequireWholeOrganisation();
+        var job = new ImportJob(x.Current.OrganisationId, "Standalone register", x.Current.Required.Id, x.Now, "");
+        x.Current.Source = job.AuditSource;
+        await using var transaction = await x.Db.Database.BeginTransactionAsync(ct);
+        var result = await importer.MoveAsync(register, await x.ScopeAsync(ct), x.Current.Can(Permissions.FieldsWrite), ct);
+        if (check) return result;
+        if (result.Problems.Count > 0 && !register.LeaveOutProblems)
+            throw new DomainException($"{result.Problems.Count} assets cannot be moved. Fix them, or choose to leave them out.");
+        if (result.Moved == 0) return result;
+        job.Commit(result.Moved, 0, result.Problems.Count, x.Now);
+        x.Db.Add(job);
+        x.Db.Audit(x.Current.OrganisationId, "imported", nameof(ImportJob), job.Id, new { job.FileName, Created = result.Moved, Skipped = result.Problems.Count });
+        await x.Db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return result with { ImportId = job.Id };
     }
 
     /// <summary>With check, says what would happen and changes nothing.</summary>

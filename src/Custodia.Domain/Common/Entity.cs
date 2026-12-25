@@ -10,6 +10,9 @@ public abstract class Entity
 {
     /// <summary>UUIDv7: portable across databases and roughly ordered by creation time.</summary>
     public Guid Id { get; protected set; } = Guid.CreateVersion7();
+
+    /// <summary>For a new record that moves here from a standalone register and keeps its ID. Call it before adding the record.</summary>
+    public void KeepId(Guid id) => Id = id == Guid.Empty ? throw new DomainException("A record has no ID.") : id;
 }
 
 /// <summary>A record users can edit. <see cref="Version"/> is the portable concurrency token behind the ETag.</summary>

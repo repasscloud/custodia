@@ -39,11 +39,13 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
     private readonly Dictionary<(Type, Guid), bool> _exists = [];
     public DateTimeOffset Now => clock.GetUtcNow();
 
-    public async Task<Asset> CreateAsync(AssetInput input, AssetScope scope, CancellationToken ct)
+    /// <param name="id">Only for an asset that moves here from a standalone register.</param>
+    public async Task<Asset> CreateAsync(AssetInput input, AssetScope scope, CancellationToken ct, Guid? id = null)
     {
         var asset = new Asset(scope.OrganisationId, input.Tag, input.Name, input.CategoryId, input.StatusId, clock.GetUtcNow());
+        if (id is { } kept) asset.KeepId(kept);
         db.Add(asset);
-        await ApplyAsync(asset, input, [], scope, ct);
+        await ApplyAsync(asset, input, [], scope, ct, moved: id is not null);
         return asset;
     }
 
@@ -60,7 +62,7 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
         await ApplyAsync(asset, input, values, scope, ct);
     }
 
-    private async Task ApplyAsync(Asset asset, AssetInput input, List<CustomFieldValue> values, AssetScope scope, CancellationToken ct)
+    private async Task ApplyAsync(Asset asset, AssetInput input, List<CustomFieldValue> values, AssetScope scope, CancellationToken ct, bool moved = false)
     {
         scope.CheckDepartment(input.DepartmentId);
         await MustExist<AssetCategory>(input.CategoryId, "CategoryId", "category", ct);
@@ -79,19 +81,20 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
             (input.LocationId, input.DepartmentId, input.CustodianId, input.WarrantyExpiry);
         asset.ChangeStatus(input.StatusId, actor.Id, input.StatusReason, clock.GetUtcNow());
         // Null means "leave fields alone", so an older client cannot erase data it does not know about.
-        await ApplyFields(asset, input.Fields, values, ct);
+        await ApplyFields(asset, input.Fields, values, moved, ct);
     }
 
-    private async Task ApplyFields(Asset asset, IReadOnlyDictionary<Guid, string?>? inputs, List<CustomFieldValue> values, CancellationToken ct)
+    private async Task ApplyFields(Asset asset, IReadOnlyDictionary<Guid, string?>? inputs, List<CustomFieldValue> values, bool moved, CancellationToken ct)
     {
-        _definitions ??= await db.CustomFields.AsNoTracking().Where(f => f.IsActive).ToListAsync(ct);
+        _definitions ??= await db.CustomFields.AsNoTracking().ToListAsync(ct);
         _categories ??= await db.ParentsAsync<AssetCategory>(ct);
         var categories = TreeQueries.SelfAndAncestors(_categories, asset.CategoryId).ToHashSet();
-        var applicable = _definitions.Where(f => f.CategoryId is null || categories.Contains(f.CategoryId.Value)).ToDictionary(f => f.Id);
+        var applicable = _definitions.Where(f => f.IsActive && (f.CategoryId is null || categories.Contains(f.CategoryId.Value))).ToDictionary(f => f.Id);
 
         foreach (var (id, text) in inputs ?? new Dictionary<Guid, string?>())
         {
-            if (!applicable.TryGetValue(id, out var field))
+            // An asset keeps its values when its category changes, so one that moves here can bring some from an earlier category, or from a field no longer in use.
+            if (!applicable.TryGetValue(id, out var field) && (!moved || (field = _definitions.Find(f => f.Id == id)) is null))
                 throw new DomainException("A custom field does not apply to this category.", $"Fields.{id}");
             var existing = values.Find(v => v.FieldId == id);
             if (string.IsNullOrWhiteSpace(text))
@@ -103,7 +106,7 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
             else if (existing is not null) existing.Set(field, text);
             else
             {
-                var value = new CustomFieldValue(asset.Id, field, text);
+                var value = new CustomFieldValue(asset.Id, field, text, kept: moved);
                 db.Add(value);
                 values.Add(value);
             }
