@@ -143,6 +143,9 @@ public sealed class RoleTests(ApiFixture api) : IClassFixture<ApiFixture>
         var client = await api.As(role.Name);
         SsoSettingsInput Input(Guid roleId) => new(false, "Work", "https://sso.example.com", "custodia", "https://custodia.example.com", "secret", Groups: [new("staff", null, roleId, null)]);
         var version = (await admin.GetFromJsonAsync<ServerSettingsDto>("/api/settings", Ct))!.SingleSignOn.Version;
+        // Other tests here save groups too, and tests run in any order. One that gives more than this person has would rightly stop them.
+        (await Send(admin, HttpMethod.Put, "/api/settings/sso", version, Input(role.Id) with { Groups = [] })).EnsureSuccessStatusCode();
+        version = (await admin.GetFromJsonAsync<ServerSettingsDto>("/api/settings", Ct))!.SingleSignOn.Version;
         await AssertError(await Send(client, HttpMethod.Put, "/api/settings/sso", version, Input((await BuiltIn(DefaultRoles.SystemAdministrator)).Id)), HttpStatusCode.Forbidden, "exceeds_own_rights");
         var saved = await Send(client, HttpMethod.Put, "/api/settings/sso", version, Input(role.Id));
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Ct));
