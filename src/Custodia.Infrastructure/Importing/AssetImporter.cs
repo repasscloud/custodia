@@ -89,8 +89,7 @@ public sealed partial class AssetImporter(CustodiaDbContext db, AssetWriter writ
         var sample = new List<ImportPreviewRow>();
         var firstRowForTag = new Dictionary<string, int>();
         // Unique custom values are checked here so the user sees which row is wrong instead of a database error.
-        var uniqueOwners = (await (from v in db.CustomFieldValues where v.UniqueKey != null select new { v.FieldId, v.UniqueKey, v.AssetId }).ToListAsync(ct))
-            .ToDictionary(v => (v.FieldId, v.UniqueKey!), v => v.AssetId);
+        var uniqueOwners = await UniqueOwnersAsync(ct);
         int created = 0, updated = 0, unchanged = 0, invalid = 0;
 
         foreach (var chunk in sheet.Rows.Chunk(ChunkSize))
@@ -117,7 +116,7 @@ public sealed partial class AssetImporter(CustodiaDbContext db, AssetWriter writ
 
                     var asset = match is null ? null : assets[match.Id];
                     var input = Build(row, columns, asset, options, lookups, register, fields, defaultStatus);
-                    CheckUnique(input, asset?.Id, row, fields, uniqueOwners);
+                    CheckUnique(input, asset?.Id, fields, uniqueOwners);
                     if (asset is null)
                     {
                         asset = await writer.CreateAsync(input, scope, ct);
@@ -238,10 +237,15 @@ public sealed partial class AssetImporter(CustodiaDbContext db, AssetWriter writ
             fields.Count == 0 ? null : fields, "Spreadsheet import");
     }
 
+    /// <summary>Only finds the key. Whether the value is allowed is for the writer to say.</summary>
     private static string? UniqueKey(Dictionary<Guid, CustomFieldDefinition> fields, Guid id, string? text) =>
-        text is not null && fields.GetValueOrDefault(id) is { IsUnique: true } field ? Guard.Normalise(field.Parse(text).Display) : null;
+        text is not null && fields.GetValueOrDefault(id) is { IsUnique: true } field ? Guard.Normalise(field.Parse(text, kept: true).Display) : null;
 
-    private static void CheckUnique(AssetInput input, Guid? assetId, SheetRow row, Dictionary<Guid, CustomFieldDefinition> fields,
+    private async Task<Dictionary<(Guid, string), Guid>> UniqueOwnersAsync(CancellationToken ct) =>
+        (await (from v in db.CustomFieldValues where v.UniqueKey != null select new { v.FieldId, v.UniqueKey, v.AssetId }).ToListAsync(ct))
+            .ToDictionary(v => (v.FieldId, v.UniqueKey!), v => v.AssetId);
+
+    private static void CheckUnique(AssetInput input, Guid? assetId, Dictionary<Guid, CustomFieldDefinition> fields,
         Dictionary<(Guid, string), Guid> owners)
     {
         foreach (var (id, text) in input.Fields ?? new Dictionary<Guid, string?>())

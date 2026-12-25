@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:custodia/data/session.dart';
 import 'package:http/http.dart' as http;
@@ -38,7 +39,7 @@ class FakeServer {
   http.Client client() => MockClient((request) async {
     requests.add(request);
     final path = request.url.path, key = '${request.method} $path';
-    final Object? body = switch (key) {
+    Object? body = switch (key) {
       _ when replies.containsKey(key) => replies[key]!(request),
       'GET /api/system/capabilities' => {
         'supportedApiVersions': ['2026-12'],
@@ -91,6 +92,7 @@ class FakeServer {
       'GET /api/assets' => _page(request.url.queryParameters),
       _ => <Object>[],
     };
+    if (body is Future) body = await body;
     if (body is http.Response) return body;
     return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
   });
@@ -109,7 +111,11 @@ class FakeServer {
       http.Response(jsonEncode({'title': title, 'code': code, 'field': ?field}), status, headers: {'content-type': 'application/json'});
 }
 
-Session sessionFor(FakeServer server, [Map<String, String>? saved, Duration beat = const Duration(days: 1)]) =>
-    Session(MemoryVault(saved), newClient: server.client, beat: beat);
+Session sessionFor(
+  FakeServer server, [
+  Map<String, String>? saved,
+  Duration beat = const Duration(days: 1),
+  Future<Directory> Function()? localFolder,
+]) => Session(MemoryVault(saved), newClient: server.client, beat: beat, localFolder: localFolder);
 
 const signedIn = {'server': 'https://assets.example.com', 'token': 'secret-token'};

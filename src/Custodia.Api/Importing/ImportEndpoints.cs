@@ -30,6 +30,7 @@ public static class ImportEndpoints
         imports.MapPost("/{id:guid}/commit", Commit);
         imports.MapPost("/{id:guid}/errors.csv", ErrorsCsv);
         imports.MapPost("/{id:guid}/undo", Undo).Requires(Permissions.AssetsArchive);
+        imports.MapPost("/register", MoveRegister).Requires(Permissions.StructureWrite).WithMetadata(new RequestSizeLimitAttribute(SpreadsheetReader.MaxFileBytes));
 
         var presets = app.MapGroup("/api/import-presets").WithTags("Import").Requires(Permissions.AssetsImport);
         presets.MapGet("/", async (AssetContext x, CancellationToken ct) =>
@@ -76,31 +77,33 @@ public static class ImportEndpoints
         await files.SaveAsync(job.StorageKey, buffer, ct);
         x.Db.Add(job);
         await x.Db.SaveChangesAsync(ct);
-        await RemoveUnfinished(x, storage, ct);
+        await RemoveLeftovers(x, storage, ct);
         return Results.Created($"/api/imports/{job.Id}", new ImportUpload(job.Id, job.FileName, sheet.Rows.Count, sheet.Columns,
             sheet.Rows.Take(5).Select(r => (IReadOnlyList<string>)r.Cells).ToList(), suggested, targets));
     }
 
-    /// <summary>Spreadsheets hold names and email addresses, so those that nobody finished importing are not kept.</summary>
-    private static async Task RemoveUnfinished(AssetContext x, FileStorage storage, CancellationToken ct)
+    /// <summary>Spreadsheets hold names and email addresses, so they are not kept: neither those that nobody finished importing, nor those that could not be deleted after their import.</summary>
+    private static async Task RemoveLeftovers(AssetContext x, FileStorage storage, CancellationToken ct)
     {
         var before = x.Now - KeepUnfinished;
-        var unfinished = x.Db.ImportJobs.AsNoTracking().Where(j => j.Status == ImportStatus.Uploaded && j.CreatedAt < before);
+        var leftovers = x.Db.ImportJobs.AsNoTracking().Where(j => j.HasFile && (j.Status != ImportStatus.Uploaded || j.CreatedAt < before));
         // Each storage by itself, and in any order, so that neither a bucket that is gone nor one stubborn file holds up the rest.
-        foreach (var place in await unfinished.Select(j => j.StoredIn).Distinct().ToListAsync(ct))
-            foreach (var old in await unfinished.Where(j => j.StoredIn == place).OrderBy(_ => Guid.NewGuid()).Take(20).ToListAsync(ct))
+        foreach (var place in await leftovers.Select(j => j.StoredIn).Distinct().ToListAsync(ct))
+            foreach (var old in await leftovers.Where(j => j.StoredIn == place).OrderBy(_ => Guid.NewGuid()).Take(20).ToListAsync(ct))
             {
-                // The record goes only after its file, so what fails now is tried again next time.
-                if (!await RemoveFile(storage, old)) break;
+                // The record changes only after its file is gone, so what fails now is tried again next time.
+                if (!await RemoveFile(x, storage, old)) break;
                 // The status is checked again in case it is being imported right now.
                 await x.Db.ImportJobs.Where(j => j.Id == old.Id && j.Status == ImportStatus.Uploaded).ExecuteDeleteAsync(ct);
             }
     }
 
-    private static async Task<bool> RemoveFile(FileStorage storage, ImportJob job)
+    private static async Task<bool> RemoveFile(AssetContext x, FileStorage storage, ImportJob job)
     {
-        try { await (await storage.AtAsync(job.StoredIn, CancellationToken.None)).DeleteAsync(job.StorageKey, CancellationToken.None); return true; }
+        try { await (await storage.AtAsync(job.StoredIn, CancellationToken.None)).DeleteAsync(job.StorageKey, CancellationToken.None); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or StorageException) { return false; }
+        await x.Db.ImportJobs.Where(j => j.Id == job.Id && j.Status != ImportStatus.Uploaded).ExecuteUpdateAsync(s => s.SetProperty(j => j.HasFile, false), CancellationToken.None);
+        return true;
     }
 
     private static async Task<List<ImportJobDto>> List(AssetContext x, CancellationToken ct) =>
@@ -136,7 +139,7 @@ public static class ImportEndpoints
         x.Db.Audit(x.Current.OrganisationId, "imported", nameof(ImportJob), id, new { job.FileName, result.Created, result.Updated, Skipped = result.Invalid });
         await x.Db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await RemoveFile(storage, job); // never read again
+        await RemoveFile(x, storage, job); // never read again; if this fails, a later upload tries again
         return result with { Status = tracked.Status.ToString() };
     }
 
@@ -154,6 +157,30 @@ public static class ImportEndpoints
         foreach (var e in result.Errors) csv.Append($"{e.Row},{Quote(e.Tag)},{Quote(e.Column)},{Quote(e.Message)}\r\n");
         // The byte order mark makes Excel read accented characters correctly.
         return Results.File(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(), "text/csv", "import-problems.csv");
+    }
+
+    /// <summary>
+    /// Brings a standalone register here. With check, says what would happen and changes nothing. It is recorded as an import, so it is
+    /// listed and undone like one. Sending it again moves only what is not here yet.
+    /// </summary>
+    private static async Task<RegisterMoveResult> MoveRegister(RegisterMove register, AssetContext x, AssetImporter importer, CancellationToken ct, bool check = false)
+    {
+        // It brings departments, people and places that everyone shares.
+        x.Current.RequireWholeOrganisation();
+        var job = new ImportJob(x.Current.OrganisationId, "Standalone register", x.Current.Required.Id, x.Now, storedIn: null);
+        x.Current.Source = job.AuditSource;
+        await using var transaction = await x.Db.Database.BeginTransactionAsync(ct);
+        var result = await importer.MoveAsync(register, await x.ScopeAsync(ct), x.Current.Can(Permissions.FieldsWrite), ct);
+        if (check) return result;
+        if (result.Problems.Count > 0 && !register.LeaveOutProblems)
+            throw new DomainException($"{result.Problems.Count} assets cannot be moved. Fix them, or choose to leave them out.");
+        if (result.Moved == 0) return result;
+        job.Commit(result.Moved, 0, result.Problems.Count, x.Now);
+        x.Db.Add(job);
+        x.Db.Audit(x.Current.OrganisationId, "imported", nameof(ImportJob), job.Id, new { job.FileName, Created = result.Moved, Skipped = result.Problems.Count });
+        await x.Db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return result with { ImportId = job.Id };
     }
 
     /// <summary>With check, says what would happen and changes nothing.</summary>

@@ -23,6 +23,9 @@ public sealed class EmailApis(HttpClient http)
         EmailProvider.SendGrid => SendGridAsync(settings, mail, ct),
         EmailProvider.Postmark => PostmarkAsync(settings, mail, ct),
         EmailProvider.Resend => ResendAsync(settings, mail, ct),
+        EmailProvider.Smtp2Go => Smtp2GoAsync(settings, mail, ct),
+        EmailProvider.Brevo => BrevoAsync(settings, mail, ct),
+        EmailProvider.Mailjet => MailjetAsync(settings, mail, ct),
         EmailProvider.AmazonSes => AmazonAsync(settings, mail, ct),
         _ => throw new IntegrationException("Email is not set up."),
     };
@@ -154,6 +157,113 @@ public sealed class EmailApis(HttpClient http)
             ( >= 500, _) => Trouble("Resend", (int)status),
             _ => $"Resend refused the message ({(int)status}).{said}",
         }, null, Delivery.Of((int)status), Delivery.Wait(headers));
+    }
+
+    private async Task<string?> BrevoAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
+    {
+        // It refuses names longer than 70 characters, and an empty one.
+        static object Person(MailboxAddress m) => new { email = m.Address, name = string.IsNullOrWhiteSpace(m.Name) ? null : m.Name.Length <= 70 ? m.Name : m.Name[..(char.IsHighSurrogate(m.Name[69]) ? 69 : 70)] };
+        static IEnumerable<object>? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : list.Select(Person);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3/smtp/email")
+        {
+            Content = JsonContent.Create(new
+            {
+                sender = Person(mail.From), to = List(mail.To), cc = List(mail.Cc), bcc = List(mail.Bcc), replyTo = mail.ReplyTo is null ? null : Person(mail.ReplyTo),
+                subject = mail.Subject, textContent = mail.Text, htmlContent = mail.Html,
+                attachment = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { name = f.Name, content = f.Content }),
+            }, options: NoBlanks),
+        };
+        request.Headers.Add("api-key", settings.Secret);
+        var (status, body, headers) = await Exchange("Brevo", request, ct);
+        if ((int)status is >= 200 and < 300 && Text(body, "messageId") is { } id) return id;
+        var said = Said(Text(body, "message"), settings);
+        throw new IntegrationException(((int)status, Text(body, "code")) switch
+        {
+            (402, _) or (_, "not_enough_credits") => $"Your Brevo plan's sending limit is used up.{said}",
+            (401, _) => $"Brevo refused the API key. Use an API key, not an SMTP key. If the key is right, allow this server's address under Authorized IPs in Brevo.{said}",
+            (403, _) => $"Brevo did not allow this. Check that your Brevo account may send transactional email.{said}",
+            (429, _) => "Brevo is limiting how much you send. Try again later.",
+            ( >= 500, _) => Trouble("Brevo", (int)status),
+            _ => $"Brevo refused the message ({(int)status}). Check that the sender's domain or address is verified there.{said}",
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
+    }
+
+    private async Task<string?> MailjetAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
+    {
+        static object Person(MailboxAddress m) => new { Email = m.Address, Name = string.IsNullOrWhiteSpace(m.Name) ? null : m.Name };
+        static IEnumerable<object>? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : list.Select(Person);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3.1/send")
+        {
+            // Template code such as {{ }} is left alone unless TemplateLanguage is set.
+            Content = JsonContent.Create(new
+            {
+                Messages = new[]
+                {
+                    new
+                    {
+                        From = Person(mail.From), To = List(mail.To), Cc = List(mail.Cc), Bcc = List(mail.Bcc), ReplyTo = mail.ReplyTo is null ? null : Person(mail.ReplyTo),
+                        mail.Subject, TextPart = mail.Text, HTMLPart = mail.Html,
+                        Attachments = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { Filename = f.Name, f.ContentType, Base64Content = f.Content }),
+                    },
+                },
+            }, options: NoBlanks),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{settings.UserName}:{settings.Secret}")));
+        var (status, body, headers) = await Exchange("Mailjet", request, ct);
+        static JsonElement First(JsonElement from, string name) =>
+            from.ValueKind == JsonValueKind.Object && from.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list[0] : default;
+        var message = First(body, "Messages");
+        if (status == HttpStatusCode.OK && Text(message, "Status") == "success")
+            return First(message, "To") is { ValueKind: JsonValueKind.Object } to && to.TryGetProperty("MessageID", out var id) ? id.ToString() : null;
+        // A problem with the message is inside it. A problem with the request is at the top.
+        var error = First(message, "Errors") is { ValueKind: JsonValueKind.Object } inner ? inner : body;
+        var said = Said(Text(error, "ErrorMessage"), settings);
+        throw new IntegrationException(((int)status, Text(error, "ErrorCode")) switch
+        {
+            (401, _) => $"Mailjet refused the API key and secret key. Check both, and that the key is active.{said}",
+            (_, "send-0008") => $"Mailjet did not accept the sender. Add and verify its domain or address there.{said}",
+            (403, _) => $"Mailjet did not allow this. Check the key's permissions and the sender's address.{said}",
+            (429, _) => "Mailjet is limiting how much you send. Try again later.",
+            ( >= 500, _) => Trouble("Mailjet", (int)status),
+            _ => $"Mailjet refused the message ({(int)status}). Check that the sender's domain or address is verified there.{said}",
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
+    }
+
+    private async Task<string?> Smtp2GoAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
+    {
+        static IEnumerable<string>? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : list.Select(m => m.ToString());
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3/email/send")
+        {
+            Content = JsonContent.Create(new
+            {
+                sender = mail.From.ToString(), to = List(mail.To), cc = List(mail.Cc), bcc = List(mail.Bcc), subject = mail.Subject, text_body = mail.Text, html_body = mail.Html,
+                custom_headers = mail.ReplyTo is null ? null : new[] { new { header = "Reply-To", value = mail.ReplyTo.ToString() } },
+                attachments = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { filename = f.Name, fileblob = f.Content, mimetype = f.ContentType }),
+                fastaccept = false, // otherwise it does not say which recipients failed
+            }, options: NoBlanks),
+        };
+        request.Headers.Add("X-Smtp2go-Api-Key", settings.Secret);
+        var (status, body, headers) = await Exchange("SMTP2GO", request, ct);
+        var data = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("data", out var inner) ? inner : default;
+        int Count(string name) => data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var value) && value.TryGetInt32(out var n) ? n : 0;
+        // It answers 200 even when recipients failed.
+        if (status == HttpStatusCode.OK && Count("failed") == 0 && Text(data, "email_id") is { } id) return id;
+        var failures = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("failures", out var list) && list.ValueKind == JsonValueKind.Array
+            ? string.Join(" ", list.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.String).Select(f => f.GetString())) : null;
+        // Its documentation shows errors both at the top and inside data.
+        var said = Said(string.IsNullOrEmpty(failures) ? Text(data, "error") ?? Text(body, "error") : failures, settings);
+        var partly = status == HttpStatusCode.OK && Count("failed") > 0 && Count("succeeded") > 0;
+        var code = Text(data, "error_code") ?? Text(body, "error_code");
+        throw new IntegrationException(((int)status, code) switch
+        {
+            _ when partly => $"SMTP2GO sent the message to some people, but refused {Count("failed")} of them.{said}",
+            (_, "E_ApiResponseCodes.ENDPOINT_PERMISSION_DENIED") or (403, _) => $"SMTP2GO did not allow this. The API key needs the /email/send permission.{said}",
+            (401, _) => $"SMTP2GO refused the API key. Check that it is right and turned on.{said}",
+            (429, _) => "SMTP2GO is limiting how much you send. Try again later.",
+            ( >= 500, _) => Trouble("SMTP2GO", (int)status),
+            _ => $"SMTP2GO refused the message ({(int)status}). Check that the sender's domain or address is verified there.{said}",
+            // Some people have it, so it must not be sent again.
+        }, null, partly ? Failure.Unknown : Delivery.Of((int)status), Delivery.Wait(headers));
     }
 
     /// <summary>Amazon's library signs the request. It never tries again: an email that seemed to fail may have been sent.</summary>

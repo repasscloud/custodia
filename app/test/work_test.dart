@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:custodia/ui/admin.dart';
@@ -108,6 +109,38 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent(importing, '/api/imports/i1/commit')['skipInvalidRows'], true);
       expect(find.text('2 assets added, 0 updated, 1 rows left out.'), findsOneWidget);
+    },
+  );
+
+  final checking = FakeServer()
+    ..permissions = importing.permissions
+    ..replies.addAll(importing.replies);
+  screenTest(
+    'an import saves what was checked, even if an option changed during the check',
+    ImportPage(
+      pickFile: () async => XFile.fromData(Uint8List.fromList(utf8.encode('Tag,Name')), name: 'assets.csv', path: 'assets.csv'),
+    ),
+    checking,
+    (tester) async {
+      final slow = Completer<Object?>();
+      checking.replies['POST /api/imports/i1/preview'] = (_) => slow.future;
+      await tester.tap(find.text('Choose file'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check the file'));
+      await tester.pump();
+      await tester.tap(find.byType(ChoiceField).at(2));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200)); // the progress bar never settles
+      }
+      await tester.tap(find.text('Purchase date'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      slow.complete(result('Uploaded', 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Import 2 assets'));
+      await tester.pumpAndSettle();
+      expect(sent(checking, '/api/imports/i1/commit'), sent(checking, '/api/imports/i1/preview'));
     },
   );
 

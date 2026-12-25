@@ -118,7 +118,8 @@ public static class AttachmentEndpoints
         return Results.Ok(new RecordVersion(attachment.Id, attachment.Version));
     }
 
-    private static async Task<IResult> MakeMain(Guid id, HttpRequest http, AssetContext x, CancellationToken ct)
+    /// <param name="unlessChosen">Leaves a main photo that somebody has already chosen, so that a move from a standalone register never replaces it.</param>
+    private static async Task<IResult> MakeMain(Guid id, bool? unlessChosen, HttpRequest http, AssetContext x, CancellationToken ct)
     {
         var attachment = await LoadAsync(id, x, ct);
         await using var transaction = await x.Db.Database.BeginTransactionAsync(ct);
@@ -128,8 +129,9 @@ public static class AttachmentEndpoints
         await x.Db.Entry(attachment).ReloadAsync(ct);
         if (x.Db.Entry(attachment).State == EntityState.Detached) throw ApiException.NotFound("Attachment");
         http.RequireMatch(attachment);
-        foreach (var other in await x.Db.Attachments.Where(a => a.AssetId == attachment.AssetId && a.IsMain && a.Id != id).ToListAsync(ct))
-            other.SetMain(false);
+        var others = await x.Db.Attachments.Where(a => a.AssetId == attachment.AssetId && a.IsMain && a.Id != id).ToListAsync(ct);
+        if (unlessChosen == true && others.Count > 0) return Results.Ok(new RecordVersion(attachment.Id, attachment.Version));
+        foreach (var other in others) other.SetMain(false);
         attachment.SetMain(true);
         x.Db.Audit(attachment.OrganisationId, "main_photo_chosen", "Asset", attachment.AssetId, new { attachment.Id, attachment.FileName });
         await x.Db.SaveChangesAsync(ct);

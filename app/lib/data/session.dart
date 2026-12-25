@@ -136,12 +136,25 @@ class Session extends ChangeNotifier {
 
   static const _localMark = 'this-computer';
 
+  Future<String> _localPath() async => '${(await (await _localFolder()).create(recursive: true)).path}${Platform.pathSeparator}custodia.db';
+
+  /// The standalone register to move to the server: a backup, or without one the register kept on this computer. Null if there is none.
+  /// The caller closes it.
+  Future<LocalServer?> registerToMove([Uint8List? backup]) async {
+    try {
+      final path = await _localPath();
+      if (backup != null) return LocalServer.openBackup('$path.move', backup);
+      return File(path).existsSync() ? LocalServer.open(path) : null;
+    } on FileSystemException {
+      throw const ApiError(0, 'file', 'The register could not be opened. Check that the disk is not full.');
+    }
+  }
+
   /// Opens the single-user register on this computer, creating it the first time. Nothing is sent anywhere.
   Future<void> openLocal() async {
     final LocalServer register;
     try {
-      final folder = await (await _localFolder()).create(recursive: true);
-      register = LocalServer.open('${folder.path}${Platform.pathSeparator}custodia.db');
+      register = LocalServer.open(await _localPath());
     } on FileSystemException {
       throw const ApiError(0, 'file', 'The folder for the register could not be opened. Check that the disk is not full.');
     }
