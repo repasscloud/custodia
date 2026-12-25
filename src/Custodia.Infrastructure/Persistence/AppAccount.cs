@@ -28,28 +28,44 @@ public static partial class AppAccount
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await (postgres ? CheckPostgreSqlAsync(db, account, ct) : PrepareSqlServerAsync(db, account, user, ct));
 
+        // PostgreSQL has more rights than these four, such as TRUNCATE.
+        var everything = postgres ? "ALL" : "SELECT, INSERT, UPDATE, DELETE";
         async Task Run(string sql) => await db.Database.ExecuteSqlRawAsync(sql, ct);
         if (postgres) await Run($"GRANT USAGE ON SCHEMA public TO {user}");
         var tables = db.Model.GetEntityTypes().Where(e => e.GetTableName() is not null)
             .GroupBy(e => names.DelimitIdentifier(e.GetTableName()!, e.GetSchema())).ToDictionary(g => g.Key, g => g.Any(e => AppendOnly.Contains(e.ClrType)));
         foreach (var (table, appendOnly) in tables)
         {
-            await Run($"REVOKE SELECT, INSERT, UPDATE, DELETE ON {table} FROM {user}");
+            await Run($"REVOKE {everything} ON {table} FROM {user}");
             await Run($"GRANT SELECT, INSERT{(appendOnly ? "" : ", UPDATE, DELETE")} ON {table} TO {user}");
             // On SQL Server this also wins over a role such as db_datawriter.
-            if (appendOnly && !postgres) await Run($"DENY UPDATE, DELETE ON {table} TO {user}");
+            if (appendOnly && !postgres) await Run($"DENY UPDATE, DELETE, ALTER ON {table} TO {user}");
         }
         var history = names.DelimitIdentifier(HistoryRepository.DefaultTableName);
-        await Run($"REVOKE SELECT, INSERT, UPDATE, DELETE ON {history} FROM {user}");
+        await Run($"REVOKE {everything} ON {history} FROM {user}");
         await Run($"GRANT SELECT ON {history} TO {user}");
+        if (postgres)
+            foreach (var table in tables.Where(t => t.Value).Select(t => t.Key).Append(history))
+                // Rights can also come from PUBLIC or another role, which taking them from this account does not change.
+                if (await db.Database.SqlQuery<bool>($"SELECT has_table_privilege({account}, {table}, 'UPDATE, DELETE, TRUNCATE') AS \"Value\"").SingleAsync(ct))
+                    throw new DomainException($"The database account '{account}' can still change {table}, through PUBLIC or another role. Take that right away, then run the migrator again.");
         await transaction.CommitAsync(ct);
     }
 
     private static async Task CheckPostgreSqlAsync(CustodiaDbContext db, string account, CancellationToken ct)
     {
         if (!await db.Database.SqlQuery<bool>($"SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = {account}) AS \"Value\"").SingleAsync(ct)) throw Missing(account);
-        // True for the owner, anyone given the owner's role, and every superuser.
-        if (await db.Database.SqlQuery<bool>($"SELECT pg_has_role({account}::name, current_user, 'MEMBER') AS \"Value\"").SingleAsync(ct)) throw TooMuch(account);
+        // Whoever owns the database, the schema or a table can change it, whichever account runs the migrator. pg_has_role is
+        // also true for every superuser. Databases made before PostgreSQL 15 let every account create tables.
+        if (await db.Database.SqlQuery<bool>($"""
+                SELECT has_schema_privilege({account}, 'public', 'CREATE') OR EXISTS (
+                    SELECT 1 FROM (
+                        SELECT datdba AS owner FROM pg_database WHERE datname = current_database()
+                        UNION SELECT nspowner FROM pg_namespace WHERE nspname = 'public'
+                        UNION SELECT relowner FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
+                        UNION SELECT oid FROM pg_roles WHERE rolname = current_user) o
+                    WHERE pg_has_role({account}, o.owner, 'MEMBER')) AS "Value"
+                """).SingleAsync(ct)) throw TooMuch(account);
     }
 
     private static async Task PrepareSqlServerAsync(CustodiaDbContext db, string account, string user, CancellationToken ct)

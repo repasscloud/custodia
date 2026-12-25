@@ -48,8 +48,41 @@ public sealed class AppAccountTests(DatabaseServer server)
         await owner.Database.ExecuteSqlRawAsync(tooWide, Ct);
         await AppAccount.GrantAsync(owner, database.AppAccount, Ct);
         await using var app = database.Open(asApp: true);
-        var delete = $"DELETE FROM {Quote(database, "AuditEvents")}";
-        Assert.IsAssignableFrom<DbException>(await Record.ExceptionAsync(() => app.Database.ExecuteSqlRawAsync(delete, Ct)));
+        foreach (var verb in new[] { "DELETE FROM", "TRUNCATE TABLE" })
+            foreach (var table in new[] { "AuditEvents", "AssetStatusChanges", "__EFMigrationsHistory" })
+            {
+                // On SQL Server, a role that the customer added by hand still covers EF's own table.
+                if (table[0] == '_' && database.Provider == DatabaseSetup.SqlServer && verb[0] == 'D') continue;
+                var sql = $"{verb} {Quote(database, table)}";
+                var error = await Record.ExceptionAsync(() => app.Database.ExecuteSqlRawAsync(sql, Ct));
+                Assert.True(error is DbException, $"Allowed: {sql}");
+            }
+    }
+
+    [Fact]
+    public async Task An_account_that_can_change_the_schema_some_other_way_is_refused()
+    {
+        var database = await server.CreateAsync();
+        await using var owner = database.Open();
+        var account = Quote(database, database.AppAccount);
+        var name = new DbConnectionStringBuilder { ConnectionString = database.Connection }["Database"];
+        (string Give, string Take)[] ways = database.Provider == DatabaseSetup.SqlServer
+            ? [($"ALTER ROLE db_ddladmin ADD MEMBER {account}", $"ALTER ROLE db_ddladmin DROP MEMBER {account}")]
+            :
+            [
+                ($"ALTER DATABASE \"{name}\" OWNER TO {account}", $"ALTER DATABASE \"{name}\" OWNER TO CURRENT_USER"),
+                ($"ALTER TABLE \"Loans\" OWNER TO {account}", "ALTER TABLE \"Loans\" OWNER TO CURRENT_USER"),
+                ("GRANT CREATE ON SCHEMA public TO PUBLIC", "REVOKE CREATE ON SCHEMA public FROM PUBLIC"),
+                ("GRANT TRUNCATE ON \"AuditEvents\" TO PUBLIC", "REVOKE ALL ON \"AuditEvents\" FROM PUBLIC"),
+            ];
+        foreach (var (give, take) in ways)
+        {
+            await owner.Database.ExecuteSqlRawAsync(give, Ct);
+            var error = await Record.ExceptionAsync(() => AppAccount.GrantAsync(owner, database.AppAccount, Ct));
+            Assert.True(error is DomainException, $"Accepted after: {give}");
+            await owner.Database.ExecuteSqlRawAsync(take, Ct);
+            await AppAccount.GrantAsync(owner, database.AppAccount, Ct);
+        }
     }
 
     [Fact]

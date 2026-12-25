@@ -44,7 +44,7 @@ Set `Database__AppAccount` for the migrator. After every upgrade it gives that a
 - **PostgreSQL:** `CREATE ROLE custodia_app LOGIN PASSWORD '...';`
 - **SQL Server:** `CREATE LOGIN custodia_app WITH PASSWORD = '...';` The migrator adds it to the database. Do not give it any database role.
 
-Then use the owner in the migrator's connection string, and `custodia_app` in the API's. Without `Database__AppAccount` nothing changes, and one account can do both jobs. The first PostgreSQL versions to stop every account from creating tables are 15 and later. On a database made by an older one, also run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;`.
+Then use the owner in the migrator's connection string, and `custodia_app` in the API's. Without `Database__AppAccount` nothing changes, and one account can do both jobs. PostgreSQL databases made before version 15 let every account create tables, and the migrator refuses that: run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` first.
 
 ## Docker (implemented)
 - **Try it:** `docker compose -f deploy/demo/compose.yaml up --build --wait`, then use `http://localhost:8080`. Accounts: `admin`, `manager`, `stocktake` and `viewer`. Their password is generated on first start: `docker compose -f deploy/demo/compose.yaml logs seed`. Demo builds only.
