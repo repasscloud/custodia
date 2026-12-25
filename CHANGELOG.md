@@ -22,6 +22,7 @@ No version has been released yet, so this is everything so far.
 - **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
 - **Guides** for installing a server with HTTPS and for looking after it, with a tested Caddy example. (#38)
+- **Sample organisations:** the demo can also be a university or a construction company. (#39)
 - **A way back in** when no administrator can sign in: `Custodia.Migrator reset-password`, run on the server. (#18)
 - **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
 - **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
@@ -31,6 +32,7 @@ No version has been released yet, so this is everything so far.
 - **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 
 ### Changed
+- Uploaded spreadsheets are deleted once imported, or after 7 days if they never were. They used to be kept. (#33)
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
 - A daily email is tried again only when it certainly was not sent. (#105)
 - An email password is refused if the connection is not encrypted, and `Reminders__Security` no longer accepts `Auto` or `StartTlsWhenAvailable`. (#94)
