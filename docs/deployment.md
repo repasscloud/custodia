@@ -130,7 +130,7 @@ System administrators can set up email and file storage in the desktop or mobile
 ## Email (optional)
 Custodia can send one plain-text email a day about overdue and upcoming work, through your own mail service. With several API servers, only one email is sent. Without email, reminders still appear in the apps.
 
-**Mail services.** In the app, open **Server settings**, then **Email**, and choose Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. The app recommends a way to send and asks only for what it needs. Then use **Send a test**. Verify your sending domain with the service first.
+**Mail services.** In the app, open **Server settings**, then **Email**, and choose Mailgun, SendGrid, Amazon SES, Postmark, Resend, Microsoft 365 or another mail server. The app recommends a way to send and asks only for what it needs. Then use **Send a test**. Verify your sending domain with the service first.
 
 **When an email fails,** Custodia looks at whether it could have been sent. It never switches to another way of sending.
 
@@ -173,6 +173,8 @@ The API lists every provider it supports, how it can send through each, and whic
 
 **Postmark's API.** Recommended over SMTP. Verify a sender address or domain in Postmark, then copy the **server API token** (not the account token). Email goes through the `outbound` stream unless you enter another transactional stream's ID. Over SMTP, enter the same token once, or a stream's own access key and secret key. Reminders are never sent through a broadcast stream.
 
+**Resend's API.** Recommended over SMTP. Verify your sending domain in Resend, then create an API key with **Sending access** only. The same key works for SMTP, and Custodia fills in the server and user name. You choose the region when you add the domain in Resend. It decides where email is sent from: Resend keeps account data in the United States.
+
 **Amazon SES's API.** Recommended over SMTP. Choose the AWS region where you verified the sender: identities, limits and SMTP passwords all belong to one region. While your account is in the SES sandbox, every recipient must be verified too.
 - **On AWS,** leave the access key blank and give the server a role. Custodia uses the identity its host provides.
 - **Elsewhere,** enter an access key ID and secret. For temporary keys, enter the session token as well. Email stops when they expire, so a role is better.
@@ -187,6 +189,7 @@ The API lists every provider it supports, how it can send through each, and whic
 | SendGrid | 587, 2525, 25 | 465 | Set by the region: Global or EU |
 | Amazon SES | 587, 2587, 25 | 465, 2465 | Set by the AWS region |
 | Postmark | 587, 2525, 25 | Not offered | Set by the kind of stream |
+| Resend | 587, 2587, 25 | 465, 2465 | Always `smtp.resend.com` |
 | Microsoft 365 | 587 | Not offered | Always `smtp.office365.com` |
 
 - **A mail server with a certificate from your own authority:** mount the authority's certificate in the container and set `SSL_CERT_FILE` to its path. Public certificates keep working.
