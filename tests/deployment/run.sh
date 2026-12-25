@@ -5,7 +5,7 @@
 # Needs Docker, openssl and Python 3. SMB also needs a Docker host whose kernel supports cifs, as Docker Desktop and most Linux systems do.
 set -euo pipefail
 cd "$(dirname "$0")"
-export DATABASE=$1 STORAGE=$2 PORT=${PORT:-8090} WORK PASSWORD COMPOSE_PROJECT_NAME
+export DATABASE=$1 STORAGE=$2 PORT=${PORT:-8090} WORK PASSWORD COMPOSE_PROJECT_NAME SAMPLE=office
 COMPOSE_PROJECT_NAME=custodia-test-$(tr '[:upper:]' '[:lower:]' <<< "$1-$2")
 PASSWORD=Aa1-$(openssl rand -hex 12)
 WORK=$(mktemp -d)
@@ -42,10 +42,17 @@ docker build --quiet --build-arg DEMO=true -f ../../deploy/Dockerfile -t custodi
 database=$(tr '[:upper:]' '[:lower:]' <<< "$DATABASE")
 storage=$(tr '[:upper:]' '[:lower:]' <<< "$STORAGE")
 if [ "$STORAGE" = SMB ]; then compose up --detach --build --wait "$database" "$storage" mail; else compose up --detach "$storage"; compose up --detach --wait "$database" mail; fi
-compose run --rm migrate
-CUSTODIA_PASSWORD=$(compose run --rm seed | sed -n 's/.*password: *//p' | tr -d '\r ')
-export CUSTODIA_PASSWORD
-compose up --detach --wait api
 
-python3 ../../deploy/demo/smoke.py "http://localhost:$PORT"
+# Every sample organisation, each in its own database. The office comes last and stays for the other checks.
+main=$CONNECTION
+for SAMPLE in university construction office; do
+  echo "== $SAMPLE"
+  CONNECTION=$main
+  [ $SAMPLE = office ] || CONNECTION=${main/Database=custodia/Database=custodia_$SAMPLE}
+  compose run --rm migrate
+  CUSTODIA_PASSWORD=$(compose run --rm seed | sed -n 's/.*password: *//p' | tr -d '\r ')
+  export CUSTODIA_PASSWORD
+  compose up --detach --wait api
+  python3 ../../deploy/demo/smoke.py "http://localhost:$PORT"
+done
 python3 check.py

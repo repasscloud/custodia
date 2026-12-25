@@ -1,6 +1,6 @@
 # Status
 
-As of 2026-12-24, on the `dev` branch. Not ready for sale: see [Before the first customer](#before-the-first-customer).
+As of 2026-12-25, on the `dev` branch. Not ready for sale: see [Before the first customer](#before-the-first-customer).
 
 ## Try it
 Needs only Docker.
@@ -9,6 +9,8 @@ Needs only Docker.
 docker compose -f deploy/demo/compose.yaml up --build --wait
 docker compose -f deploy/demo/compose.yaml logs seed   # shows the user names and password
 ```
+
+The sample is an office. For a university or a construction company, put `CUSTODIA_SAMPLE=university` or `CUSTODIA_SAMPLE=construction` before the first command.
 
 Open <http://localhost:8080>, or run the desktop app and connect to `http://localhost:8080`. The app is in `app/`: `flutter run -d macos`.
 
@@ -44,7 +46,9 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Standalone: add, photo, backup, restore, move to a server | macOS |
 | Web app: sign in, search, edit, report, people and places, bulk changes, maintenance, import, users and roles, phone width | Chrome |
 | Demo from a clean clone, 27 checks | Docker on macOS |
-| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, a storage outage, and [backup and restore](backup.md) ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
+| The same checks on the office, university and construction samples | Every change to the image, on PostgreSQL and SQL Server |
+| A 10,000-row import, many people changing one asset or adding one tag at once, and 20 people racing for the last 5 seats | Every change to the server, on PostgreSQL and SQL Server |
+| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, a storage outage, and [backup and restore](backup.md) of 10,250 assets ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
 
 ## Not tested
 - The Windows app is built on every change, but nobody has used it.
@@ -55,7 +59,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - Email through a real Mailgun, SendGrid, Amazon SES, Postmark or Microsoft 365 account. Every way of sending was tested with local servers or imitated answers only. [How to test and record it](email-testing.md).
 - Files on Amazon S3 itself, or a share on a Windows server. Tests use RustFS, a compatible S3 server, and Samba.
 - Safari, Firefox and screen readers.
-- Restoring a large server backup, and long-running load.
+- Long-running load, and a server backup with more than 100,000 assets or many gigabytes of photos.
 
 ## Before the first customer
 1. **Licences.** The server checks signed licences offline, but only with test keys. The licence server must be able to issue Custodia licences ([contract](licensing-contract.md)). Standalone has no licence check.

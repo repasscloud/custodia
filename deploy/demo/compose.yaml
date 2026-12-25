@@ -2,6 +2,8 @@
 #   docker compose -f deploy/demo/compose.yaml up --build --wait
 # Then show the generated password for the sample accounts:
 #   docker compose -f deploy/demo/compose.yaml logs seed
+# Choose the sample when it first starts: office, university or construction.
+#   CUSTODIA_SAMPLE=university docker compose -f deploy/demo/compose.yaml up --build --wait
 # Add PDF output (a further download of about 1 GB):
 #   CUSTODIA_PDF_URL=http://pdf:3000 docker compose -f deploy/demo/compose.yaml --profile pdf up --build --wait
 # Start again from scratch:
@@ -30,7 +32,7 @@ services:
     depends_on: { db: { condition: service_healthy } }
   seed:
     <<: *custodia
-    command: ['migrator/Custodia.Migrator.dll', 'seed-demo']
+    command: ['migrator/Custodia.Migrator.dll', 'seed-demo', '${CUSTODIA_SAMPLE:-office}']
     healthcheck: { disable: true }
     depends_on: { migrate: { condition: service_completed_successfully } }
   api:

@@ -79,6 +79,45 @@ public sealed class AssetApiTests(ApiFixture api) : IClassFixture<ApiFixture>, I
     }
 
     [Fact]
+    public async Task Twenty_people_changing_one_asset_at_once_never_overwrite_each_other()
+    {
+        var input = Input();
+        var asset = await Create(input);
+        var people = new List<HttpClient>();
+        for (var i = 0; i < 20; i++) people.Add(await api.As("Asset Manager"));
+        // Everyone has read version 1.
+        var saves = await Task.WhenAll(people.Select((p, i) => Send(p, HttpMethod.Put, $"/api/assets/{asset.Id}", 1, input with { Name = $"Name {i}" })));
+        var winner = Array.FindIndex(saves, r => r.IsSuccessStatusCode);
+        Assert.Equal(1, saves.Count(r => r.IsSuccessStatusCode));
+        foreach (var lost in saves.Where(r => !r.IsSuccessStatusCode)) await AssertError(lost, 409, "conflict");
+        Assert.Equal(($"Name {winner}", 2), ((await Get(asset.Id)).Summary.Name, (await Get(asset.Id)).Summary.Version));
+
+        // Those who read it again and retry all get through, one after another.
+        await Task.WhenAll(people.Select(async (p, i) =>
+        {
+            HttpResponseMessage reply;
+            do
+            {
+                var now = (await p.GetFromJsonAsync<AssetDetail>($"/api/assets/{asset.Id}", Ct))!.Summary.Version;
+                reply = await Send(p, HttpMethod.Put, $"/api/assets/{asset.Id}", now, input with { Name = $"Again {i}" });
+            } while (reply.StatusCode == HttpStatusCode.Conflict);
+            Assert.True(reply.IsSuccessStatusCode, await reply.Content.ReadAsStringAsync(Ct));
+        }));
+        Assert.Equal(22, (await Get(asset.Id)).Summary.Version);
+        await using var db = api.Database.Open();
+        Assert.Equal(21, db.AuditEvents.Count(e => e.RecordId == asset.Id && e.Action == "updated"));
+    }
+
+    [Fact]
+    public async Task One_tag_added_by_many_people_at_once_is_saved_once()
+    {
+        var input = Input();
+        var adds = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => _admin.PostAsJsonAsync("/api/assets", input, Ct)));
+        Assert.Equal(1, adds.Count(r => r.IsSuccessStatusCode));
+        foreach (var lost in adds.Where(r => !r.IsSuccessStatusCode)) await AssertError(lost, 409, "duplicate");
+    }
+
+    [Fact]
     public async Task Duplicate_tag_is_a_clear_conflict()
     {
         var input = Input();
