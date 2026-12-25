@@ -49,7 +49,7 @@ public static class AttachmentEndpoints
     private static async Task<List<AttachmentDto>> List(Guid assetId, AssetContext x, CancellationToken ct)
     {
         await x.LoadAsync(assetId, ct);
-        return await Project(x, x.Db.Attachments.AsNoTracking().Where(a => a.AssetId == assetId).OrderByDescending(a => a.CreatedAt)).ToListAsync(ct);
+        return await Project(x, x.Db.Attachments.AsNoTracking().Where(a => a.AssetId == assetId).OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)).ToListAsync(ct);
     }
 
     private static async Task<IResult> Upload(Guid assetId, IFormFile file, [FromForm] string kind, [FromForm] string? caption, [FromForm] Guid? uploadId,

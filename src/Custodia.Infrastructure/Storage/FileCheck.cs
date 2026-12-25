@@ -16,7 +16,7 @@ public sealed class FileCheck(CustodiaDbContext db, FileStorage storage)
 {
     public async Task<FileCheckResult> RunAsync(CancellationToken ct)
     {
-        var files = await (from f in db.Attachments.AsNoTracking() join a in db.Assets on f.AssetId equals a.Id orderby a.Tag, f.CreatedAt
+        var files = await (from f in db.Attachments.AsNoTracking() join a in db.Assets on f.AssetId equals a.Id orderby a.Tag, f.CreatedAt, f.Id
                            select new { File = f, a.Tag }).ToListAsync(ct);
         var problems = new List<string>();
         var unreachable = new Dictionary<string, int>();

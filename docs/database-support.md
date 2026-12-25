@@ -20,22 +20,23 @@ Custodia uses .NET 10 and Entity Framework (EF) Core 10, so a provider must supp
 | [Oracle.EntityFrameworkCore](https://www.nuget.org/packages/Oracle.EntityFrameworkCore) | Oracle | 10.23.26400 | Oracle's own terms |
 | [IBM.EntityFrameworkCore](https://www.nuget.org/packages/IBM.EntityFrameworkCore) | Db2 | 10.0.0.200, separate packages for Windows and Linux | IBM's own terms |
 
-### Tried
-Custodia's real tables with Oracle's MySQL provider, on MySQL 8.4 and MariaDB 11.8. The results were the same on both:
+### Tried on 25 and 26 December 2026
+Custodia's real tables with two providers, each on MySQL 8.4 and MariaDB 11.8. The two databases gave the same results:
 
-| Step | Result |
-| --- | --- |
-| Create every table, fill in the defaults, add an administrator, read and update users | Works |
-| Times | **Lose everything below a second.** History could show changes in the wrong order. Every time column needs its precision set |
-| Picking rows in random order, used to clean up old uploads | **Fails inside the provider.** That query needs another form |
+| Step | Oracle's provider, 10.0.12 | Microting, 10.0.16 |
+| --- | --- | --- |
+| Create every table, fill in the defaults, add an administrator, read and update users | Works | Works |
+| Times | **Loses everything below a second** | Exact to a microsecond, the same as PostgreSQL |
+| Picking rows in random order, used to clean up old uploads | **Fails inside the provider** | Runs, but **always gives the same order**, because `UUID()` follows the clock |
 
-Not tried: the test suite, migrations, many people at once, the other providers, Oracle and Db2.
+None of these is a limit of the databases. The clean-up no longer asks the database for a random order, so it works the same everywhere, and one file that cannot be deleted never holds up the others.
 
-### What it would take
-- **MySQL and MariaDB:** a third set of migrations, exact times, text that ignores case in the same places as now, and a check of locking where Custodia relies on it: seats, roles, main photos and imports. Then the whole test suite, deployment test and backup guide for each. Every later database change needs a third migration.
-- **Oracle and Db2:** the same, and more differences: Oracle treats empty text as missing, both have size limits on indexes, and their test images are large and have licence terms.
+### Decision
+MySQL and MariaDB are [being added](https://github.com/repasscloud/custodia/issues/32) with **Microting's provider**:
+- It supports EF Core 10 and names both databases. Pomelo, which it is a copy of, has no release for EF Core 10.
+- It and the driver it uses, MySqlConnector, have the MIT licence, which allows them in a commercial Docker image. Oracle's provider is GPL or paid, so Custodia does not ship it.
+- **Risk:** one company maintains it. If it stops, the choices are Pomelo, if it catches up, or Oracle's paid licence. Custodia stays on version 10, with .NET 10.
 
-### Recommendation
-1. **Wait for a customer who needs it.** PostgreSQL is free, comes with the example deployment and needs little care.
-2. **Then start with MySQL and MariaDB.** Choose the provider first. Oracle's needs a paid licence, or legal advice, for a product that is not open source. Microting's has a suitable licence, but check who maintains it and for how long.
-3. **Do not promise Oracle or Db2.** Look again if a customer will pay for the work and a test system.
+Not tried yet: the test suite, migrations, many people at once, and backups.
+
+Oracle and Db2 stay unsupported. They need all the same work, and differ more: Oracle treats empty text as missing, both have size limits on indexes, and their test images are large and have licence terms. Look again if a customer will pay for the work and a test system.

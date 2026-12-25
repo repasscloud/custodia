@@ -80,7 +80,7 @@ public static class FieldSets
     /// </summary>
     public static async Task<IReadOnlyList<PlannedCategory>> PlanAsync(CustodiaDbContext db, Guid organisationId, FieldSet set, bool add, CancellationToken ct)
     {
-        var categories = await db.AssetCategories.AsNoTracking().Where(c => c.OrganisationId == organisationId).OrderBy(c => c.CreatedAt)
+        var categories = await db.AssetCategories.AsNoTracking().Where(c => c.OrganisationId == organisationId).OrderBy(c => c.CreatedAt).ThenBy(c => c.Id)
             .Select(c => new { c.Id, c.Name, c.ParentId, c.IsActive }).ToListAsync(ct);
         // One in use is preferred to one that is not.
         var byName = categories.OrderByDescending(c => c.IsActive).GroupBy(c => Guard.Normalise(c.Name)).ToDictionary(g => g.Key, g => g.First().Id);
