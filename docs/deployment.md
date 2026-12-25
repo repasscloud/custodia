@@ -58,6 +58,8 @@ Exit codes: 0 up to date, 1 failed, 2 database is newer than this release, 3 mig
 
 First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASSWORD`, then run `Custodia.Migrator create-admin <user name>`. It works only while no System Administrator exists.
 
+**If no administrator can sign in,** set `CUSTODIA_ADMIN_PASSWORD` to a new password and run `Custodia.Migrator reset-password <user name>`. It works only for a System Administrator who has a Custodia password. It signs them out everywhere, clears a lock, and is in the audit history.
+
 ## Docker (implemented)
 - **Try it:** `docker compose -f deploy/demo/compose.yaml up --build --wait`, then use `http://localhost:8080`. Accounts: `admin`, `manager`, `stocktake` and `viewer`. Their password is generated on first start: `docker compose -f deploy/demo/compose.yaml logs seed`. Demo builds only.
 - **Deploy it:** `deploy/examples` has a Compose file and settings template. It keeps the database, files, reports and configuration in folders you own, and runs migrations only when you ask.
