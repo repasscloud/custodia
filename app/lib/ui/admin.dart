@@ -498,8 +498,13 @@ class _Users extends StatelessWidget {
       load: () async => ((await api.get('/api/users') as List).cast<Json>(), (await api.get('/api/roles') as List).cast<Json>()),
       builder: (context, data, reload) {
         final (users, roles) = data;
-        final choices = [for (final r in roles) (r['id'] as String, r['name'] as String)];
+        // The server refuses a role that can do more than your own, so do not offer it.
+        bool mine(Json r) => _permissions(r).every(session.can);
         Future<void> edit([Json? u]) async {
+          final choices = [
+            for (final r in roles)
+              if (mine(r) || r['id'] == u?['roleId']) (r['id'] as String, r['name'] as String),
+          ];
           if (await askAndSave(
             context,
             title: u == null ? 'Add user' : 'Edit ${u['displayName']}',
@@ -532,7 +537,7 @@ class _Users extends StatelessWidget {
           }
         }
 
-        return Panel(
+        final list = Panel(
           title: 'Users',
           action: TextButton.icon(onPressed: edit, icon: const Icon(Icons.add, size: 18), label: const Text('Add user')),
           child: Column(
@@ -576,7 +581,112 @@ class _Users extends StatelessWidget {
             ],
           ),
         );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [list, const SizedBox(height: 14), _Roles(roles, mine, reload)],
+        );
       },
+    );
+  }
+}
+
+List<String> _permissions(Json role) => (role['permissions'] as List? ?? const []).cast();
+
+const _permissionNames = {
+  'assets.read': 'See assets',
+  'assets.write': 'Add and edit assets',
+  'assets.assign': 'Hand out, move and return assets',
+  'assets.archive': 'Archive assets',
+  'assets.import': 'Import assets',
+  'attachments.write': 'Add photos and documents',
+  'structure.read': 'See people, places and categories',
+  'structure.write': 'Change people, places and categories',
+  'fields.write': 'Change custom fields',
+  'maintenance.write': 'Record maintenance',
+  'stocktake.run': 'Count in stocktakes',
+  'stocktake.approve': 'Approve stocktakes',
+  'reports.run': 'Run reports',
+  'reports.manage': 'Add and change reports',
+  'audit.read': 'See the history of changes',
+  'users.manage': 'Manage users and roles',
+  'system.manage': 'Change server settings',
+};
+
+class _Roles extends StatelessWidget {
+  const _Roles(this.roles, this.mine, this.reload);
+  final List<Json> roles;
+  final bool Function(Json role) mine;
+  final Future<void> Function() reload;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = context.session, api = session.api;
+    Future<void> edit([Json? role, bool copy = false]) async {
+      final had = role == null ? const <String>[] : _permissions(role), old = copy ? null : role;
+      if (await askAndSave(
+        context,
+        title: old == null ? 'Add role' : 'Edit ${old['name']}',
+        action: old == null ? 'Add role' : 'Save changes',
+        asks: [
+          Ask.text('name', 'Name', initial: copy ? '${role!['name']} (copy)' : role?['name'], required: true),
+          for (final MapEntry(:key, :value) in _permissionNames.entries)
+            if (session.can(key)) Ask.yes(key, value, initial: had.contains(key)),
+        ],
+        save: (v) {
+          final body = {
+            'name': v['name'],
+            'permissions': [
+              for (final p in _permissionNames.keys)
+                if (v[p] == true) p,
+              // A newer server may have some that this app does not know. Keep them.
+              ...had.where((p) => !_permissionNames.containsKey(p)),
+            ],
+          };
+          return old == null ? api.post('/api/roles', body) : api.put('/api/roles/${old['id']}', body, old['version']);
+        },
+      )) {
+        await reload();
+      }
+    }
+
+    // Roles cover every department, so someone limited to one cannot change them.
+    final write = session.user?.departmentScopeId == null;
+    return Panel(
+      title: 'Roles',
+      action: write ? TextButton.icon(onPressed: edit, icon: const Icon(Icons.add, size: 18), label: const Text('Add role')) : null,
+      child: Column(
+        children: [
+          for (final r in roles)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(r['name']),
+              subtitle: Text(
+                _permissions(r).length >= _permissionNames.length
+                    ? 'Everything'
+                    : _permissions(r).map((p) => _permissionNames[p] ?? p).join(', '),
+              ),
+              onTap: write && r['isBuiltIn'] != true && mine(r) ? () => edit(r) : null,
+              trailing: !write || !mine(r)
+                  ? null
+                  : r['isBuiltIn'] == true
+                  ? TextButton(onPressed: () => edit(r, true), child: const Text('Copy'))
+                  : IconButton(
+                      tooltip: 'Delete ${r['name']}',
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      onPressed: () async {
+                        if (!await confirm(context, 'Delete ${r['name']}?', 'This only works if nobody has this role.', 'Delete role') ||
+                            !context.mounted) {
+                          return;
+                        }
+                        if (await attempt(context, () => api.delete('/api/roles/${r['id']}', r['version']), done: 'Role deleted')) {
+                          await reload();
+                        }
+                      },
+                    ),
+            ),
+        ],
+      ),
     );
   }
 }

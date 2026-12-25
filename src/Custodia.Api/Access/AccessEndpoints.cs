@@ -28,10 +28,7 @@ public static class AccessEndpoints
         users.MapPost("/", CreateUser);
         users.MapPut("/{id:guid}", UpdateUser);
         users.MapPost("/{id:guid}/reset-password", ResetPassword);
-        app.MapGet("/api/roles", async (CustodiaDbContext db, CancellationToken ct) =>
-            (await db.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync(ct))
-                .Select(r => new RoleDto(r.Id, r.Version, r.Name, r.IsBuiltIn, r.Permissions)))
-            .WithTags("Users").Requires(Permissions.UsersManage).WithoutSeat();
+        app.MapRoles();
     }
 
     private static async Task<SignInResponse> SignIn(SignInRequest request, CustodiaDbContext db, CurrentUserContext current,
@@ -99,13 +96,14 @@ public static class AccessEndpoints
         {
             RoleId = request.RoleId, DepartmentScopeId = request.DepartmentScopeId,
         };
+        await current.RequireMayGrantAsync(db, user.RoleId, user.DepartmentScopeId, ct);
         db.Add(user);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/users/{user.Id}", new { user.Id, user.Version });
     }
 
     private static async Task<IResult> UpdateUser(Guid id, UpdateUserRequest request, HttpRequest http, CustodiaDbContext db,
-        CancellationToken ct)
+        CurrentUserContext current, CancellationToken ct)
     {
         // Serialised so two administrators cannot each demote the other and leave nobody in charge.
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
@@ -113,15 +111,14 @@ public static class AccessEndpoints
         http.RequireMatch(user);
         if (user.IsExternal && (user.RoleId, user.DepartmentScopeId) != (request.RoleId, request.DepartmentScopeId))
             throw new DomainException("This account's role and department come from its single sign-on group. Change them in Server settings.", "RoleId");
+        // Both what they had and what they get.
+        await current.RequireMayGrantAsync(db, user.RoleId, user.DepartmentScopeId, ct);
+        await current.RequireMayGrantAsync(db, request.RoleId, request.DepartmentScopeId, ct);
         user.Rename(request.DisplayName);
         (user.RoleId, user.DepartmentScopeId, user.IsActive) = (request.RoleId, request.DepartmentScopeId, request.IsActive);
         await db.SaveChangesAsync(ct);
 
-        var roles = await db.Roles.AsNoTracking().ToListAsync(ct);
-        var admins = roles.Where(r => r.Permissions.Contains(Permissions.UsersManage)).Select(r => r.Id).ToList();
-        // It must have a password, so that a problem at the sign-in provider can never lock everyone out.
-        if (!await db.Users.AnyAsync(u => u.IsActive && u.ExternalId == null && admins.Contains(u.RoleId), ct))
-            throw new DomainException("At least one active user with a password must be able to manage users.");
+        await db.RequireAdministratorAsync(ct);
         if (!user.IsActive)
         {
             await db.UserSessions.Where(s => s.UserId == id).ExecuteDeleteAsync(ct);
@@ -131,10 +128,12 @@ public static class AccessEndpoints
         return Results.Ok(new { user.Id, user.Version });
     }
 
-    private static async Task<IResult> ResetPassword(Guid id, ResetPasswordRequest request, CustodiaDbContext db, CancellationToken ct)
+    private static async Task<IResult> ResetPassword(Guid id, ResetPasswordRequest request, CustodiaDbContext db, CurrentUserContext current, CancellationToken ct)
     {
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == id, ct) ?? throw ApiException.NotFound("User");
         if (user.IsExternal) throw NoPassword();
+        // Whoever sets the password can sign in as them.
+        await current.RequireMayGrantAsync(db, user.RoleId, user.DepartmentScopeId, ct);
         user.SetPasswordHash(PasswordHasher.Hash(request.NewPassword));
         user.RecordSuccessfulSignIn(); // clears any lock
         await db.SaveChangesAsync(ct);
