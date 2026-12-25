@@ -11,6 +11,7 @@ x-custodia: &custodia
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: ['no-new-privileges:true']
+  pids_limit: 512
   # Database credentials come only from .env; none are written in this file.
   env_file: [.env]
   environment: &environment
@@ -21,6 +22,7 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
     env_file: [.env]
     environment: { POSTGRES_DB: custodia, POSTGRES_USER: custodia }
     volumes: ['./data/database:/var/lib/postgresql']

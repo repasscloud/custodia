@@ -33,6 +33,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> log) : IExc
                 (409, "duplicate", "Another record already uses this value.", null),
             DbUpdateException { InnerException: { } inner } when IsForeignKey(inner) =>
                 (409, "in_use", "A linked record does not exist, or this record is still in use.", null),
+            _ when IsRace(error) => (409, "conflict", ApiException.Conflict().Message, null),
             IntegrationException e => (422, "integration_failed", e.Message, null),
             StorageException e => (503, "storage_unavailable", e.Message, null),
             BadHttpRequestException e => (e.StatusCode, "bad_request", "The request could not be read.", (string?)null),
@@ -57,5 +58,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> log) : IExc
     }
 
     private static bool IsUnique(Exception e) => e is PostgresException { SqlState: "23505" } or SqlException { Number: 2601 or 2627 };
+    /// <summary>The database stopped one of two transactions that got in each other's way. Entity Framework may wrap the error more than once.</summary>
+    private static bool IsRace(Exception? e) => e is not null && (e is PostgresException { SqlState: "40001" or "40P01" } or SqlException { Number: 1205 } || IsRace(e.InnerException));
     private static bool IsForeignKey(Exception e) => e is PostgresException { SqlState: "23503" or "23001" } or SqlException { Number: 547 };
 }

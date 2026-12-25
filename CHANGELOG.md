@@ -21,12 +21,16 @@ No version has been released yet, so this is everything so far.
 - **File storage** in a server folder, a mounted network share, or S3 and compatible services. (#75)
 - **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
+- **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 
 ### Changed
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
 - A daily email is tried again only when it certainly was not sent. (#105)
 - An email password is refused if the connection is not encrypted, and `Reminders__Security` no longer accepts `Auto` or `StartTlsWhenAvailable`. (#94)
 - **The Docker image is about a quarter of the size:** 0.5 GB instead of 2 GB. (#5)
+- Nobody can give a user or role more than they have themselves, or reset the password of someone who can do more. (#34)
+- At least one active user with a password must be a System Administrator for the whole organisation. Before, managing users was enough. (#34)
+- The example deployment limits the number of processes, and its database container cannot gain privileges. (#34)
 
 ### Fixed
 - The Docker container stops when the server crashes, instead of hanging at full CPU. (#109)
