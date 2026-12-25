@@ -1,4 +1,9 @@
-# Custodia
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/custodia-logo-dark.svg">
+    <img alt="Custodia" src="assets/branding/custodia-logo.svg" width="360">
+  </picture>
+</h1>
 
 **Your assets. Your infrastructure. Your control.**
 
