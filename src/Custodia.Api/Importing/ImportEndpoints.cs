@@ -85,9 +85,16 @@ public static class ImportEndpoints
     private static async Task RemoveUnfinished(AssetContext x, FileStorage storage, CancellationToken ct)
     {
         var before = x.Now - KeepUnfinished;
-        foreach (var old in await x.Db.ImportJobs.AsNoTracking().Where(j => j.Status == ImportStatus.Uploaded && j.CreatedAt < before).OrderBy(j => j.CreatedAt).Take(20).ToListAsync(ct))
-            // The record goes only after its file, so a storage outage is made up for next time. The status is checked again in case it is being imported right now.
-            if (await RemoveFile(storage, old)) await x.Db.ImportJobs.Where(j => j.Id == old.Id && j.Status == ImportStatus.Uploaded).ExecuteDeleteAsync(ct);
+        var unfinished = x.Db.ImportJobs.AsNoTracking().Where(j => j.Status == ImportStatus.Uploaded && j.CreatedAt < before);
+        // Each storage by itself, and in any order, so that neither a bucket that is gone nor one stubborn file holds up the rest.
+        foreach (var place in await unfinished.Select(j => j.StoredIn).Distinct().ToListAsync(ct))
+            foreach (var old in await unfinished.Where(j => j.StoredIn == place).OrderBy(_ => Guid.NewGuid()).Take(20).ToListAsync(ct))
+            {
+                // The record goes only after its file, so what fails now is tried again next time.
+                if (!await RemoveFile(storage, old)) break;
+                // The status is checked again in case it is being imported right now.
+                await x.Db.ImportJobs.Where(j => j.Id == old.Id && j.Status == ImportStatus.Uploaded).ExecuteDeleteAsync(ct);
+            }
     }
 
     private static async Task<bool> RemoveFile(FileStorage storage, ImportJob job)

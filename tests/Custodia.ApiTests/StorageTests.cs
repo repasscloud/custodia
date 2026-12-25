@@ -5,6 +5,7 @@ using System.Text;
 using Amazon.Runtime;
 using Amazon.S3;
 using Custodia.Contracts;
+using Custodia.Domain.Importing;
 using Custodia.Infrastructure.Storage;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
@@ -212,12 +213,20 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
         var (old, recent) = (await Upload("OLD-1"), await Upload("NEW-1"));
         await using (var db = api.Database.Open())
         {
+            // Older ones in a bucket that is no longer set up must not hold it up.
+            var owner = await db.ImportJobs.AsNoTracking().SingleAsync(j => j.Id == old, Ct);
+            for (var i = 0; i < 25; i++) db.Add(new ImportJob(owner.OrganisationId, "gone.csv", owner.CreatedBy, DateTimeOffset.UtcNow.AddDays(-30), "s3://gone"));
+            await db.SaveChangesAsync(Ct);
             await db.ImportJobs.Where(j => j.Id == old).ExecuteUpdateAsync(s => s.SetProperty(j => j.CreatedAt, DateTimeOffset.UtcNow.AddDays(-8)), Ct);
             await db.ImportJobs.Where(j => j.Id == recent).ExecuteUpdateAsync(s => s.SetProperty(j => j.CreatedAt, DateTimeOffset.UtcNow.AddDays(-6)), Ct);
         }
         var last = await Upload("NEW-2");
         Assert.Equal(new[] { recent, last }.Select(id => $"custodia/imports/{id:N}").Order(), (await s3.Files(bucket)).Order());
-        await using (var db = api.Database.Open()) Assert.False(await db.ImportJobs.AnyAsync(j => j.Id == old, Ct));
+        await using (var db = api.Database.Open())
+        {
+            Assert.False(await db.ImportJobs.AnyAsync(j => j.Id == old, Ct));
+            Assert.Equal(25, await db.ImportJobs.CountAsync(j => j.StoredIn == "s3://gone", Ct));
+        }
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync($"/api/imports/{old}/preview", new ImportOptions(new Dictionary<string, string>()), Ct)).StatusCode);
     }
 
