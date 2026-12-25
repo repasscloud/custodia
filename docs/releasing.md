@@ -16,7 +16,7 @@ The rules for a release. **No release has been made yet**, and signed builds are
 
 ## Before tagging
 1. Move the **Unreleased** lines in the [changelog](../CHANGELOG.md) under the new version and its date. Put anything a customer must do first.
-2. Every check passes on `main`: server and deployment tests on PostgreSQL and SQL Server, app and web tests, and the image scan.
+2. Every check passes on `main`: server and deployment tests on PostgreSQL and SQL Server, the install guide, app and web tests, and the image scan.
 3. Upgrade a copy of the previous release's data on both databases, then [restore a backup](backup.md) of it.
 4. Update [what is tested and what is not](status.md).
 

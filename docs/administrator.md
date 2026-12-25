@@ -65,6 +65,12 @@ The apps are not in the stores yet, and the address cannot be set by device mana
 ## What is recorded
 Every change to an asset, person, user, role or setting is kept with who did it, when, and the old and new values. Sign-ins that failed are recorded too. An asset's history is on its page, and the **Audit** report covers everything. History cannot be edited in Custodia.
 
+## What is kept, and for how long
+- **Assets, their history, photos and the audit history** stay until you delete them or the server. Assets are archived, not deleted. Deleting a photo removes its files.
+- **Uploaded spreadsheets** are deleted once imported, or [after 7 days](import.md#what-is-kept).
+- **Sign-ins** end after 30 days, or 12 hours with single sign-on.
+- **Backups** still hold what you have deleted since, so delete old backups too.
+
 ## Privacy
 All data stays on your server and the storage you choose. Custodia sends nothing to RePass Cloud. It contacts other services only when you set them up: email, single sign-on, Entra ID or S3. The location hidden inside photos is removed when they are uploaded.
 
