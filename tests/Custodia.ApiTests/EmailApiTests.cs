@@ -225,6 +225,15 @@ public sealed class EmailApiTests
     }
 
     [Theory]
+    [InlineData(1, 1, Failure.Unknown)] // some people have it, so it must never be sent again
+    [InlineData(0, 2, Failure.Refused)]
+    public async Task SMTP2GO_says_whether_anybody_got_it(int succeeded, int failed, Failure expected)
+    {
+        var answer = JsonSerializer.Serialize(new { data = new { succeeded, failed, failures = new[] { "no" }, email_id = "1" } });
+        Assert.Equal(expected, (await Assert.ThrowsAsync<IntegrationException>(() => Send(Smtp2Go(), new Provider(HttpStatusCode.OK, answer)))).Failure);
+    }
+
+    [Theory]
     [InlineData(200, """{"data":{"succeeded":1,"failed":1,"failures":["bob@example.com is blocked"],"email_id":"1"}}""", "refused 1 of them. It said: bob@example.com is blocked")]
     [InlineData(200, """{"data":{"succeeded":0,"failed":2,"failures":["Sender not verified"],"email_id":"1"}}""", "domain or address is verified there. It said: Sender not verified")]
     [InlineData(400, """{"data":{"error_code":"E_ApiResponseCodes.ENDPOINT_PERMISSION_DENIED","error":"No permission"}}""", "/email/send permission")]

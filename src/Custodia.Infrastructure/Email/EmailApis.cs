@@ -180,16 +180,18 @@ public sealed class EmailApis(HttpClient http)
             ? string.Join(" ", list.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.String).Select(f => f.GetString())) : null;
         // Its documentation shows errors both at the top and inside data.
         var said = Said(string.IsNullOrEmpty(failures) ? Text(data, "error") ?? Text(body, "error") : failures, settings);
+        var partly = status == HttpStatusCode.OK && Count("failed") > 0 && Count("succeeded") > 0;
         var code = Text(data, "error_code") ?? Text(body, "error_code");
         throw new IntegrationException(((int)status, code) switch
         {
-            (200, _) when Count("failed") > 0 && Count("succeeded") > 0 => $"SMTP2GO sent the message to some people, but refused {Count("failed")} of them.{said}",
+            _ when partly => $"SMTP2GO sent the message to some people, but refused {Count("failed")} of them.{said}",
             (_, "E_ApiResponseCodes.ENDPOINT_PERMISSION_DENIED") or (403, _) => $"SMTP2GO did not allow this. The API key needs the /email/send permission.{said}",
             (401, _) => $"SMTP2GO refused the API key. Check that it is right and turned on.{said}",
             (429, _) => "SMTP2GO is limiting how much you send. Try again later.",
             ( >= 500, _) => Trouble("SMTP2GO", (int)status),
             _ => $"SMTP2GO refused the message ({(int)status}). Check that the sender's domain or address is verified there.{said}",
-        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
+            // Some people have it, so it must not be sent again.
+        }, null, partly ? Failure.Unknown : Delivery.Of((int)status), Delivery.Wait(headers));
     }
 
     /// <summary>Amazon's library signs the request. It never tries again: an email that seemed to fail may have been sent.</summary>
