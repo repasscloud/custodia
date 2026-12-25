@@ -67,7 +67,10 @@ public sealed class AppAccountTests(DatabaseServer server)
     {
         var database = await server.CreateAsync();
         await using var owner = database.Open();
-        var account = Quote(database, database.AppAccount);
+        // These rights reach the whole server, and the usual account is shared with tests that run at the same time and would be refused too.
+        var user = database.IsMySqlFamily ? "own_" + Guid.NewGuid().ToString("N")[..12] : database.AppAccount;
+        var account = Quote(database, user);
+        if (database.IsMySqlFamily) await database.AsAdministratorAsync($"CREATE USER {account}");
         var other = "other_" + Guid.NewGuid().ToString("N")[..12];
         var name = new DbConnectionStringBuilder { ConnectionString = database.Connection }["Database"].ToString();
         (string Give, string Take)[] ways = database.IsMySqlFamily
@@ -110,10 +113,10 @@ public sealed class AppAccountTests(DatabaseServer server)
         foreach (var (give, take) in ways)
         {
             await database.AsAdministratorAsync(give);
-            var error = await Record.ExceptionAsync(() => AppAccount.GrantAsync(owner, database.AppAccount, Ct));
+            var error = await Record.ExceptionAsync(() => AppAccount.GrantAsync(owner, user, Ct));
             if (error is not DomainException) accepted.Add(give);
             await database.AsAdministratorAsync(take);
-            await AppAccount.GrantAsync(owner, database.AppAccount, Ct);
+            await AppAccount.GrantAsync(owner, user, Ct);
         }
         Assert.True(accepted.Count == 0, "Accepted after:\n" + string.Join("\n", accepted));
     }
