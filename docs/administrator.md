@@ -63,7 +63,7 @@ The apps are not in the stores yet, and the address cannot be set by device mana
 - Check for a new Custodia version in the [changelog](../CHANGELOG.md). You choose when to upgrade.
 
 ## What is recorded
-Every change to an asset, person, user, role or setting is kept with who did it, when, and the old and new values. Sign-ins that failed are recorded too. An asset's history is on its page, and the **Audit** report covers everything. History cannot be edited in Custodia.
+Every change to an asset, person, user, role or setting is kept with who did it, when, and the old and new values. Wrong passwords for an existing account are recorded too. An asset's history is on its page, and the **Audit** report covers everything. History cannot be edited in Custodia.
 
 ## What is kept, and for how long
 - **Assets, their history, photos and the audit history** stay until you delete them or the server. Assets are archived, not deleted. Deleting a photo removes its files.
