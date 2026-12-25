@@ -29,6 +29,7 @@ No version has been released yet, so this is everything so far.
 - **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 
 ### Changed
+- Uploaded spreadsheets are deleted once imported, or after 7 days if they never were. They used to be kept. (#33)
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
 - A daily email is tried again only when it certainly was not sent. (#105)
 - An email password is refused if the connection is not encrypted, and `Reminders__Security` no longer accepts `Auto` or `StartTlsWhenAvailable`. (#94)
