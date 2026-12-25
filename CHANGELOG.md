@@ -23,6 +23,7 @@ No version has been released yet, so this is everything so far.
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
 - **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
 - **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
+- **Web app:** plan maintenance, report repairs, and record finished work. (#31)
 
 ### Changed
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)

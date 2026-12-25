@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { ApiError, api, finishSingleSignOn, heartbeat, isSignedIn, loadLookups, seat, setOnSignedOut, setToken, startSingleSignOn, takeSignInCode, touched, type Lookups, type User } from './api';
 import { AssetPage } from './AssetPage';
 import { AssetsPage } from './AssetsPage';
+import { MaintenancePage } from './MaintenancePage';
 import { PeoplePage } from './PeoplePage';
 import { PlacesPage, lists, type List } from './PlacesPage';
 import { ReportsPage } from './ReportsPage';
@@ -87,13 +88,15 @@ export function App() {
   const places = /^\/places\/([a-z]+)$/.exec(path)?.[1];
   const list = places && places in lists ? (places as List) : undefined;
   const people = path === '/people';
+  const maintenance = /^\/maintenance(\/plans)?$/.exec(path);
   const report = /^\/reports(?:\/([a-z0-9-]+))?$/.exec(path);
   return (
     <>
       <header>
         <Link to="/" go={go} className="tag large">Custodia</Link>
         <nav>
-          <Link to="/" go={go} current={!report && !people && !list}>Assets</Link>
+          <Link to="/" go={go} current={!report && !people && !list && !maintenance}>Assets</Link>
+          {can('assets.read') && <Link to="/maintenance" go={go} current={!!maintenance}>Maintenance</Link>}
           {can('structure.read') && <Link to="/people" go={go} current={people}>People</Link>}
           {can('structure.read') && <Link to="/places/locations" go={go} current={!!list}>Places and lists</Link>}
           {can('reports.run') && <Link to="/reports" go={go} current={!!report}>Reports</Link>}
@@ -103,8 +106,9 @@ export function App() {
       </header>
       {seatProblem && <p role="status" className="banner">{seatProblem}</p>}
       <main>
-        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} go={go} />
+        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} canMaintain={can('maintenance.write')} go={go} />
           : report ? <ReportsPage slug={report[1]} go={go} />
+          : maintenance ? <MaintenancePage key={`${path} ${visit}`} plans={!!maintenance[1]} lookups={lookups} canMaintain={can('maintenance.write')} go={go} />
           : people ? <PeoplePage key={visit} lookups={lookups} canEdit={can('structure.write')} go={go} />
           : list ? <PlacesPage key={`${list} ${visit}`} list={list} lookups={lookups} canEdit={can('structure.write')} go={go} changed={async () => setLookups(await loadLookups())} />
           : <AssetsPage key={visit} lookups={lookups} can={can} go={go} />}
