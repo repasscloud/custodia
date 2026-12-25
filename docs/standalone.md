@@ -20,7 +20,21 @@ Everything, photos included, is in one SQLite file named `custodia.db`. The Back
 - **Save as CSV** exports current assets. Text starting with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet cannot run it.
 
 ## Moving to a server
-Save as CSV, then import that file on the server (see [bulk import](import.md)). Column headings are recognised. Create custom fields on the server first. Photos, history, archived assets and links between assets do not move, so keep a final backup.
+1. Save a backup here. Skip this if you will sign in to the server on this same computer.
+2. Connect the desktop app to the server and sign in. You need the rights to import and to change places and categories, for the whole organisation. Adding custom fields needs that right too.
+3. Open **Import**, choose **Move a register**, then choose the backup or the register on this computer.
+4. Read the check. It lists what will be added and every asset that cannot move, such as one whose tag is already used on the server. Nothing is saved yet.
+5. Choose **Move**. The assets are saved together or not at all, then photos and documents follow one at a time. If that stops, choose the same register again: only what is missing is sent.
+
+**What moves:** current and archived assets with their custom fields, links between assets, categories, places, departments, suppliers, people, photos and documents. Printed QR labels keep working, because assets keep their IDs.
+
+**What does not:** history, and settings. The register here is not changed, so keep a final backup, and stop using it once the move is done.
+
+**When something is already on the server:** categories, places and the like are matched by name, and people by external ID, then email, then a name that only one person has. What is on the server is kept as it is. A custom field that does not suit the values is added beside it, with "(moved)" after its name.
+
+**To undo:** Import, Earlier imports, "Standalone register". This archives the assets that the move added. Categories, places and people stay.
+
+The limit is 20 MB without photos. For a larger register, save as CSV and [import](import.md) it in parts.
 
 ## Updates
 A newer app upgrades the file when it opens it, in a single step that either completes or changes nothing. An older app refuses a file from a newer one. Save a backup before updating.

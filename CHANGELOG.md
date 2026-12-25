@@ -22,6 +22,7 @@ No version has been released yet, so this is everything so far.
 - **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
 - **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
+- **Move a standalone register to a server** from the desktop app, with its people, places and photos. It is checked first and can be undone. (#35)
 - **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 
 ### Changed

@@ -175,6 +175,49 @@ class LocalServer extends http.BaseClient {
     }
   }
 
+  /// A backup opened beside whatever is in use, to read from. [close] deletes it.
+  static LocalServer openBackup(String path, Uint8List bytes) {
+    final file = File(path)..writeAsBytesSync(bytes, flush: true);
+    try {
+      _check(path);
+      return LocalServer.open(path).._isCopy = true;
+    } on Object catch (e) {
+      if (file.existsSync()) file.deleteSync();
+      if (e is SqliteException) throw const ApiError(0, 'file', 'That file is damaged or is not a Custodia register.');
+      rethrow;
+    }
+  }
+
+  /// Everything but the files, in the form `POST /api/imports/register` takes. IDs stay the same.
+  Json toMove() {
+    List<Json> all(String table) => [for (final r in _db.select('SELECT * FROM $table')) _out(r)];
+    final values = <String, Map<String, String>>{};
+    for (final v in _db.select('SELECT assetId, fieldId, value FROM fieldValues')) {
+      (values[v['assetId']] ??= {})[v['fieldId']] = v['value'];
+    }
+    return {
+      for (final table in ['locations', 'departments', 'categories', 'suppliers', 'statuses', 'people']) table: all(table),
+      'fields': all('customFields'),
+      'assets': [
+        for (final a in all('assets'))
+          {
+            'id': a['id'],
+            'isArchived': a['archivedAt'] != null,
+            'asset': {...a, 'fields': values[a['id']] ?? const <String, String>{}},
+          },
+      ],
+    };
+  }
+
+  /// Photos and documents without their contents. Each asset's main photo comes first, because a server shows the first one it was given.
+  List<Json> files() => [
+    for (final f in _db.select(
+      'SELECT f.id, f.assetId, a.tag, f.uploadId, f.kind, f.caption, f.fileName FROM attachments f JOIN assets a ON a.id = f.assetId '
+      'ORDER BY a.tagKey, f.id IS NOT a.mainPhotoId, f.createdAt, f.id',
+    ))
+      {...f},
+  ];
+
   /// The whole register as a spreadsheet file. Text that a spreadsheet would run as a formula is made harmless.
   Uint8List exportCsv() {
     const columns = {
@@ -245,8 +288,17 @@ class LocalServer extends http.BaseClient {
     return {for (final id in byId.keys) id: path(id)};
   }
 
+  bool _isCopy = false;
+
   @override
-  void close() => _db.close();
+  void close() {
+    _db.close();
+    if (!_isCopy) return;
+    for (final end in ['', '-wal', '-shm']) {
+      final file = File('$path$end');
+      if (file.existsSync()) file.deleteSync();
+    }
+  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {

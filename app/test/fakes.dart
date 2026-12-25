@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:custodia/data/session.dart';
 import 'package:http/http.dart' as http;
@@ -109,7 +110,11 @@ class FakeServer {
       http.Response(jsonEncode({'title': title, 'code': code, 'field': ?field}), status, headers: {'content-type': 'application/json'});
 }
 
-Session sessionFor(FakeServer server, [Map<String, String>? saved, Duration beat = const Duration(days: 1)]) =>
-    Session(MemoryVault(saved), newClient: server.client, beat: beat);
+Session sessionFor(
+  FakeServer server, [
+  Map<String, String>? saved,
+  Duration beat = const Duration(days: 1),
+  Future<Directory> Function()? localFolder,
+]) => Session(MemoryVault(saved), newClient: server.client, beat: beat, localFolder: localFolder);
 
 const signedIn = {'server': 'https://assets.example.com', 'token': 'secret-token'};
