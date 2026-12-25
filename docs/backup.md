@@ -41,12 +41,14 @@ docker compose exec -T db pg_restore -U custodia -d custodia --exit-on-error < c
 docker compose run --rm -T --no-deps --entrypoint tar api -xf - -C /data < files.tar
 docker compose run --rm -T --no-deps --entrypoint tar api -xf - -C /data < keys.tar
 docker compose run --rm migrate migrator/Custodia.Migrator.dll status
+docker compose run --rm --no-deps api api/Custodia.Api.dll check-files
 docker compose up -d --wait api
 ```
 
 - Do not run `migrate` or `create-admin` before restoring: the database must be empty.
 - **SQL Server:** in place of `pg_restore`, run `RESTORE DATABASE custodia FROM DISK = '<path>' WITH CHECKSUM`. On another server, connect the database user to its login again.
 - `status` must list no pending migrations and finish with [exit code](deployment.md#migrator-implemented) 0. Anything else means that the restore is incomplete or this is a different release.
+- `check-files` reads every photo and document, on a server, a share or S3, and names each one that is missing or has changed. It changes nothing, and finishes with exit code 0 only when all are right. You can run it at any time.
 
 Then sign in, open an asset with a photo, and send a test email from **Server settings**. Anything done after the backup is gone, so count assets that moved since then.
 

@@ -24,6 +24,7 @@ No version has been released yet, so this is everything so far.
 - **Guides** for installing a server with HTTPS and for looking after it, with a tested Caddy example. (#38)
 - **Sample organisations:** the demo can also be a university or a construction company. (#39)
 - **A way back in** when no administrator can sign in: `Custodia.Migrator reset-password`, run on the server. (#18)
+- **Check the files after a restore:** `check-files` names each photo or document that is missing or has changed. (#33)
 - **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
 - **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
 - **Web app:** plan maintenance, report repairs, and record finished work. (#31)
