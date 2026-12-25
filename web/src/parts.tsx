@@ -18,6 +18,8 @@ export function useFilter(path: string) {
 
 export function Pager({ page, total, size, set }: { page: number; total: number; size: number; set: (change: Record<string, string>) => void }) {
   const pages = Math.max(1, Math.ceil(total / size));
+  // A change can empty the last page.
+  useEffect(() => { if (page > pages) set({ page: String(pages) }); }, [page, pages]);
   return pages > 1 && (
     <div className="row">
       <button disabled={page <= 1} onClick={() => set({ page: String(page - 1) })}>Previous</button>
