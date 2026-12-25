@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { api, type Lookups, type Node } from './api';
-import { Link, type Go } from './App';
+import { Link, messageOf, type Go } from './App';
 import { Choice } from './AssetsPage';
-import { RecordForm } from './parts';
+import { Failure, RecordForm } from './parts';
 
 export const lists = {
   locations: { title: 'Locations', one: 'location' },
@@ -30,12 +30,16 @@ export function inOrder(nodes: Node[]): { node: Node; depth: number }[] {
 
 export function PlacesPage({ list, lookups, canEdit, go, changed }: { list: List; lookups: Lookups; canEdit: boolean; go: Go; changed: () => Promise<void> }) {
   const [editing, setEditing] = useState<Partial<Node>>();
+  const [stale, setStale] = useState('');
+  // The change is already saved, so a failure here must not look like one that needs saving again.
+  const refresh = () => changed().then(() => setStale(''), (e) => setStale(`Your change is saved, but the list could not be refreshed. ${messageOf(e)}`));
   const { title, one } = lists[list], nodes = lookups[list];
-  if (editing) return <Editor list={list} node={editing} nodes={nodes} close={async (saved) => { if (saved) await changed(); setEditing(undefined); }} />;
+  if (editing) return <Editor list={list} node={editing} nodes={nodes} close={async (saved) => { if (saved) await refresh(); setEditing(undefined); }} />;
   return (
     <>
       <nav aria-label="Lists">{(Object.keys(lists) as List[]).map((l) => <Link key={l} to={`/places/${l}`} go={go} current={l === list}>{lists[l].title}</Link>)}</nav>
       <div className="row"><h1>{title}</h1>{canEdit && <button className="main" onClick={() => setEditing({})}>Add {one}</button>}</div>
+      <Failure error={stale} retry={refresh} />
       {nodes.length === 0 && <p>None yet.</p>}
       {nodes.length > 0 && (
         <div className="scroll"><table>

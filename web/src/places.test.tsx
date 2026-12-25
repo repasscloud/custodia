@@ -89,6 +89,22 @@ test('a place cannot be put inside itself, and the lists reload after a change',
   expect(server.calls.filter((c) => c.path === '/api/locations').length).toBe(before + 1);
 });
 
+test('a saved change is not lost when the list cannot be refreshed', async () => {
+  history.replaceState(null, '', '/places/locations');
+  server.replies['POST /api/locations'] = () => ({ body: {} });
+  render(<App />);
+  await userEvent.click(await screen.findByText('Add location'));
+  await userEvent.type(screen.getByLabelText('Name'), 'Perth');
+  const answer = server.replies['GET /api/locations']!;
+  server.replies['GET /api/locations'] = () => ({ status: 503, body: { title: 'Busy.' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Add location' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Your change is saved');
+  server.replies['GET /api/locations'] = answer;
+  await userEvent.click(screen.getByText('Try again'));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(server.calls.filter((c) => c.method === 'POST' && c.path === '/api/locations')).toHaveLength(1);
+});
+
 test('deleting asks first, and a place in use stays with the reason', async () => {
   history.replaceState(null, '', '/places/locations');
   server.replies['DELETE /api/locations/l1'] = () => ({ status: 409, body: { code: 'in_use', title: 'This record is still in use.' } });
