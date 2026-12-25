@@ -147,11 +147,35 @@ public sealed class RoleTests(ApiFixture api) : IClassFixture<ApiFixture>
         var saved = await Send(client, HttpMethod.Put, "/api/settings/sso", version, Input(role.Id));
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Ct));
 
+        // Nor take away a group that gives more than they have: its members would be downgraded, or refused, at their next sign-in.
+        version = (await admin.GetFromJsonAsync<ServerSettingsDto>("/api/settings", Ct))!.SingleSignOn.Version;
+        (await Send(admin, HttpMethod.Put, "/api/settings/sso", version, Input((await BuiltIn(DefaultRoles.SystemAdministrator)).Id))).EnsureSuccessStatusCode();
+        version = (await admin.GetFromJsonAsync<ServerSettingsDto>("/api/settings", Ct))!.SingleSignOn.Version;
+        await AssertError(await Send(client, HttpMethod.Put, "/api/settings/sso", version, Input(role.Id)), HttpStatusCode.Forbidden, "exceeds_own_rights");
+
         // A role that a group gives cannot disappear, even with no users.
         var unused = await Add(admin, Name("From a group"), Permissions.AssetsRead);
         version = (await admin.GetFromJsonAsync<ServerSettingsDto>("/api/settings", Ct))!.SingleSignOn.Version;
         (await Send(admin, HttpMethod.Put, "/api/settings/sso", version, Input(unused.Id))).EnsureSuccessStatusCode();
         await AssertError(await Send(admin, HttpMethod.Delete, $"/api/roles/{unused.Id}", unused.Version), HttpStatusCode.Conflict, "in_use");
+    }
+
+    [Fact]
+    public async Task A_group_never_ends_up_with_a_role_that_was_deleted_at_the_same_moment()
+    {
+        var admin = await api.As("System Administrator");
+        for (var round = 0; round < 8; round++)
+        {
+            var role = await Add(admin, Name("Racing"), Permissions.AssetsRead);
+            var version = (await admin.GetFromJsonAsync<ServerSettingsDto>("/api/settings", Ct))!.SingleSignOn.Version;
+            var save = Send(admin, HttpMethod.Put, "/api/settings/sso", version, new SsoSettingsInput(false, "Work", "https://sso.example.com", "custodia", "https://custodia.example.com", "secret",
+                Groups: [new("staff", null, role.Id, null)]));
+            var delete = Send(admin, HttpMethod.Delete, $"/api/roles/{role.Id}", role.Version);
+            foreach (var reply in await Task.WhenAll(save, delete)) Assert.True((int)reply.StatusCode < 500, await reply.Content.ReadAsStringAsync(Ct));
+            var groups = (await admin.GetFromJsonAsync<ServerSettingsDto>("/api/settings", Ct))!.SingleSignOn.Groups;
+            var roles = (await admin.GetFromJsonAsync<List<RoleDto>>("/api/roles", Ct))!;
+            Assert.All(groups, g => Assert.Contains(roles, r => r.Id == g.RoleId));
+        }
     }
 
     [Fact]

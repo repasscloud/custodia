@@ -167,16 +167,19 @@ public static class SettingsEndpoints
             settings = settings with { Secret = (before.Authority, before.ClientId) == (settings.Authority, settings.ClientId) ? before.Secret
                 : throw new DomainException("Enter the client secret again, because the provider or client ID changed.", "Secret") };
         settings.Checked();
-        // All groups, not only changed ones: another provider, claim or order also changes who gets each role.
+        // Turning it off must work even while the provider is down.
+        if (settings.Enabled) await provider.DiscoverAsync(settings, ct, again: true);
+        // Serializable, so a role cannot be deleted between this check and the save.
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        // All groups, before and after, not only changed ones: another provider, claim or order also changes who gets each role.
         current.RequireWholeOrganisation();
-        var given = settings.Groups.Select(g => g.RoleId).Distinct().ToList();
+        var given = settings.Groups.Concat(old.Value?.Groups ?? []).Select(g => g.RoleId).Distinct().ToList();
         current.RequireHeld((await db.Roles.AsNoTracking().Where(r => given.Contains(r.Id)).ToListAsync(ct)).SelectMany(r => r.Permissions));
         var (roles, departments) = (await db.Roles.Select(r => r.Id).ToListAsync(ct), await db.Departments.Select(d => d.Id).ToListAsync(ct));
         if (settings.Groups.Any(g => !roles.Contains(g.RoleId) || g.DepartmentId is { } d && !departments.Contains(d)))
             throw new DomainException("A group has a role or department that no longer exists.", "Groups");
-        // Turning it off must work even while the provider is down.
-        if (settings.Enabled) await provider.DiscoverAsync(settings, ct, again: true);
         await store.SaveAsync(current.OrganisationId, settings, old.Version, ct);
+        await transaction.CommitAsync(ct);
         return Results.NoContent();
     }
 
