@@ -283,6 +283,7 @@ void main() {
       'SparkPost',
       'Mailjet',
       'Microsoft 365',
+      'Google Workspace',
       'Another mail server',
     ]) {
       await tester.tap(find.text('Set up email'));
@@ -290,7 +291,8 @@ void main() {
       await tester.ensureVisible(find.widgetWithText(SimpleDialogOption, name));
       await tester.tap(find.widgetWithText(SimpleDialogOption, name));
       await tester.pumpAndSettle();
-      if (name != 'SparkPost' && name != 'Another mail server') await answer(tester, 'Way to send', 'SMTP'); // those have only one
+      // Some have only one way.
+      if (!{'SparkPost', 'Google Workspace', 'Another mail server'}.contains(name)) await answer(tester, 'Way to send', 'SMTP');
       expect(tester.takeException(), isNull, reason: name);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();

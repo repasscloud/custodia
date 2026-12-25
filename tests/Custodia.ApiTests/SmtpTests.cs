@@ -125,7 +125,7 @@ public sealed class SmtpTests
     private static EmailSettings Hosted(EmailProvider provider, string host, int port, SecureSocketOptions security) => new()
     {
         Method = EmailMethod.Smtp, Provider = provider, Host = host, Port = port, Security = security, From = "custodia@example.com", UserName = "someone", Secret = "the-password",
-        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider switch { EmailProvider.SendGrid or EmailProvider.Smtp2Go => "Global", EmailProvider.AmazonSes => host.Split('.')[1], EmailProvider.Postmark => host.Contains("broadcasts") ? "Broadcast" : "Transactional", _ => "US" },
+        Region = host.Split('.') is ["smtp", "eu" or "au", ..] parts ? parts[1] : provider switch { EmailProvider.SendGrid or EmailProvider.Smtp2Go => "Global", EmailProvider.GoogleWorkspace => host.Contains("relay") ? "Relay" : "Gmail", EmailProvider.AmazonSes => host.Split('.')[1], EmailProvider.Postmark => host.Contains("broadcasts") ? "Broadcast" : "Transactional", _ => "US" },
     };
 
     [Theory]
@@ -137,6 +137,7 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.Custom, "email-smtp-fips.us-east-1.amazonaws.com", 587, SecureSocketOptions.StartTls)]
     [InlineData(EmailProvider.Resend, "smtp.resend.com", 2465, SecureSocketOptions.SslOnConnect)]
     [InlineData(EmailProvider.Brevo, "smtp-relay.brevo.com", 465, SecureSocketOptions.SslOnConnect)]
+    [InlineData(EmailProvider.GoogleWorkspace, "smtp.gmail.com", 465, SecureSocketOptions.SslOnConnect)]
     [InlineData(EmailProvider.Mailjet, "in-v3.mailjet.com", 588, SecureSocketOptions.StartTls)]
     [InlineData(EmailProvider.SparkPost, "smtp.sparkpostmail.com", 2525, SecureSocketOptions.StartTls)]
     [InlineData(EmailProvider.Smtp2Go, "mail.smtp2go.com", 443, SecureSocketOptions.SslOnConnect)]
@@ -149,6 +150,7 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.amazonaws.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.Resend, "smtp.resend.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.Brevo, "smtp-relay.brevo.com", 25, SecureSocketOptions.StartTls, "Port")]
+    [InlineData(EmailProvider.GoogleWorkspace, "smtp-relay.gmail.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.Mailjet, "in-v3.mailjet.com", 8025, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.SparkPost, "smtp.sparkpostmail.com", 465, SecureSocketOptions.SslOnConnect, "Port")]
     [InlineData(EmailProvider.Smtp2Go, "mail.smtp2go.com", 465, SecureSocketOptions.StartTls, "Security")]
@@ -169,6 +171,17 @@ public sealed class SmtpTests
         var mail = (Hosted(EmailProvider.SparkPost, "evil.example.com", 587, SecureSocketOptions.StartTls) with { Region = "EU" }).Checked();
         Assert.Equal(("smtp.eu.sparkpostmail.com", "SMTP_Injection"), (mail.Host, mail.UserName));
         Assert.Throws<DomainException>(() => (mail with { Method = EmailMethod.Api }).Checked());
+    }
+
+    [Fact]
+    public void Googles_relay_may_need_no_password_but_Gmail_does()
+    {
+        var relay = Hosted(EmailProvider.GoogleWorkspace, "smtp-relay.gmail.com", 587, SecureSocketOptions.StartTls) with { UserName = null, Secret = null };
+        Assert.Equal(("smtp-relay.gmail.com", null), (relay.Checked().Host, relay.Checked().LoginName));
+        Assert.Equal("Security", Assert.Throws<DomainException>(() => (relay with { Security = SecureSocketOptions.None }).Checked()).Field); // still encrypted
+        var gmail = relay with { Region = "Gmail" };
+        Assert.Equal("UserName", Assert.Throws<DomainException>(() => gmail.Checked()).Field);
+        Assert.Equal("Secret", Assert.Throws<DomainException>(() => (gmail with { UserName = "a@example.com" }).Checked()).Field);
     }
 
     [Fact]

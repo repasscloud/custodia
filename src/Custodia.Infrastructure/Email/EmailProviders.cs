@@ -5,7 +5,7 @@ using MailKit.Security;
 namespace Custodia.Infrastructure.Email;
 
 [JsonConverter(typeof(JsonStringEnumConverter<EmailProvider>))]
-public enum EmailProvider { Mailgun, SendGrid, AmazonSes, Postmark, Resend, Smtp2Go, Brevo, SparkPost, Mailjet, Microsoft365, Custom }
+public enum EmailProvider { Mailgun, SendGrid, AmazonSes, Postmark, Resend, Smtp2Go, Brevo, SparkPost, Mailjet, Microsoft365, GoogleWorkspace, Custom }
 
 /// <param name="Required">Setting names as the API spells them.</param>
 /// <param name="Host">The usual mail server, if there is one.</param>
@@ -20,7 +20,7 @@ public sealed record EmailRegion(string Region, string Host);
 /// <summary>The one list of what Custodia can send through. A route is added here only once the sender supports it.</summary>
 public static partial class EmailProviders
 {
-    public const string Broadcast = "Broadcast";
+    public const string Broadcast = "Broadcast", Gmail = "Gmail";
     private static readonly string[] Everywhere = ["replyTo", "to", "hour", "days"];
     // From docs.aws.amazon.com/general/latest/gr/ses.html. Several regions have the API but no SMTP.
     private static readonly string[] AmazonSmtp =
@@ -74,6 +74,9 @@ public static partial class EmailProviders
         // The user name is only for a mailbox that sends as another address.
         new(EmailProvider.Microsoft365, EmailMethod.Smtp, ["tenantId", "clientId", "secret", "from"], ["useCertificate", "userName", .. Everywhere], "smtp.office365.com",
             [new(587, SecureSocketOptions.StartTls)]),
+        // Not regions, but the same idea. The relay may know this server by its address alone, so the user name is optional there.
+        Optional(Regional(Hosted(EmailProvider.GoogleWorkspace, "smtp-relay.gmail.com", [587, 25], [465]),
+            new("Relay", "smtp-relay.gmail.com"), new(Gmail, "smtp.gmail.com")), "userName", "secret"),
         new(EmailProvider.Custom, EmailMethod.Smtp, ["host", "from"], ["port", "security", "userName", "secret", .. Everywhere]),
     ];
 
@@ -108,6 +111,7 @@ public static partial class EmailProviders
         "smtp-relay.brevo.com" => EmailProvider.Brevo,
         "smtp.sparkpostmail.com" or "smtp.eu.sparkpostmail.com" => EmailProvider.SparkPost,
         "in-v3.mailjet.com" => EmailProvider.Mailjet,
+        "smtp-relay.gmail.com" or "smtp.gmail.com" => EmailProvider.GoogleWorkspace,
         { } name when AmazonHost().IsMatch(name) => EmailProvider.AmazonSes,
         _ => EmailProvider.Custom,
     };

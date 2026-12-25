@@ -41,4 +41,5 @@ For developers. Automatic tests cover every service and way of sending, but they
 | SparkPost | Not offered | Not yet |
 | Mailjet | Not yet | Not yet |
 | Microsoft 365 | Not yet | Not yet |
+| Google Workspace | Not offered | Not yet |
 | Another mail server | Does not apply | Mailpit in a container, encrypted and with a password |

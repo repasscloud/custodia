@@ -29,7 +29,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Maintenance plans and work | API, apps and web |
 | Single sign-on with OpenID Connect, with groups mapped to roles | API, desktop, mobile and web |
 | People imported from Entra ID groups, with a preview and an optional nightly run | API and app |
-| Email through Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Brevo, SparkPost, Mailjet, Microsoft 365 or another mail server | API and app |
+| Email through Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Brevo, SparkPost, Mailjet, Microsoft 365, Google Workspace or another mail server | API and app |
 | Email and storage set up in the app, with encrypted passwords | API and app |
 | Files in a server folder, a mounted network share, or S3-compatible storage | API |
 | [Standalone register](standalone.md) with backup | Windows and macOS app |
@@ -56,7 +56,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - Labels on a real printer. A barcode reader read them from the PDF.
 - Single sign-on with a real Entra ID or Okta account. It was tested with Dex, a real OpenID Connect provider, on macOS, Android and the web. On iPhone the code builds, but the sign-in sheet has not been used. On Windows it is covered by unit tests only.
 - Importing people from a real Entra ID directory. It was tested with an imitation of Microsoft's service, with 340 people.
-- Email through a real Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Brevo, SparkPost, Mailjet or Microsoft 365 account. Every way of sending was tested with local servers or imitated answers only. [How to test and record it](email-testing.md).
+- Email through a real Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Brevo, SparkPost, Mailjet, Microsoft 365 or Google Workspace account. Every way of sending was tested with local servers or imitated answers only. [How to test and record it](email-testing.md).
 - Files on Amazon S3 itself, or a share on a Windows server. Tests use RustFS, a compatible S3 server, and Samba.
 - Safari, Firefox and screen readers.
 - Long-running load, and a server backup with more than 100,000 assets or many gigabytes of photos.

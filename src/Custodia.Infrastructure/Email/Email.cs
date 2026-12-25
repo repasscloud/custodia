@@ -134,6 +134,8 @@ public sealed partial record EmailSettings
         if (Port is < 1 or > 65535) throw new DomainException("The port must be from 1 to 65535.", "Port");
         if (Provider is { } chosen && UserName is null && EmailProviders.Find(chosen, Method)!.Required.Contains("userName"))
             throw new DomainException("Enter the user name.", "UserName");
+        if (Provider == EmailProvider.GoogleWorkspace && Region == EmailProviders.Gmail && UserName is null)
+            throw new DomainException("Enter the Google account that sends, and its app password.", "UserName");
         // Settings from before providers are left as they are, so an upgrade never stops email that works.
         if (Provider is { } hosted && EmailProviders.Find(hosted, Method)!.Ports is { } ports)
         {
