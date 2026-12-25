@@ -25,7 +25,7 @@ check() { if [ "$2" = "$3" ]; then echo "pass  $1"; else echo "FAIL  $1: expecte
 cp -R deploy/examples/. "$W"; cp deploy/demo/demo-licence.json "$W/licence-received.json"; cd "$W"
 
 # 1. Copy and fill in .env, with a certificate from the organisation's own authority.
-SECRET=Aa1-$(openssl rand -hex 12)
+SECRET=Aa1+/._-$(openssl rand -hex 12)== # every other character that .env.example allows
 sed -e "s|^CUSTODIA_IMAGE=.*|CUSTODIA_IMAGE=$IMAGE|" -e "s|^ORGANISATION_NAME=.*|ORGANISATION_NAME=Install test|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$SECRET|" -e "s|^DATABASE_APP_PASSWORD=.*|DATABASE_APP_PASSWORD=Aa2-$(openssl rand -hex 12)|" \
   -e "s|^#PublicUrl=.*|PublicUrl=https://$NAME|" -e 's|^#Organisation__TimeZone|Organisation__TimeZone|' -e "s|^#CUSTODIA_HOST=.*|CUSTODIA_HOST=$NAME|" \
   -e "s|^#COMPOSE_FILE=compose.yaml:https.*|COMPOSE_FILE=compose.yaml:${DATABASE_FILE:+$DATABASE_FILE:}https.yaml:test.yaml|" -e 's|^#CUSTODIA_TLS=|CUSTODIA_TLS=|' .env.example > .env

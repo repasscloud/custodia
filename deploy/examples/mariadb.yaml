@@ -5,7 +5,8 @@ services:
     image: mariadb:11.8
     environment: !override { MYSQL_DATABASE: custodia, MYSQL_ROOT_HOST: localhost, MYSQL_ROOT_PASSWORD: '${POSTGRES_PASSWORD}' }
     volumes: !override ['./data/database-mariadb:/var/lib/mysql', './database-mysql:/docker-entrypoint-initdb.d:ro']
-    healthcheck: !override { test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized'], interval: 5s, timeout: 3s, retries: 30 }
+    # Healthy only when the accounts are there. The script that makes them runs once.
+    healthcheck: !override { test: ['CMD-SHELL', 'MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mariadb --host=127.0.0.1 --user=custodia --execute="SELECT 1" custodia'], interval: 5s, timeout: 3s, retries: 30 }
   migrate:
     environment:
       Database__Provider: MariaDb

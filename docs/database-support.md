@@ -18,7 +18,7 @@ Each by itself, on every change:
 - The whole server test suite, with a separate owner and API account. It includes people racing for seats, roles, main photos, tags and the same import.
 - The finished image: install, run the migrator again, `status`, a database from a newer release, the API account's limits, and a 10,000-row import.
 - Backup, loss of the server, and restore into a new one: 10,250 assets compared, and the checksums of 200 photos. MySQL with S3, MariaDB with a network share.
-- An upgrade that stops halfway, and recovery from the backup.
+- A first migration that stops halfway, and restoring the backup into an empty database after it.
 - The [install guide](deployment.md) with the example files.
 
 **Not tested:** an upgrade between two of their migrations, because so far there is one. A test already starts from it with data in place, and will cover each later one. Nor replication, clusters, or servers on Windows.

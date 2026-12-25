@@ -82,6 +82,9 @@ public sealed class AppAccountTests(DatabaseServer server)
                 ($"GRANT CREATE ON *.* TO {account}", $"REVOKE CREATE ON *.* FROM {account}"),
                 .. database.Provider == DatabaseSetup.MySql ? new[] { ($"GRANT ROLE_ADMIN ON *.* TO {account}", $"REVOKE ROLE_ADMIN ON *.* FROM {account}") } : [],
                 ($"CREATE ROLE {other}; GRANT {other} TO {account}", $"DROP ROLE {other}"),
+                .. database.Provider == DatabaseSetup.MariaDb ? new[] { ($"GRANT DELETE ON `{name}`.* TO PUBLIC", $"REVOKE DELETE ON `{name}`.* FROM PUBLIC"), ("GRANT DELETE ON AuditEvents TO PUBLIC", "REVOKE DELETE ON AuditEvents FROM PUBLIC") } : [],
+                // An account without a name gives its rights on a database to everybody.
+                ($"CREATE USER ''@'10.0.0.2'; GRANT DELETE ON `{name}`.* TO ''@'10.0.0.2'", "DROP USER ''@'10.0.0.2'"),
                 // The same name from another place is another account, and the server chooses between them.
                 ($"CREATE USER {account}@'10.0.0.1'; GRANT DELETE ON AuditEvents TO {account}@'10.0.0.1'", $"DROP USER {account}@'10.0.0.1'"),
                 ($"CREATE USER {account}@'10.0.0.1'; GRANT DROP ON `{name}`.* TO {account}@'10.0.0.1'", $"DROP USER {account}@'10.0.0.1'"),

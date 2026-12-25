@@ -68,8 +68,9 @@ public static partial class AppAccount
         // What a role may do can change at any time, so the account must have none.
         var isMariaDb = (await db.Database.SqlQuery<string>($"SELECT VERSION() AS `Value`").SingleAsync(ct)).Contains("MariaDB", StringComparison.OrdinalIgnoreCase);
         var roles = isMariaDb
-            ? await CountAsync(db, $"SELECT COUNT(*) AS `Value` FROM mysql.roles_mapping WHERE User = {user}", ct)
-                // Rights that every account has. Version 11.8 keeps them under this name.
+            ? await CountAsync(db, $"SELECT COUNT(*) AS `Value` FROM mysql.roles_mapping WHERE User IN ({user}, 'PUBLIC')", ct)
+                // Rights that every account has. Version 11.8 keeps them under this name, and information_schema leaves out those on the whole server.
+                + await CountAsync(db, $"SELECT COUNT(*) AS `Value` FROM mysql.global_priv WHERE User = 'PUBLIC' AND JSON_VALUE(Priv, '$.access') <> 0", ct)
                 + await CountAsync(db, $"SELECT COUNT(*) AS `Value` FROM mysql.tables_priv WHERE User = 'PUBLIC' AND DATABASE() LIKE Db", ct)
                 + await CountAsync(db, $"SELECT COUNT(*) AS `Value` FROM mysql.db WHERE User = 'PUBLIC' AND DATABASE() LIKE Db", ct)
             : await CountAsync(db, $"SELECT COUNT(*) AS `Value` FROM mysql.role_edges WHERE TO_USER = {user}", ct)

@@ -78,6 +78,20 @@ public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
     }
 
     [Fact]
+    public async Task A_lost_spreadsheet_is_not_blamed_on_somebody_else()
+    {
+        var upload = await Upload("Tag,Name,Category\n{p}1,A,Things\n");
+        await using (var db = api.Database.Open())
+        {
+            var key = (await db.ImportJobs.SingleAsync(j => j.Id == upload.Id, Ct)).StorageKey;
+            File.Delete(Assert.Single(Directory.GetFiles(api.Files, Path.GetFileName(key), SearchOption.AllDirectories)));
+        }
+        var response = await _admin.PostAsJsonAsync($"/api/imports/{upload.Id}/commit", Suggested(upload), Ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("Upload it again", await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
     public async Task Committing_twice_imports_once()
     {
         var upload = await Upload("Tag,Name,Category\n{p}1,A,Things\n");

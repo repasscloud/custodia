@@ -29,7 +29,11 @@ Check that no command failed and that the files are not empty.
 
 - **MySQL and MariaDB:** in place of `pg_dump`, run one of these. The last line of the file must say `Dump completed`.
   ```sh
+  # MySQL
   docker compose exec -T db sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump -u root --single-transaction --no-tablespaces custodia' > custodia.sql
+  ```
+  ```sh
+  # MariaDB
   docker compose exec -T db sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mariadb-dump -u root --single-transaction --no-tablespaces custodia' > custodia.sql
   ```
 - **SQL Server:** in place of `pg_dump`, run `BACKUP DATABASE custodia TO DISK = '<path>' WITH INIT, CHECKSUM`, or use your usual backup tool.
@@ -53,7 +57,11 @@ docker compose up -d --wait api
 - Do not run `migrate` or `create-admin` before restoring: the database must be empty.
 - **MySQL and MariaDB:** in place of `pg_restore`, run one of these. Then run `docker compose run --rm migrate` once: the backup does not hold the API account's rights, and this gives them again.
   ```sh
+  # MySQL
   docker compose exec -T db sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -u root custodia' < custodia.sql
+  ```
+  ```sh
+  # MariaDB
   docker compose exec -T db sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mariadb -u root custodia' < custodia.sql
   ```
 - **SQL Server:** in place of `pg_restore`, run `RESTORE DATABASE custodia FROM DISK = '<path>' WITH CHECKSUM`. On another server, first `CREATE LOGIN custodia_app` again. After restoring, run `migrate` once, which connects the database user to it.
@@ -72,4 +80,4 @@ Keep the API stopped, and read the migrator's log first.
   ```
 
 ## What is tested
-Every change to the image runs this in containers with 10,250 assets: back up, carry on working, destroy the server, restore, and compare every asset. It covers PostgreSQL and MariaDB with a network share, and SQL Server and MySQL with S3. On MySQL and MariaDB it also stops an upgrade halfway and recovers from the backup. It also checks what happens without the key. See [the script](../tests/deployment/check.py). By hand on 25 December 2026, with PostgreSQL: 100,250 assets and 300 photos (12 MB and 70 MB) were backed up in 9 seconds, restored in 13, and matched. Larger ones and restoring a bucket are not tested.
+Every change to the image runs this in containers with 10,250 assets: back up, carry on working, destroy the server, restore, and compare every asset. It covers PostgreSQL and MariaDB with a network share, and SQL Server and MySQL with S3. On MySQL and MariaDB it also stops the first migration halfway, and restores the backup in place of the broken database. There is only one migration for them so far, so an interrupted upgrade between two is not tested. It also checks what happens without the key. See [the script](../tests/deployment/check.py). By hand on 25 December 2026, with PostgreSQL: 100,250 assets and 300 photos (12 MB and 70 MB) were backed up in 9 seconds, restored in 13, and matched. Larger ones and restoring a bucket are not tested.

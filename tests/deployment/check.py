@@ -267,13 +267,23 @@ found = compose("run", "--rm", "--no-deps", "api", "api/Custodia.Api.dll", "chec
 check("a lost file is named", "p.jpg is missing." in found and "Problems were found" in found, found[-300:])
 
 if mysql:
-    # These databases save every change to a table at once, so an upgrade that stops halfway leaves a mixture. Here a table that is in the way stops it.
+    # Rights that every account has. Only here, because they reach the whole server and other tests share theirs.
+    ways = [("GRANT DELETE ON *.* TO PUBLIC", "REVOKE DELETE ON *.* FROM PUBLIC"), ("CREATE ROLE everybody; GRANT everybody TO PUBLIC", "DROP ROLE everybody")] if "MariaDB" in sql("SELECT VERSION()") \
+        else [("CREATE ROLE everybody; SET GLOBAL mandatory_roles = 'everybody'", "SET GLOBAL mandatory_roles = ''; DROP ROLE everybody")]
+    for give, take in ways:
+        sql(give)
+        refused = compose("run", "--rm", "migrate", code=1)
+        sql(take)
+        check(f"refused after: {give}", "has rights on the whole database or server" in refused, refused[-300:])
+    compose("run", "--rm", "migrate")
+
+    # These databases save every change to a table at once, so a migration that stops halfway leaves a mixture. There is one migration so far, so here a table that is in the way stops the first.
     broken = os.environ["CONNECTION"].replace("Database=custodia;", "Database=custodia_broken;")
     migrate = lambda *args, **more: compose("run", "--rm", "-e", f"Database__ConnectionString={broken}", "migrate", *args, **more)
     tables = lambda: int(sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'custodia_broken'"))
     sql('CREATE DATABASE custodia_broken; CREATE TABLE custodia_broken."UserSessions" (id int); GRANT ALL ON custodia_broken.* TO custodia WITH GRANT OPTION')
     migrate(code=1)
-    check("an upgrade that fails stops halfway", 2 < tables() < 40, tables())
+    check("a migration that fails stops halfway", 2 < tables() < 40, tables())
     migrate(code=1)
     migrate("migrator/Custodia.Migrator.dll", "status", code=3)
     check("and is never taken for a finished one", True)

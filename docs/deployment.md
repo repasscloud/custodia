@@ -17,7 +17,7 @@ Custodia runs on your own server. For one person on one computer, use [standalon
    mkdir -p config data/files data/reports data/keys && sudo chown 1654 data/files data/reports data/keys
    ```
 3. **Install the licence:** save the file you received as `config/licence.json`.
-4. **For MariaDB or MySQL** in place of PostgreSQL, add `mariadb.yaml` or `mysql.yaml` to `COMPOSE_FILE` in `.env`, as the example shows. Do this before the first start.
+4. **For MariaDB or MySQL** in place of PostgreSQL, add `mariadb.yaml` or `mysql.yaml` to `COMPOSE_FILE` in `.env`, as the example shows. Do this before the first start. If the database is then reported as unhealthy, read `docker compose logs db`: most often a password has a character that `.env.example` does not allow. Correct it, delete the new `data/database-mariadb` or `data/database-mysql` folder, and start again. **Delete that folder only while it is new:** later it holds all your data.
 5. **Prepare the database** and make the first administrator. There is no default password. Type yours when asked; at least 12 characters.
    ```sh
    docker compose run --rm migrate

@@ -48,7 +48,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Demo from a clean clone, 27 checks | Docker on macOS |
 | The same checks on the office, university and construction samples | Every change to the image, on all four databases |
 | A 10,000-row import, many people changing one asset or adding one tag at once, and 20 people racing for the last 5 seats | Every change to the server, on all four databases |
-| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, a storage outage, and [backup and restore](backup.md) of 10,250 assets ([script](../tests/deployment/run.sh)) | Every change, on all four databases |
+| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, and [backup and restore](backup.md) of 10,250 assets ([script](../tests/deployment/run.sh)) | Every change, on all four databases. The share with PostgreSQL and MariaDB; S3, and a storage outage, with SQL Server and MySQL |
 
 ## Not tested
 - An upgrade between two releases on MySQL or MariaDB: there is only [one migration](database-support.md) for them so far.
