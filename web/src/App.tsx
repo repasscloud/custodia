@@ -19,21 +19,23 @@ export function Link({ to, go, children, className, current }: { to: string; go:
 
 /** Loads when the key changes, and ignores answers that arrive after a newer question. */
 export function useLoad<T>(key: string, load: () => Promise<T>) {
-  const [state, setState] = useState<{ data?: T; error?: string; key?: string }>({});
+  const [state, setState] = useState<{ data?: T; error?: string; key?: string; stale?: boolean }>({});
   const latest = useRef(load);
   latest.current = load;
   const run = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++run.current;
+    setState((old) => ({ ...old, stale: true }));
     try {
       const data = await latest.current();
       if (mine === run.current) setState({ data, key });
     } catch (e) {
-      if (mine === run.current) setState((old) => ({ data: old.key === key ? old.data : undefined, error: messageOf(e), key }));
+      if (mine === run.current) setState((old) => ({ data: old.key === key ? old.data : undefined, error: messageOf(e), key, stale: true }));
     }
   }, [key]);
   useEffect(() => { void reload(); return () => { run.current++; }; }, [reload]);
-  return { ...state, reload, loading: state.key !== key };
+  // Stale: what is shown may be out of date, because it is being read again or that failed.
+  return { ...state, reload, loading: state.key !== key, stale: state.key !== key || !!state.stale };
 }
 
 export function App() {
@@ -107,7 +109,7 @@ export function App() {
           : report ? <ReportsPage slug={report[1]} go={go} />
           : people ? <PeoplePage key={visit} lookups={lookups} canEdit={can('structure.write')} go={go} />
           : list ? <PlacesPage key={`${list} ${visit}`} list={list} lookups={lookups} canEdit={can('structure.write')} go={go} changed={async () => setLookups(await loadLookups())} />
-          : <AssetsPage key={visit} lookups={lookups} go={go} />}
+          : <AssetsPage key={visit} lookups={lookups} can={can} go={go} />}
       </main>
     </>
   );

@@ -39,7 +39,8 @@ label.check input { width: auto; }
 .filters .check { flex: none; }
 .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: 1rem 0; }
 .row .main { margin-left: auto; }
-form .row .main { margin-left: 0; }
+form .row .main, .chosen .main { margin-left: 0; }
+.chosen { position: sticky; top: 0; z-index: 1; margin: 0 0 .75rem; padding: .5rem 1rem; background: var(--raised); border-radius: 8px; }
 .scroll { overflow-x: auto; border-radius: 8px; background: var(--panel); }
 table { border-collapse: collapse; width: 100%; white-space: nowrap; }
 th, td { text-align: left; padding: .45rem .8rem; border-bottom: 1px solid var(--line); }
