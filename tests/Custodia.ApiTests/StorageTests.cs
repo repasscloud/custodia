@@ -128,7 +128,7 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
         admin = await api.As("System Administrator");
         Assert.Equal(HttpStatusCode.OK, (await Get(admin, inSecond)).StatusCode);
         await Upload(admin, asset);
-        Assert.Equal(2, (await s3.Files(second)).Count);
+        Assert.Equal(2, (await s3.Files(second)).Length);
         await api.RestartAsync([]);
         admin = await api.As("System Administrator");
         await Refused(await Get(admin, inSecond));
