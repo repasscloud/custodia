@@ -164,6 +164,8 @@ class EmailPanel extends StatelessWidget {
               ? 'Access key (only if the stream has its own)'
               : microsoft
               ? 'Mailbox that signs in, if it is another one'
+              : name == 'Mailjet'
+              ? 'API key'
               : needs.contains('userName')
               ? 'SMTP user name'
               : 'User name (blank if none)',
@@ -183,6 +185,8 @@ class EmailPanel extends StatelessWidget {
               ? 'API key'
               : postmark
               ? (api ? 'Server API token' : 'Server API token, or the secret key')
+              : name == 'Mailjet'
+              ? 'Secret key'
               : needs.contains('userName')
               ? 'SMTP password'
               : 'Password'}$keep',

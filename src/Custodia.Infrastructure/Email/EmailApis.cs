@@ -25,6 +25,7 @@ public sealed class EmailApis(HttpClient http)
         EmailProvider.Resend => ResendAsync(settings, mail, ct),
         EmailProvider.Smtp2Go => Smtp2GoAsync(settings, mail, ct),
         EmailProvider.Brevo => BrevoAsync(settings, mail, ct),
+        EmailProvider.Mailjet => MailjetAsync(settings, mail, ct),
         EmailProvider.AmazonSes => AmazonAsync(settings, mail, ct),
         _ => throw new IntegrationException("Email is not set up."),
     };
@@ -184,6 +185,47 @@ public sealed class EmailApis(HttpClient http)
             (429, _) => "Brevo is limiting how much you send. Try again later.",
             ( >= 500, _) => Trouble("Brevo", (int)status),
             _ => $"Brevo refused the message ({(int)status}). Check that the sender's domain or address is verified there.{said}",
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
+    }
+
+    private async Task<string?> MailjetAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
+    {
+        static object Person(MailboxAddress m) => new { Email = m.Address, Name = string.IsNullOrWhiteSpace(m.Name) ? null : m.Name };
+        static IEnumerable<object>? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : list.Select(Person);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3.1/send")
+        {
+            // Template code such as {{ }} is left alone unless TemplateLanguage is set.
+            Content = JsonContent.Create(new
+            {
+                Messages = new[]
+                {
+                    new
+                    {
+                        From = Person(mail.From), To = List(mail.To), Cc = List(mail.Cc), Bcc = List(mail.Bcc), ReplyTo = mail.ReplyTo is null ? null : Person(mail.ReplyTo),
+                        mail.Subject, TextPart = mail.Text, HTMLPart = mail.Html,
+                        Attachments = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { Filename = f.Name, f.ContentType, Base64Content = f.Content }),
+                    },
+                },
+            }, options: NoBlanks),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{settings.UserName}:{settings.Secret}")));
+        var (status, body, headers) = await Exchange("Mailjet", request, ct);
+        static JsonElement First(JsonElement from, string name) =>
+            from.ValueKind == JsonValueKind.Object && from.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list[0] : default;
+        var message = First(body, "Messages");
+        if (status == HttpStatusCode.OK && Text(message, "Status") == "success")
+            return First(message, "To") is { ValueKind: JsonValueKind.Object } to && to.TryGetProperty("MessageID", out var id) ? id.ToString() : null;
+        // A problem with the message is inside it. A problem with the request is at the top.
+        var error = First(message, "Errors") is { ValueKind: JsonValueKind.Object } inner ? inner : body;
+        var said = Said(Text(error, "ErrorMessage"), settings);
+        throw new IntegrationException(((int)status, Text(error, "ErrorCode")) switch
+        {
+            (401, _) => $"Mailjet refused the API key and secret key. Check both, and that the key is active.{said}",
+            (_, "send-0008") => $"Mailjet did not accept the sender. Add and verify its domain or address there.{said}",
+            (403, _) => $"Mailjet did not allow this. Check the key's permissions and the sender's address.{said}",
+            (429, _) => "Mailjet is limiting how much you send. Try again later.",
+            ( >= 500, _) => Trouble("Mailjet", (int)status),
+            _ => $"Mailjet refused the message ({(int)status}). Check that the sender's domain or address is verified there.{said}",
         }, null, Delivery.Of((int)status), Delivery.Wait(headers));
     }
 

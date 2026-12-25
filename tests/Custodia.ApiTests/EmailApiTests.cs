@@ -235,6 +235,45 @@ public sealed class EmailApiTests
     public async Task Brevo_problems_say_what_to_fix(int status, string body, string expected) =>
         Assert.Contains(expected, await Problem(Brevo(), new Provider((HttpStatusCode)status, body)));
 
+    private static EmailSettings Mailjet() => new()
+    { Method = EmailMethod.Api, Provider = EmailProvider.Mailjet, UserName = "public-key", Secret = Key, From = "Custodia <custodia@example.com>" };
+
+    [Fact]
+    public async Task Mailjet_needs_both_keys_and_returns_its_message_id()
+    {
+        var provider = new Provider(HttpStatusCode.OK, """{"Messages":[{"Status":"success","To":[{"Email":"ann@example.com","MessageUUID":"123","MessageID":1152921511742440156}]}]}""");
+        Assert.Equal("1152921511742440156", await Send(Mailjet() with { Host = "evil.example.com" }, provider));
+        Assert.Equal("https://api.mailjet.com/v3.1/send", provider.Request.RequestUri!.AbsoluteUri);
+        Assert.Equal($"public-key:{Key}", Encoding.UTF8.GetString(Convert.FromBase64String(provider.Request.Headers.Authorization!.Parameter!)));
+        var sent = JsonDocument.Parse(provider.Body).RootElement.GetProperty("Messages")[0];
+        Assert.Equal(2, sent.GetProperty("To").GetArrayLength());
+        Assert.Equal(("custodia@example.com", "Custodia"), (sent.GetProperty("From").GetProperty("Email").GetString(), sent.GetProperty("From").GetProperty("Name").GetString()));
+        Assert.Equal(("Überfällig", "Line one\nLine two"), (sent.GetProperty("Subject").GetString(), sent.GetProperty("TextPart").GetString()));
+
+        Assert.Equal("UserName", Assert.Throws<DomainException>(() => (Mailjet() with { UserName = null }).Checked()).Field);
+        Assert.Equal("Secret", Assert.Throws<DomainException>(() => (Mailjet() with { Secret = null }).Checked()).Field);
+        var mail = (Mailjet() with { Method = EmailMethod.Smtp, Host = "evil.example.com" }).Checked();
+        Assert.Equal(("in-v3.mailjet.com", "public-key"), (mail.Host, mail.UserName));
+    }
+
+    [Theory]
+    [InlineData(400, """{"Messages":[{"Status":"error","Errors":[{"ErrorCode":"mj-0013","StatusCode":400,"ErrorMessage":"Bad key-very-secret"}]}]}""", "refused the message (400)", "It said: Bad (hidden)")]
+    [InlineData(403, """{"Messages":[{"Status":"error","Errors":[{"ErrorCode":"send-0008","StatusCode":403,"ErrorMessage":"Sender not authorized"}]}]}""", "did not accept the sender", "Sender not authorized")]
+    [InlineData(200, """{"Messages":[{"Status":"error","Errors":[{"ErrorCode":"send-0008","ErrorMessage":"Sender not authorized"}]}]}""", "did not accept the sender", "Sender not authorized")]
+    [InlineData(400, """{"ErrorCode":"mj-0002","StatusCode":400,"ErrorMessage":"Malformed JSON"}""", "refused the message (400)", "It said: Malformed JSON")]
+    [InlineData(401, "", "refused the API key and secret key", "")]
+    [InlineData(403, "", "permissions", "")]
+    [InlineData(429, "", "limiting", "")]
+    [InlineData(500, "", "may still have been sent", "")]
+    [InlineData(503, "", "Try again later", "")]
+    [InlineData(200, "<html>a login page</html>", "refused the message (200)", "")]
+    public async Task Mailjet_problems_say_what_to_fix(int status, string body, string expected, string said)
+    {
+        var problem = await Problem(Mailjet(), new Provider((HttpStatusCode)status, body));
+        Assert.Contains(expected, problem);
+        Assert.Contains(said, problem);
+    }
+
     private static EmailSettings Smtp2Go(string region = "Global") => new()
     { Method = EmailMethod.Api, Provider = EmailProvider.Smtp2Go, Region = region, Secret = Key, From = "Custodia <custodia@example.com>" };
 

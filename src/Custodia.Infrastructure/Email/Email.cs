@@ -84,7 +84,7 @@ public sealed partial record EmailSettings
         var place = route.Regions?.FirstOrDefault(r => Region is null ? string.Equals(r.Host, Host, StringComparison.OrdinalIgnoreCase) : string.Equals(r.Region, Region, StringComparison.OrdinalIgnoreCase));
         var settings = this with { Host = route.Regions is not null ? place?.Host : route.Required.Contains("host") ? Host : route.Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null, UserName = route.FixedUser ?? UserName,
             Stream = route.Optional.Contains("stream") ? Stream : null, ConfigurationSet = route.Optional.Contains("configurationSet") ? ConfigurationSet : null, UseCertificate = route.Optional.Contains("useCertificate") && UseCertificate };
-        return Method == EmailMethod.Api ? settings with { UserName = route.Optional.Contains("userName") ? UserName : null, TenantId = null, ClientId = null, Port = 587, Security = SecureSocketOptions.StartTls } : settings;
+        return Method == EmailMethod.Api ? settings with { UserName = route.Required.Contains("userName") || route.Optional.Contains("userName") ? UserName : null, TenantId = null, ClientId = null, Port = 587, Security = SecureSocketOptions.StartTls } : settings;
     }
 
     /// <summary>Returns this when usable, otherwise throws with the field to fix.</summary>
@@ -126,7 +126,8 @@ public sealed partial record EmailSettings
                 if (UserName.StartsWith("ASIA", StringComparison.Ordinal) && Secrets.Length < 2) throw new DomainException("This is a temporary key. Enter its session token too.", "SessionToken");
                 return this;
             }
-            if (string.IsNullOrEmpty(Secret)) throw new DomainException("Enter the API key.", "Secret");
+            if (Provider == EmailProvider.Mailjet && UserName is null) throw new DomainException("Enter the API key.", "UserName");
+            if (string.IsNullOrEmpty(Secret)) throw new DomainException(Provider == EmailProvider.Mailjet ? "Enter the secret key." : "Enter the API key.", "Secret");
             return this;
         }
         if (Uri.CheckHostName(Host) == UriHostNameType.Unknown) throw new DomainException("Enter the mail server's name, such as smtp.example.com.", "Host");

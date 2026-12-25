@@ -281,6 +281,7 @@ void main() {
       'SMTP2GO',
       'Brevo',
       'SparkPost',
+      'Mailjet',
       'Microsoft 365',
       'Another mail server',
     ]) {
