@@ -1,0 +1,185 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Custodia.Contracts;
+using Custodia.Domain.CustomFields;
+using Custodia.Domain.Organisation;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Custodia.ApiTests;
+
+/// <summary>Moving a standalone register to a server.</summary>
+public sealed class MoveRegisterTests(ApiFixture api) : IClassFixture<ApiFixture>, IAsyncLifetime
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private HttpClient _admin = null!;
+    private readonly string _p = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+    public async ValueTask InitializeAsync() => _admin = await api.As("System Administrator");
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private static readonly Guid Unused = Guid.NewGuid();
+
+    /// <summary>A desk, and inside it a laptop that Sam holds. The desk is listed last, although it must be saved first.</summary>
+    private RegisterMove Register(bool required = false)
+    {
+        MovedNode site = new(Guid.NewGuid(), $"{_p} Site", Kind: "Site"), room = new(Guid.NewGuid(), "Room 1", site.Id, Kind: "Room"), team = new(Guid.NewGuid(), $"{_p} Team"),
+            category = new(Guid.NewGuid(), $"{_p} Things"), shop = new(Guid.NewGuid(), $"{_p} Shop"), status = new(Guid.NewGuid(), "available", Kind: "Available");
+        var sam = new MovedPerson(Guid.NewGuid(), $"{_p} Sam", $"{_p}@example.com", $"{_p}-7", team.Id);
+        var ram = new MovedField(Guid.NewGuid(), $"{_p} RAM", "Integer", category.Id, IsRequired: required);
+        var desk = new MovedAsset(Guid.NewGuid(), new($"{_p}-1", "Desk", category.Id, status.Id, LocationId: room.Id));
+        var laptop = new MovedAsset(Guid.NewGuid(), new($"{_p}-2", "Laptop", category.Id, status.Id, "Fair", "Dell", "X1", "SN1", "About", "Notes", room.Id, team.Id, sam.Id, desk.Id,
+            new(2026, 1, 2), 12.5m, "AUD", shop.Id, new(2027, 1, 2), new Dictionary<Guid, string?> { [ram.Id] = "16" }));
+        return new([room, site], [team], [category, new(Unused, $"{_p} Never used")], [shop], [status], [sam], [ram], [laptop, desk]);
+    }
+
+    private static RegisterMove With(RegisterMove r, params MovedAsset[] assets) => r with { Assets = assets };
+
+    private Task<HttpResponseMessage> Send(RegisterMove register, bool check = false, HttpClient? client = null) =>
+        (client ?? _admin).PostAsJsonAsync($"/api/imports/register{(check ? "?check=true" : "")}", register, Ct);
+
+    private async Task<RegisterMoveResult> Move(RegisterMove register, bool check = false)
+    {
+        var response = await Send(register, check);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<RegisterMoveResult>(Ct))!;
+    }
+
+    private async Task<AssetDetail> Get(Guid id) => (await _admin.GetFromJsonAsync<AssetDetail>($"/api/assets/{id}", Ct))!;
+
+    [Fact]
+    public async Task A_check_changes_nothing_and_the_move_brings_everything_with_the_same_ids()
+    {
+        var register = Register(required: true);
+        var (laptop, desk) = (register.Assets![0], register.Assets[1]);
+        var check = await Move(register, check: true);
+        Assert.Equal((2, 0, 0, null), (check.Moved, check.AlreadyHere, check.Problems.Count, check.ImportId));
+        Assert.Contains($"Location: {_p} Site > Room 1", check.WillCreate);
+        Assert.DoesNotContain(check.WillCreate, w => w.Contains("Never used") || w.StartsWith("Status:"));
+        Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync($"/api/assets/{laptop.Id}", Ct)).StatusCode);
+        await using (var db = api.Database.Open()) Assert.False(await db.Locations.AnyAsync(l => l.Name == $"{_p} Site", Ct));
+
+        var done = await Move(register);
+        Assert.Equal(2, done.Moved);
+        Assert.Equal(check.WillCreate, done.WillCreate);
+        var moved = await Get(laptop.Id);
+        Assert.Equal((desk.Id, "Room 1", $"{_p} Team", $"{_p} Sam", $"{_p} Shop", "Fair", "Available"),
+            (moved.ParentId, moved.Summary.Location, moved.Summary.Department, moved.Summary.Custodian, moved.Supplier, moved.Summary.Condition, moved.Summary.Status));
+        Assert.Equal((12.5m, "AUD", new DateOnly(2027, 1, 2), "16"), (moved.PurchasePrice, moved.Currency, moved.Summary.WarrantyExpiry, moved.Fields.Single().Value));
+        await using (var db = api.Database.Open())
+        {
+            var sam = await db.People.SingleAsync(p => p.Name == $"{_p} Sam", Ct);
+            Assert.Equal(($"{_p}@example.com", $"{_p}-7"), (sam.Email, sam.ExternalId));
+            Assert.Equal(LocationKind.Room, (await db.Locations.SingleAsync(l => l.Id == register.Locations![0].Id, Ct)).Kind);
+            // The desk has no value, so the field became required only afterwards.
+            Assert.True((await db.CustomFields.SingleAsync(f => f.Name == $"{_p} RAM", Ct)).IsRequired);
+        }
+        // From then on the server's rule applies, as it does to an import.
+        var late = desk with { Id = Guid.NewGuid(), Asset = desk.Asset with { Tag = $"{_p}-3" } };
+        Assert.Contains("RAM is required", (await Move(With(register, late), check: true)).Problems.Single().Message);
+    }
+
+    [Fact]
+    public async Task Moving_again_brings_only_what_is_new()
+    {
+        var register = Register();
+        await Move(register);
+        var again = await Move(register);
+        Assert.Equal((0, 2, 0, 0, null), (again.Moved, again.AlreadyHere, again.Problems.Count, again.WillCreate.Count, again.ImportId));
+        var more = register.Assets![1] with { Id = Guid.NewGuid(), Asset = register.Assets[1].Asset with { Tag = $"{_p}-3" } };
+        var third = await Move(With(register, [.. register.Assets, more]));
+        Assert.Equal((1, 2), (third.Moved, third.AlreadyHere));
+    }
+
+    [Fact]
+    public async Task Clashes_are_reported_and_stop_the_move_unless_left_out()
+    {
+        var first = Register();
+        await Move(first);
+        var second = Register();
+        var clash = second.Assets![1] with { Asset = second.Assets[1].Asset with { Tag = $"{_p}-1".ToLowerInvariant() } };
+        var fine = second.Assets[1] with { Id = Guid.NewGuid(), Asset = second.Assets[1].Asset with { Tag = $"{_p}-9" } };
+        var inside = second.Assets[0] with { Asset = second.Assets[0].Asset with { Tag = $"{_p}-8" } };
+        var register = With(second, clash, fine, inside);
+        var check = await Move(register, check: true);
+        Assert.Equal((1, 2), (check.Moved, check.Problems.Count));
+        Assert.Contains("already has this tag", check.Problems.Single(p => p.Id == clash.Id).Message);
+        Assert.Contains("parent asset", check.Problems.Single(p => p.Id == inside.Id).Message);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(register)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync($"/api/assets/{fine.Id}", Ct)).StatusCode);
+        Assert.Equal(1, (await Move(register with { LeaveOutProblems = true })).Moved);
+        Assert.Equal("Desk", (await Get(fine.Id)).Summary.Name);
+    }
+
+    [Fact]
+    public async Task What_is_already_here_is_used_and_different_people_or_fields_are_not_merged()
+    {
+        var one = Register();
+        await Move(one);
+        // The same register typed again on another computer: everything has other IDs.
+        var two = Register();
+        var other = new MovedPerson(Guid.NewGuid(), one.People![0].Name, $"other-{_p}@example.com");
+        var text = two.Fields![0] with { Id = Guid.NewGuid(), Type = "Text", IsActive = false };
+        var asset = two.Assets![1] with { Asset = two.Assets[1].Asset with { Tag = $"{_p}-5", CustodianId = other.Id, Fields = new Dictionary<Guid, string?> { [text.Id] = "plenty", [two.Fields[0].Id] = "8" } } };
+        var result = await Move(With(two with { People = [two.People![0], other], Fields = [two.Fields[0], text] }, asset));
+        Assert.Equal([$"Person: {other.Name}", $"Custom field: {_p} RAM (moved)"], result.WillCreate);
+        await using var db = api.Database.Open();
+        Assert.Equal(other.Id, (await db.Assets.SingleAsync(a => a.Id == asset.Id, Ct)).CustodianId);
+        var values = await db.CustomFieldValues.Where(v => v.AssetId == asset.Id).ToDictionaryAsync(v => v.FieldId, v => v.Display, Ct);
+        Assert.Equal("8", values[one.Fields![0].Id]);
+        Assert.Equal("plenty", values[text.Id]); // kept, although nobody uses the field any more
+        Assert.False((await db.CustomFields.SingleAsync(f => f.Id == text.Id, Ct)).IsActive);
+    }
+
+    [Fact]
+    public async Task A_move_is_undone_like_an_import_and_photos_can_follow_it()
+    {
+        var register = Register();
+        var laptop = register.Assets![0];
+        var done = await Move(With(register, laptop with { IsArchived = true, Asset = laptop.Asset with { ParentId = null } }, register.Assets[1]));
+        Assert.True((await Get(laptop.Id)).Summary.IsArchived);
+
+        var upload = Guid.NewGuid();
+        for (var i = 0; i < 2; i++) // sent again, as after a lost connection
+        {
+            var pdf = new ByteArrayContent("%PDF-1.4\n%%EOF"u8.ToArray()) { Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") } };
+            var form = new MultipartFormDataContent { { pdf, "file", "manual.pdf" }, { new StringContent("Document"), "kind" }, { new StringContent($"{upload}"), "uploadId" } };
+            var reply = await _admin.PostAsync($"/api/assets/{register.Assets[1].Id}/attachments", form, Ct);
+            Assert.True(reply.IsSuccessStatusCode, await reply.Content.ReadAsStringAsync(Ct));
+        }
+        Assert.Single((await _admin.GetFromJsonAsync<List<AttachmentDto>>($"/api/assets/{register.Assets[1].Id}/attachments", Ct))!);
+
+        Assert.Contains((await _admin.GetFromJsonAsync<List<ImportJobDto>>("/api/imports", Ct))!, j => j.Id == done.ImportId && j is { FileName: "Standalone register", Created: 2 });
+        var undone = await _admin.PostAsync($"/api/imports/{done.ImportId}/undo", null, Ct);
+        var counts = (await undone.Content.ReadFromJsonAsync<ImportUndoResult>(Ct))!;
+        Assert.Equal((2, 0), (counts.Archived, counts.Skipped));
+        Assert.True((await Get(register.Assets[1].Id)).Summary.IsArchived);
+        Assert.Contains("archived now", (await Move(register, check: true)).Problems.Single(p => p.Id == register.Assets[1].Id).Message);
+    }
+
+    [Fact]
+    public async Task It_needs_the_right_permissions_and_a_sound_register()
+    {
+        var register = Register();
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(register, client: await api.As("Asset Manager"))).StatusCode); // may import, but not add places
+        Guid department;
+        await using (var db = api.Database.Open())
+        {
+            var made = new Department(api.Database.OrganisationId, $"{_p} Limited");
+            db.Add(made);
+            await db.SaveChangesAsync(Ct);
+            department = made.Id;
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(register, client: await api.As("Asset Administrator", department))).StatusCode);
+
+        var (desk, laptop) = (register.Assets![1], register.Assets[0]);
+        async Task Refused(RegisterMove bad) => Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(bad)).StatusCode);
+        await Refused(With(register, laptop, desk with { Asset = desk.Asset with { ParentId = laptop.Id } }));
+        await Refused(With(register, desk, desk));
+        await Refused(With(register, desk with { Id = Guid.Empty }));
+        await Refused(With(register, desk with { Asset = desk.Asset with { LocationId = Guid.NewGuid() } }));
+        await Refused(register with { Locations = [register.Locations![0]] }); // its parent is missing
+        await using (var db = api.Database.Open()) Assert.False(await db.Assets.AnyAsync(a => a.Tag.StartsWith(_p), Ct));
+    }
+}

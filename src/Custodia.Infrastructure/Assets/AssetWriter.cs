@@ -39,9 +39,11 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
     private readonly Dictionary<(Type, Guid), bool> _exists = [];
     public DateTimeOffset Now => clock.GetUtcNow();
 
-    public async Task<Asset> CreateAsync(AssetInput input, AssetScope scope, CancellationToken ct)
+    /// <param name="id">Only for an asset that moves here from a standalone register.</param>
+    public async Task<Asset> CreateAsync(AssetInput input, AssetScope scope, CancellationToken ct, Guid? id = null)
     {
         var asset = new Asset(scope.OrganisationId, input.Tag, input.Name, input.CategoryId, input.StatusId, clock.GetUtcNow());
+        if (id is { } kept) asset.KeepId(kept);
         db.Add(asset);
         await ApplyAsync(asset, input, [], scope, ct);
         return asset;
