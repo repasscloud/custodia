@@ -36,6 +36,7 @@ export function AssetsPage({ lookups, can, go }: { lookups: Lookups; can: (permi
     for (const a of assets) if (on) next.set(a.id, a); else next.delete(a.id);
     return next;
   });
+  // While loading, the rows shown still belong to the last search.
   const canChange = can('assets.write'), items = data?.items ?? [];
   if (changing) return <BulkForm chosen={[...chosen.values()]} lookups={lookups} can={can} close={(saved) => { setChanging(false); if (saved) { setChosen(new Map()); void reload(); } }} />;
   return (
@@ -68,7 +69,7 @@ export function AssetsPage({ lookups, can, go }: { lookups: Lookups; can: (permi
       {data && data.total > 0 && (
         <div className="scroll">
           <table aria-busy={loading}>
-            <thead><tr>{canChange && <th><input type="checkbox" aria-label="Choose all on this page" checked={items.length > 0 && items.every((a) => chosen.has(a.id))} onChange={(e) => choose(items, e.target.checked)} /></th>}<th>Photo</th>{columns.map(([title, key]) => {
+            <thead><tr>{canChange && <th><input type="checkbox" aria-label="Choose all on this page" disabled={loading} checked={items.length > 0 && items.every((a) => chosen.has(a.id))} onChange={(e) => choose(items, e.target.checked)} /></th>}<th>Photo</th>{columns.map(([title, key]) => {
               const on = key !== '' && (sort ?? 'tag') === key, down = descending === 'true';
               return <th key={title} aria-sort={on ? (down ? 'descending' : 'ascending') : undefined}>
                 {key ? <button onClick={() => set({ sort: key, descending: on && !down ? 'true' : '' })}>{title}{on ? (down ? ' ▾' : ' ▴') : ''}</button> : title}
@@ -76,7 +77,7 @@ export function AssetsPage({ lookups, can, go }: { lookups: Lookups; can: (permi
             })}</tr></thead>
             <tbody>{data.items.map((a) => (
               <tr key={a.id}>
-                {canChange && <td><input type="checkbox" aria-label={`Choose ${a.tag}`} checked={chosen.has(a.id)} onChange={(e) => choose([a], e.target.checked)} /></td>}
+                {canChange && <td><input type="checkbox" aria-label={`Choose ${a.tag}`} disabled={loading} checked={chosen.has(a.id)} onChange={(e) => choose([a], e.target.checked)} /></td>}
                 <td className="photo">{a.photoId && <Picture id={a.photoId} alt="" />}</td>
                 <td><Link to={`/a/${a.id}`} go={go} className="tag">{a.tag}</Link></td>
                 <td>{a.name}</td><td><Mark kind={a.statusKind} name={a.status} /></td><td>{a.location}</td><td>{a.custodian}</td><td>{a.category}</td><td>{a.serialNumber}</td><td>{showDate(a.warrantyExpiry)}</td>
