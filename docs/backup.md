@@ -46,11 +46,11 @@ docker compose up -d --wait api
 ```
 
 - Do not run `migrate` or `create-admin` before restoring: the database must be empty.
-- **SQL Server:** in place of `pg_restore`, run `RESTORE DATABASE custodia FROM DISK = '<path>' WITH CHECKSUM`. On another server, connect the database user to its login again.
+- **SQL Server:** in place of `pg_restore`, run `RESTORE DATABASE custodia FROM DISK = '<path>' WITH CHECKSUM`. On another server, first `CREATE LOGIN custodia_app` again. After restoring, run `migrate` once, which connects the database user to it.
 - `status` must list no pending migrations and finish with [exit code](deployment.md#migrator-implemented) 0. Anything else means that the restore is incomplete or this is a different release.
 - `check-files` reads every photo and document, on a server, a share or S3, and names each one that is missing or has changed. It changes nothing, and finishes with exit code 0 only when all are right. You can run it at any time.
 
 Then sign in, open an asset with a photo, and send a test email from **Server settings**. Anything done after the backup is gone, so count assets that moved since then.
 
 ## What is tested
-Every change to the image runs this in containers with 10,250 assets: back up, carry on working, destroy the server, restore, and compare every asset. It covers PostgreSQL with a network share, and SQL Server with S3. It also checks what happens without the key. See [the script](../tests/deployment/check.py). By hand on 25 December 2026, with PostgreSQL: 100,250 assets and 300 photos (12 MB and 70 MB) were backed up in 9 seconds, restored in 13, and matched. Larger ones, SQL Server logins on another server, and restoring a bucket are not tested.
+Every change to the image runs this in containers with 10,250 assets: back up, carry on working, destroy the server, restore, and compare every asset. It covers PostgreSQL with a network share, and SQL Server with S3. It also checks what happens without the key. See [the script](../tests/deployment/check.py). By hand on 25 December 2026, with PostgreSQL: 100,250 assets and 300 photos (12 MB and 70 MB) were backed up in 9 seconds, restored in 13, and matched. Larger ones and restoring a bucket are not tested.

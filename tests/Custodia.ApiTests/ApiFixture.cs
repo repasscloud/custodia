@@ -50,7 +50,7 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
     private WebApplicationFactory<Program> Start() => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("Database:Provider", Database.Provider);
-            b.UseSetting("Database:ConnectionString", Database.Connection);
+            b.UseSetting("Database:ConnectionString", Database.AppConnection);
             b.UseSetting("Sessions:SignInsPerMinute", "10000");
             b.UseSetting("Api:MinimumClientBuild", "3");
             b.UseSetting("Licence:FilePath", _licencePath);

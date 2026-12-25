@@ -25,7 +25,7 @@ cp -R deploy/examples/. "$W"; cp deploy/demo/demo-licence.json "$W/licence-recei
 
 # 1. Copy and fill in .env, with a certificate from the organisation's own authority.
 SECRET=Aa1-$(openssl rand -hex 12)
-sed -e "s|^CUSTODIA_IMAGE=.*|CUSTODIA_IMAGE=$IMAGE|" -e "s|^ORGANISATION_NAME=.*|ORGANISATION_NAME=Install test|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$SECRET|" \
+sed -e "s|^CUSTODIA_IMAGE=.*|CUSTODIA_IMAGE=$IMAGE|" -e "s|^ORGANISATION_NAME=.*|ORGANISATION_NAME=Install test|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$SECRET|" -e "s|^DATABASE_APP_PASSWORD=.*|DATABASE_APP_PASSWORD=Aa2-$(openssl rand -hex 12)|" \
   -e "s|^#PublicUrl=.*|PublicUrl=https://$NAME|" -e 's|^#Organisation__TimeZone|Organisation__TimeZone|' -e "s|^#CUSTODIA_HOST=.*|CUSTODIA_HOST=$NAME|" \
   -e 's|^#COMPOSE_FILE=.*|COMPOSE_FILE=compose.yaml:https.yaml:test.yaml|' -e 's|^#CUSTODIA_TLS=|CUSTODIA_TLS=|' .env.example > .env
 chmod 600 .env

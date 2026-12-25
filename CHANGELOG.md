@@ -32,6 +32,7 @@ No version has been released yet, so this is everything so far.
 - **Web app:** import a spreadsheet with a check before anything is saved, use saved layouts, and undo an import. (#31)
 - **Web app:** manage users, roles and seats, and change your own password. Signing out returns to the start page. (#31)
 - **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
+- **A separate database account for the API,** which can read and change data but not the tables or the history. The migrator sets its rights after every upgrade. [How to set it up](docs/deployment.md#database-accounts). (#12)
 
 ### Changed
 - Uploaded spreadsheets are deleted once imported, or after 7 days if they never were. They used to be kept. Those left from earlier imports are deleted too. (#33)
