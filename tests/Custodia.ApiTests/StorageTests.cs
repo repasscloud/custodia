@@ -244,6 +244,32 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync($"/api/imports/{old}/preview", new ImportOptions(new Dictionary<string, string>()), Ct)).StatusCode);
     }
 
+    [Fact]
+    public async Task A_spreadsheet_that_could_not_be_deleted_after_its_import_goes_later()
+    {
+        var bucket = await s3.NewBucket();
+        await api.RestartAsync(s3.Settings(bucket));
+        var admin = await api.As("System Administrator");
+        async Task<ImportUpload> Upload(string tag)
+        {
+            var form = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes($"Asset tag,Name,Category\n{tag},Camera,Cameras\n")), "file", "a.csv" } };
+            return (await (await admin.PostAsync("/api/imports", form, Ct)).Content.ReadFromJsonAsync<ImportUpload>(Ct))!;
+        }
+        var done = await Upload("LEFT-1");
+        var commit = await admin.PostAsJsonAsync($"/api/imports/{done.Id}/commit", new ImportOptions(done.SuggestedMapping, CreateMissing: true), Ct);
+        Assert.True(commit.IsSuccessStatusCode, await commit.Content.ReadAsStringAsync(Ct));
+        await using var db = api.Database.Open();
+        Assert.False((await db.ImportJobs.AsNoTracking().SingleAsync(j => j.Id == done.Id, Ct)).HasFile);
+
+        // As if storage had refused the deletion: the file is still there, and the record says so.
+        var waiting = await Upload("LEFT-2");
+        await db.ImportJobs.Where(j => j.Id == waiting.Id).ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, ImportStatus.Committed), Ct);
+        var last = await Upload("LEFT-3");
+        Assert.Equal([$"custodia/imports/{last.Id:N}"], await s3.Files(bucket));
+        var kept = await db.ImportJobs.AsNoTracking().SingleAsync(j => j.Id == waiting.Id, Ct);
+        Assert.Equal((ImportStatus.Committed, false), (kept.Status, kept.HasFile)); // the history stays
+    }
+
     [Theory]
     [InlineData("must use https", "Endpoint=http://storage.local")]
     [InlineData("must look like", "Endpoint=storage.local")]

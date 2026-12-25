@@ -9,13 +9,13 @@ public sealed class ImportJob : Entity
 {
     private ImportJob() { }
 
-    public ImportJob(Guid organisationId, string fileName, Guid createdBy, DateTimeOffset now, string storedIn)
+    public ImportJob(Guid organisationId, string fileName, Guid createdBy, DateTimeOffset now, string? storedIn)
     {
         OrganisationId = organisationId;
         FileName = Guard.Required(Path.GetFileName(fileName), "File name", 200);
         CreatedBy = createdBy;
         CreatedAt = now;
-        StoredIn = storedIn;
+        (StoredIn, HasFile) = (storedIn ?? "", storedIn is not null);
     }
 
     public Guid OrganisationId { get; private set; }
@@ -30,6 +30,8 @@ public sealed class ImportJob : Entity
 
     /// <summary>The storage that holds the spreadsheet. Empty is the server's folder.</summary>
     public string StoredIn { get; private set; } = "";
+    /// <summary>The spreadsheet has not been deleted yet. A moved standalone register never has one.</summary>
+    public bool HasFile { get; private set; }
     public string StorageKey => $"imports/{Id:N}";
     public string AuditSource => $"import:{Id}";
 

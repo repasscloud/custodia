@@ -9,7 +9,7 @@
 To bring a whole standalone register with its photos, see [moving to a server](standalone.md#moving-to-a-server).
 
 ## What is kept
-The spreadsheet is deleted from the server when its import finishes. One that was uploaded and never imported is deleted after 7 days, at the next upload. The list of imports, what each changed, and saved layouts stay.
+The spreadsheet is deleted from the server when its import finishes. One that was uploaded and never imported is deleted after 7 days, at the next upload. If storage refuses a deletion, the next upload tries again. The list of imports, what each changed, and saved layouts stay.
 
 ## Rules
 - Rows are matched by asset tag. Mode `Create`, `Update` or `Upsert`.
