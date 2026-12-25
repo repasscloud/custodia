@@ -96,6 +96,8 @@ public sealed class StorageTests(ApiFixture api, S3Server s3) : IClassFixture<Ap
     {
         var (first, second) = (await s3.NewBucket(), await s3.NewBucket());
         await api.RestartAsync([]);
+        // The check below covers every file, so what other tests left in buckets that are gone must not count. Tests run in any order.
+        await using (var db = api.Database.Open()) await db.Attachments.ExecuteDeleteAsync(Ct);
         var admin = await api.As("System Administrator");
         var asset = await NewAsset(admin);
         var inFolder = await Upload(admin, asset);

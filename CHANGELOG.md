@@ -49,3 +49,4 @@ No version has been released yet, so this is everything so far.
 - The Docker container stops when the server crashes, instead of hanging at full CPU. (#109)
 - Files for Amazon S3 always go to Amazon, even if the server has `AWS_ENDPOINT_URL` or an `endpoint_url` in its AWS profile. [Check this before upgrading](docs/deployment.md#file-storage). (#107)
 - The app no longer shows or returns the Postmark token. (#99)
+- Lists sorted by time keep the same order when two records have the same time. (#32)

@@ -82,6 +82,8 @@ public static class ImportEndpoints
             sheet.Rows.Take(5).Select(r => (IReadOnlyList<string>)r.Cells).ToList(), suggested, targets));
     }
 
+    private const int AtOnce = 20;
+
     /// <summary>Spreadsheets hold names and email addresses, so they are not kept: neither those that nobody finished importing, nor those that could not be deleted after their import.</summary>
     private static async Task RemoveLeftovers(AssetContext x, FileStorage storage, CancellationToken ct)
     {
@@ -89,13 +91,20 @@ public static class ImportEndpoints
         var leftovers = x.Db.ImportJobs.AsNoTracking().Where(j => j.HasFile && (j.Status != ImportStatus.Uploaded || j.CreatedAt < before));
         // Each storage by itself, and in any order, so that neither a bucket that is gone nor one stubborn file holds up the rest.
         foreach (var place in await leftovers.Select(j => j.StoredIn).Distinct().ToListAsync(ct))
-            foreach (var old in await leftovers.Where(j => j.StoredIn == place).OrderBy(_ => Guid.NewGuid()).Take(20).ToListAsync(ct))
+        {
+            // Databases disagree about random order: MySQL's UUID() follows the clock. So start anywhere, then shuffle here.
+            var here = leftovers.Where(j => j.StoredIn == place);
+            var start = Random.Shared.Next(Math.Max(1, await here.CountAsync(ct) - AtOnce + 1));
+            var batch = await here.OrderBy(j => j.Id).Skip(start).Take(AtOnce).ToArrayAsync(ct);
+            Random.Shared.Shuffle(batch);
+            foreach (var old in batch)
             {
                 // The record changes only after its file is gone, so what fails now is tried again next time.
                 if (!await RemoveFile(x, storage, old)) break;
                 // The status is checked again in case it is being imported right now.
                 await x.Db.ImportJobs.Where(j => j.Id == old.Id && j.Status == ImportStatus.Uploaded).ExecuteDeleteAsync(ct);
             }
+        }
     }
 
     private static async Task<bool> RemoveFile(AssetContext x, FileStorage storage, ImportJob job)
@@ -108,7 +117,7 @@ public static class ImportEndpoints
 
     private static async Task<List<ImportJobDto>> List(AssetContext x, CancellationToken ct) =>
         await (from j in x.Db.ImportJobs join u in x.Db.Users on j.CreatedBy equals u.Id
-               orderby j.CreatedAt descending
+               orderby j.CreatedAt descending, j.Id descending
                select new ImportJobDto(j.Id, j.FileName, u.DisplayName, j.CreatedAt, j.Status.ToString(), j.Created, j.Updated, j.Skipped, j.CommittedAt))
             .Take(100).ToListAsync(ct);
 

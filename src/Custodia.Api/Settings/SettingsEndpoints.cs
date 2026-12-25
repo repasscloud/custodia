@@ -45,7 +45,7 @@ public static class SettingsEndpoints
         var saved = await store.SavedStorageAsync(ct);
         var bucket = server.IsManaged ? server.S3 : saved.Value?.Current;
         var sso = await store.SavedSsoAsync(ct);
-        var (people, last) = (await store.SavedDirectoryAsync(ct), await db.DirectorySyncs.AsNoTracking().OrderByDescending(s => s.StartedAt).FirstOrDefaultAsync(ct));
+        var (people, last) = (await store.SavedDirectoryAsync(ct), await db.DirectorySyncs.AsNoTracking().OrderByDescending(s => s.StartedAt).ThenByDescending(s => s.Id).FirstOrDefaultAsync(ct));
         var on = sso.Value ?? new SsoSettings();
         var older = server.Older.Concat(saved.Value?.Older ?? []).Where(b => b.Location != bucket?.Location).Select(b => b.Bucket).Distinct().ToList();
         return new(secrets.IsAvailable,

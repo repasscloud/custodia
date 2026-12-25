@@ -58,7 +58,7 @@ public sealed class SeatService(CustodiaDbContext db, SeatLimits limits)
 
     public Task<int> ReleaseAsync(Guid userId, CancellationToken ct) => db.Seats.Where(s => s.UserId == userId).ExecuteDeleteAsync(ct);
 
-    public Task<List<Seat>> ListAsync(CancellationToken ct) => Live().AsNoTracking().OrderBy(s => s.TakenAt).ToListAsync(ct);
+    public Task<List<Seat>> ListAsync(CancellationToken ct) => Live().AsNoTracking().OrderBy(s => s.TakenAt).ThenBy(s => s.UserId).ToListAsync(ct);
 
     public Task TouchSessionAsync(Guid sessionId, CancellationToken ct) => db.UserSessions
         .Where(s => s.Id == sessionId && s.LastSeenAt <= DateTimeOffset.UtcNow.AddSeconds(-WriteIntervalSeconds))

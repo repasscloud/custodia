@@ -80,7 +80,7 @@ public static class StocktakeEndpoints
         var visible = await VisibleAsync(x, ct);
         visible = closed ? visible.Where(s => s.Status == StocktakeStatus.Completed || s.Status == StocktakeStatus.Cancelled)
             : visible.Where(s => s.Status == StocktakeStatus.InProgress || s.Status == StocktakeStatus.Review);
-        return await DtosAsync(x, visible.OrderByDescending(s => s.CreatedAt).Take(200), ct);
+        return await DtosAsync(x, visible.OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id).Take(200), ct);
     }
 
     private static async Task<IResult> Show(Stocktake stocktake, HttpResponse response, AssetContext x, CancellationToken ct)

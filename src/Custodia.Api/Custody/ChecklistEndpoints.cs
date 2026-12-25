@@ -113,7 +113,7 @@ public static class ChecklistEndpoints
         var people = await PeopleAsync(x, ct);
         var lists = x.Db.Checklists.Where(c => c.Status == ChecklistStatus.Open != closed && people.Any(p => p.Id == c.PersonId));
         if (personId is { } person) lists = lists.Where(c => c.PersonId == person);
-        return await DtosAsync(lists.OrderByDescending(c => c.CreatedAt).Take(200), x, ct);
+        return await DtosAsync(lists.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Take(200), x, ct);
     }
 
     private sealed class Row { public required Checklist List { get; init; } public required Person Person { get; init; } }

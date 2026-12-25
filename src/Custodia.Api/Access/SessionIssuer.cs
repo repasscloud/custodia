@@ -14,7 +14,7 @@ public sealed class SessionIssuer(CustodiaDbContext db, IConfiguration configura
         var now = clock.GetUtcNow();
         var limit = configuration.GetValue("Sessions:MaxDevicesPerUser", 5);
         await db.UserSessions.Where(s => s.UserId == user.Id && s.ExpiresAt <= now).ExecuteDeleteAsync(ct);
-        var sessions = await db.UserSessions.Where(s => s.UserId == user.Id).OrderBy(s => s.LastSeenAt).ToListAsync(ct);
+        var sessions = await db.UserSessions.Where(s => s.UserId == user.Id).OrderBy(s => s.LastSeenAt).ThenBy(s => s.Id).ToListAsync(ct);
         // The least recently used device is signed out, so a lost phone can never lock someone out.
         db.RemoveRange(sessions.Take(Math.Max(0, sessions.Count - limit + 1)));
 
