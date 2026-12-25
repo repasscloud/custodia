@@ -137,6 +137,7 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.Custom, "email-smtp-fips.us-east-1.amazonaws.com", 587, SecureSocketOptions.StartTls)]
     [InlineData(EmailProvider.Resend, "smtp.resend.com", 2465, SecureSocketOptions.SslOnConnect)]
     [InlineData(EmailProvider.Brevo, "smtp-relay.brevo.com", 465, SecureSocketOptions.SslOnConnect)]
+    [InlineData(EmailProvider.SparkPost, "smtp.sparkpostmail.com", 2525, SecureSocketOptions.StartTls)]
     [InlineData(EmailProvider.Smtp2Go, "mail.smtp2go.com", 443, SecureSocketOptions.SslOnConnect)]
     [InlineData(EmailProvider.Postmark, "smtp-broadcasts.postmarkapp.com", 2525, SecureSocketOptions.StartTls)]
     public void What_the_provider_documents_is_accepted(EmailProvider provider, string host, int port, SecureSocketOptions security) => Hosted(provider, host, port, security).Checked();
@@ -147,6 +148,7 @@ public sealed class SmtpTests
     [InlineData(EmailProvider.AmazonSes, "email-smtp.ap-southeast-2.amazonaws.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.Resend, "smtp.resend.com", 2525, SecureSocketOptions.StartTls, "Port")]
     [InlineData(EmailProvider.Brevo, "smtp-relay.brevo.com", 25, SecureSocketOptions.StartTls, "Port")]
+    [InlineData(EmailProvider.SparkPost, "smtp.sparkpostmail.com", 465, SecureSocketOptions.SslOnConnect, "Port")]
     [InlineData(EmailProvider.Smtp2Go, "mail.smtp2go.com", 465, SecureSocketOptions.StartTls, "Security")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 465, SecureSocketOptions.StartTls, "Security")]
     [InlineData(EmailProvider.SendGrid, "smtp.sendgrid.net", 587, SecureSocketOptions.None, "Security")]
@@ -158,6 +160,14 @@ public sealed class SmtpTests
     [Fact]
     public void With_regions_a_host_from_the_client_is_ignored() =>
         Assert.Equal("smtp.mailgun.org", Hosted(EmailProvider.Mailgun, "evil.example.com", 587, SecureSocketOptions.StartTls).Checked().Host);
+
+    [Fact]
+    public void SparkPost_sends_by_SMTP_only_and_fills_in_the_user_name()
+    {
+        var mail = (Hosted(EmailProvider.SparkPost, "evil.example.com", 587, SecureSocketOptions.StartTls) with { Region = "EU" }).Checked();
+        Assert.Equal(("smtp.eu.sparkpostmail.com", "SMTP_Injection"), (mail.Host, mail.UserName));
+        Assert.Throws<DomainException>(() => (mail with { Method = EmailMethod.Api }).Checked());
+    }
 
     [Fact]
     public void An_AWS_secret_is_not_taken_for_an_SMTP_password()

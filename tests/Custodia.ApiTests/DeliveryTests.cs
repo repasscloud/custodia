@@ -107,7 +107,7 @@ public sealed class DeliveryTests
     {
         var route = EmailProviders.Find(provider, EmailMethod.Smtp)!;
         var plain = Base with { Provider = provider, Method = EmailMethod.Smtp, Secret = "p", UserName = "someone@example.com", Host = "mail.example.com", TenantId = "contoso.example.com", ClientId = "11111111-2222-3333-4444-555555555555" };
-        var (user, secret) = provider switch { EmailProvider.SendGrid => ("apikey", "p"), EmailProvider.Resend => ("resend", "p"), _ => ("someone@example.com", "p") };
+        var (user, secret) = provider switch { EmailProvider.SendGrid => ("apikey", "p"), EmailProvider.Resend => ("resend", "p"), EmailProvider.SparkPost => ("SMTP_Injection", "p"), _ => ("someone@example.com", "p") };
         foreach (var region in route.Regions ?? [new("", route.Host ?? "mail.example.com")])
             foreach (var port in route.Ports ?? [new(587, SecureSocketOptions.StartTls), new(465, SecureSocketOptions.SslOnConnect)])
             {

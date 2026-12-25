@@ -130,7 +130,7 @@ System administrators can set up email and file storage in the desktop or mobile
 ## Email (optional)
 Custodia can send one plain-text email a day about overdue and upcoming work, through your own mail service. With several API servers, only one email is sent. Without email, reminders still appear in the apps.
 
-**Mail services.** In the app, open **Server settings**, then **Email**, and choose Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Brevo, Microsoft 365 or another mail server. The app recommends a way to send and asks only for what it needs. Then use **Send a test**. Verify your sending domain with the service first.
+**Mail services.** In the app, open **Server settings**, then **Email**, and choose Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Brevo, SparkPost, Microsoft 365 or another mail server. The app recommends a way to send and asks only for what it needs. Then use **Send a test**. Verify your sending domain with the service first.
 
 **When an email fails,** Custodia looks at whether it could have been sent. It never switches to another way of sending.
 
@@ -179,6 +179,8 @@ The API lists every provider it supports, how it can send through each, and whic
 
 **Brevo's API.** Recommended over SMTP. Verify your sending domain or address in Brevo, then create an API key. If Brevo blocks unknown addresses, add your server's public address under **Authorized IPs**. SMTP needs the login and the separate SMTP key from Brevo's **SMTP and API** page. Sender and recipient names are cut to 70 characters, which is Brevo's limit.
 
+**SparkPost** works over SMTP only. Its API treats `{{ }}` in a message as template code, so it could change what an email says. Verify your sending domain, then create an API key with only **Send via SMTP**. Custodia fills in the server and user name. Choose `EU` if your account is with SparkPost EU: US and EU accounts are separate.
+
 **Amazon SES's API.** Recommended over SMTP. Choose the AWS region where you verified the sender: identities, limits and SMTP passwords all belong to one region. While your account is in the SES sandbox, every recipient must be verified too.
 - **On AWS,** leave the access key blank and give the server a role. Custodia uses the identity its host provides.
 - **Elsewhere,** enter an access key ID and secret. For temporary keys, enter the session token as well. Email stops when they expire, so a role is better.
@@ -196,6 +198,7 @@ The API lists every provider it supports, how it can send through each, and whic
 | Resend | 587, 2587, 25 | 465, 2465 | Always `smtp.resend.com` |
 | SMTP2GO | 587, 2525, 8025, 25, 80 | 465, 8465, 443 | Set by the region: Global, AU, EU, EU2 or US |
 | Brevo | 587, 2525 | 465 | Always `smtp-relay.brevo.com` |
+| SparkPost | 587, 2525 | None | Set by the region: US or EU |
 | Microsoft 365 | 587 | Not offered | Always `smtp.office365.com` |
 
 - **A mail server with a certificate from your own authority:** mount the authority's certificate in the container and set `SSL_CERT_FILE` to its path. Public certificates keep working.

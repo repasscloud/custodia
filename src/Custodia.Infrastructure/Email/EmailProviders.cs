@@ -5,7 +5,7 @@ using MailKit.Security;
 namespace Custodia.Infrastructure.Email;
 
 [JsonConverter(typeof(JsonStringEnumConverter<EmailProvider>))]
-public enum EmailProvider { Mailgun, SendGrid, AmazonSes, Postmark, Resend, Smtp2Go, Brevo, Microsoft365, Custom }
+public enum EmailProvider { Mailgun, SendGrid, AmazonSes, Postmark, Resend, Smtp2Go, Brevo, SparkPost, Microsoft365, Custom }
 
 /// <param name="Required">Setting names as the API spells them.</param>
 /// <param name="Host">The usual mail server, if there is one.</param>
@@ -64,6 +64,9 @@ public static partial class EmailProviders
         // SMTP has its own key and login, which are not the API key.
         new(EmailProvider.Brevo, EmailMethod.Api, ["secret", "from"], Everywhere, "api.brevo.com"),
         OneHost(Hosted(EmailProvider.Brevo, "smtp-relay.brevo.com", [587, 2525], [465])),
+        // SMTP only: its API runs {{ }} in a message as template code, which would change an asset's name. SMTP leaves it alone.
+        WithFixedUser(Regional(Hosted(EmailProvider.SparkPost, "smtp.sparkpostmail.com", [587, 2525], []),
+            new("US", "smtp.sparkpostmail.com"), new("EU", "smtp.eu.sparkpostmail.com")), "SMTP_Injection"),
         new(EmailProvider.Microsoft365, EmailMethod.Microsoft365, ["tenantId", "clientId", "secret", "from"], ["useCertificate", .. Everywhere]),
         // The user name is only for a mailbox that sends as another address.
         new(EmailProvider.Microsoft365, EmailMethod.Smtp, ["tenantId", "clientId", "secret", "from"], ["useCertificate", "userName", .. Everywhere], "smtp.office365.com",
@@ -100,6 +103,7 @@ public static partial class EmailProviders
         "smtp.resend.com" => EmailProvider.Resend,
         "mail.smtp2go.com" or "mail-au.smtp2go.com" or "mail-eu.smtp2go.com" or "mail-eu2.smtp2go.com" or "mail-us.smtp2go.com" => EmailProvider.Smtp2Go,
         "smtp-relay.brevo.com" => EmailProvider.Brevo,
+        "smtp.sparkpostmail.com" or "smtp.eu.sparkpostmail.com" => EmailProvider.SparkPost,
         { } name when AmazonHost().IsMatch(name) => EmailProvider.AmazonSes,
         _ => EmailProvider.Custom,
     };

@@ -280,6 +280,7 @@ void main() {
       'Resend',
       'SMTP2GO',
       'Brevo',
+      'SparkPost',
       'Microsoft 365',
       'Another mail server',
     ]) {
@@ -288,7 +289,7 @@ void main() {
       await tester.ensureVisible(find.widgetWithText(SimpleDialogOption, name));
       await tester.tap(find.widgetWithText(SimpleDialogOption, name));
       await tester.pumpAndSettle();
-      if (name != 'Another mail server') await answer(tester, 'Way to send', 'SMTP');
+      if (name != 'SparkPost' && name != 'Another mail server') await answer(tester, 'Way to send', 'SMTP'); // those have only one
       expect(tester.takeException(), isNull, reason: name);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
