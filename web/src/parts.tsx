@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, query } from './api';
-import { messageOf } from './App';
+import { ApiError, api, query, type Page, type Person } from './api';
+import { messageOf, useLoad } from './App';
 
 /** Filters live in the address, so a search can be bookmarked, shared, and survives Back. */
 export function useFilter(path: string) {
@@ -49,7 +49,7 @@ export function RecordForm({ title, action, save, close, children, remove }: {
       await work();
       close(true);
     } catch (e) {
-      setError(e instanceof ApiError && e.code === 'conflict' ? 'Someone else changed this while you were editing. Copy anything you need, cancel, and open it again.' : messageOf(e));
+      setError(e instanceof ApiError && e.code === 'conflict' ? 'Someone else changed this while you were editing. Copy anything you need, cancel, and open it again.' : e instanceof ApiError ? e.message : e instanceof Error && e.name === 'Error' ? e.message : messageOf(e));
       setBusy(false);
       setAsking(false);
     }
@@ -72,5 +72,22 @@ export function RecordForm({ title, action, save, close, children, remove }: {
           : <button type="button" disabled={busy} onClick={() => setAsking(true)}>Delete</button>)}
       </div>
     </form>
+  );
+}
+
+/** Finds one person by typing, because a university may have tens of thousands. */
+export function PersonPicker({ label, value, onChange }: { label: string; value?: Person; onChange: (person?: Person) => void }) {
+  const [typed, setTyped] = useState('');
+  const [search, setSearch] = useState('');
+  useEffect(() => { const wait = setTimeout(() => setSearch(typed.trim()), 250); return () => clearTimeout(wait); }, [typed]);
+  const { data, error } = useLoad(search, async () => (search ? api<Page<Person>>(query('/api/people', { search, pageSize: 8 })) : undefined));
+  if (value) return <div className="full picked">{label}: <strong>{value.name}</strong> <button type="button" onClick={() => onChange(undefined)}>Choose someone else</button></div>;
+  return (
+    <div className="full">
+      <label>{label}<input type="search" value={typed} placeholder="Type a name, email or number" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} /></label>
+      {error && <p className="bad">{error}</p>}
+      {data && <div className="row">{data.items.map((p) => <button type="button" key={p.id} onClick={() => onChange(p)}>{p.name}{p.email && <span className="quiet"> {p.email}</span>}</button>)}
+        {data.total === 0 && <span className="quiet">No one matches.</span>}{data.total > data.items.length && <span className="quiet">and {data.total - data.items.length} more. Type more to narrow it.</span>}</div>}
+    </div>
   );
 }
