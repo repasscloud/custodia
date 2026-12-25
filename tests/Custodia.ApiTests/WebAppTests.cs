@@ -29,6 +29,7 @@ public sealed class WebAppTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/a/0198c0de000070008000000000000001")]
+    [InlineData("/import")]
     [InlineData("/maintenance")]
     [InlineData("/maintenance/plans")]
     [InlineData("/people")]
