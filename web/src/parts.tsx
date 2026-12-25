@@ -29,6 +29,18 @@ export function Pager({ page, total, size, set }: { page: number; total: number;
   );
 }
 
+/** Column headings. Those with a key sort, and a second press turns the order round. */
+export function Headings({ columns, filter, set, usual, turned = false }: {
+  columns: readonly (readonly [title: string, key: string])[]; filter: Record<string, string>; set: (change: Record<string, string>) => void; usual: string; turned?: boolean;
+}) {
+  return columns.map(([title, key]) => {
+    const on = key !== '' && (filter.sort ?? usual) === key, down = filter.descending ? filter.descending === 'true' : !filter.sort && turned;
+    return <th key={title} aria-sort={on ? (down ? 'descending' : 'ascending') : undefined}>
+      {key ? <button onClick={() => set({ sort: key, descending: on && !down ? 'true' : 'false' })}>{title}{on ? (down ? ' ▾' : ' ▴') : ''}</button> : title}
+    </th>;
+  });
+}
+
 export const Failure = ({ error, retry }: { error?: string; retry?: () => unknown }) =>
   error ? <p role="alert" className="bad">{error} {retry && <button type="button" onClick={() => void retry()}>Try again</button>}</p> : null;
 

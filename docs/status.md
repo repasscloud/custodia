@@ -21,11 +21,12 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Asset register, statuses, custom fields, history, bulk edit | API, desktop, mobile and web |
 | People, locations, departments, categories and suppliers | API, apps and web |
 | Sign-in, built-in and custom roles, department limits, concurrent seats | API; managed in the desktop app |
-| CSV and Excel import with preview, errors and undo | API and app |
+| CSV and Excel import with preview, errors and undo | API, app and web |
 | Customer-written reports, 9 included; Excel, CSV, PDF | API, app and web |
 | Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |
 | Stocktakes, reminders, daily email | API and app |
-| Loans, checklists, kits and maintenance as searchable, filtered tables | API and app |
+| Loans, checklists and kits as searchable, filtered tables | API and app |
+| Maintenance plans and work | API, apps and web |
 | Single sign-on with OpenID Connect, with groups mapped to roles | API, desktop, mobile and web |
 | People imported from Entra ID groups, with a preview and an optional nightly run | API and app |
 | Email through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server | API and app |
@@ -43,7 +44,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | App tests | Every change on Linux; standalone file tests also on Windows |
 | Every app screen used against the demo server | macOS, iPhone simulator, Android emulator |
 | Standalone: add, photo, backup, restore, move to a server | macOS |
-| Web app: sign in, search, edit, report, people and places, phone width | Chrome |
+| Web app: sign in, search, edit, report, people and places, bulk changes, maintenance, import, phone width | Chrome |
 | Demo from a clean clone, 27 checks | Docker on macOS |
 | The same checks on the office, university and construction samples | Every change to the image, on PostgreSQL and SQL Server |
 | A 10,000-row import, many people changing one asset or adding one tag at once, and 20 people racing for the last 5 seats | Every change to the server, on PostgreSQL and SQL Server |

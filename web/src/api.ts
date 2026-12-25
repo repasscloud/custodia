@@ -62,10 +62,11 @@ async function send(path: string, { method = 'GET', body, version }: Options = {
   const headers: Record<string, string> = { 'X-API-Version': apiVersion };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (version !== undefined) headers['If-Match'] = `"${version}"`;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const upload = body instanceof FormData; // the browser labels these itself
+  if (body !== undefined && !upload) headers['Content-Type'] = 'application/json';
   let reply: Response;
   try {
-    reply = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    reply = await fetch(path, { method, headers, body: body === undefined ? undefined : upload ? body : JSON.stringify(body) });
   } catch {
     throw new ApiError(0, 'offline', 'Cannot reach the server. Check your connection and try again.');
   }
@@ -115,6 +116,25 @@ export type AssetDetail = {
 };
 export type History = { at: string; actor: string; action: string };
 export type Attachment = { id: string; kind: string; caption?: string; fileName: string; hasThumbnail: boolean };
+export type Plan = {
+  id: string; version: number; assetId: string; assetTag: string; assetName: string; kind: string; name: string; nextDue: string; isOverdue: boolean; intervalMonths?: number;
+  supplierId?: string; supplier?: string; isActive: boolean;
+};
+export type Job = {
+  id: string; version: number; assetId: string; assetTag: string; assetName: string; planId?: string; kind: string; status: string; title: string; supplier?: string; notes?: string; openedAt: string;
+  completedOn?: string; outcome?: string; cost?: number; currency?: string; reference?: string; validUntil?: string;
+};
+export type ImportOptions = {
+  mapping: Record<string, string>; mode: string; createMissing: boolean; dateFormat: string; defaultCategoryId?: string | null; defaultStatusId?: string | null; skipInvalidRows: boolean;
+};
+export type ImportUpload = { id: string; fileName: string; rows: number; columns: string[]; sample: string[][]; suggestedMapping: Record<string, string>; targets: { target: string; label: string; required: boolean }[] };
+export type ImportResult = {
+  created: number; updated: number; unchanged: number; invalid: number; willCreate: string[];
+  errors: { row: number; tag?: string; column?: string; message: string }[]; sample: { row: number; tag: string; name: string; action: string }[];
+};
+export type ImportJob = { id: string; fileName: string; createdBy: string; createdAt: string; committedAt?: string; status: string; created: number; updated: number; skipped: number };
+export type ImportUndo = { restored: number; archived: number; skipped: number; problems: { tag?: string; message: string }[] };
+export type Layout = { id: string; version: number; name: string; options: ImportOptions };
 export type Page<T> = { items: T[]; total: number };
 export type Node = { id: string; version: number; name: string; parentId?: string; isActive: boolean; kind?: string };
 export type Person = { id: string; version: number; name: string; email?: string; externalId?: string; departmentId?: string; isActive: boolean; fromDirectory: boolean };
