@@ -7,7 +7,8 @@ Custodia runs on your own server. For one person on one computer, use [standalon
 - **A Linux server with Docker** and the Compose plugin. The image is tested on x64 and Arm.
 - **A name and HTTPS,** such as `https://assets.example.com`. Without HTTPS, others on the network could read passwords.
 - **A database:** the PostgreSQL in the example, or your own PostgreSQL or SQL Server.
-- **Space for photos and backups.** In tests, 100,000 assets used less than 1 GB of memory for Custodia and PostgreSQL together.
+- **1 GB of free memory** for Custodia with PostgreSQL. In a test that imported 100,000 assets, backed them up and restored them, the two together used at most 750 MB. SQL Server needs [more](https://learn.microsoft.com/sql/linux/sql-server-linux-setup).
+- **Space** for photos and backups.
 
 ## Install
 1. **Copy** the `deploy/examples` folder to the server, and `.env.example` to `.env`. Fill it in, and let only administrators read it: `chmod 600 .env`.
