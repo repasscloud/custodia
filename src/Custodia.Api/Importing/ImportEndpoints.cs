@@ -77,31 +77,33 @@ public static class ImportEndpoints
         await files.SaveAsync(job.StorageKey, buffer, ct);
         x.Db.Add(job);
         await x.Db.SaveChangesAsync(ct);
-        await RemoveUnfinished(x, storage, ct);
+        await RemoveLeftovers(x, storage, ct);
         return Results.Created($"/api/imports/{job.Id}", new ImportUpload(job.Id, job.FileName, sheet.Rows.Count, sheet.Columns,
             sheet.Rows.Take(5).Select(r => (IReadOnlyList<string>)r.Cells).ToList(), suggested, targets));
     }
 
-    /// <summary>Spreadsheets hold names and email addresses, so those that nobody finished importing are not kept.</summary>
-    private static async Task RemoveUnfinished(AssetContext x, FileStorage storage, CancellationToken ct)
+    /// <summary>Spreadsheets hold names and email addresses, so they are not kept: neither those that nobody finished importing, nor those that could not be deleted after their import.</summary>
+    private static async Task RemoveLeftovers(AssetContext x, FileStorage storage, CancellationToken ct)
     {
         var before = x.Now - KeepUnfinished;
-        var unfinished = x.Db.ImportJobs.AsNoTracking().Where(j => j.Status == ImportStatus.Uploaded && j.CreatedAt < before);
+        var leftovers = x.Db.ImportJobs.AsNoTracking().Where(j => j.HasFile && (j.Status != ImportStatus.Uploaded || j.CreatedAt < before));
         // Each storage by itself, and in any order, so that neither a bucket that is gone nor one stubborn file holds up the rest.
-        foreach (var place in await unfinished.Select(j => j.StoredIn).Distinct().ToListAsync(ct))
-            foreach (var old in await unfinished.Where(j => j.StoredIn == place).OrderBy(_ => Guid.NewGuid()).Take(20).ToListAsync(ct))
+        foreach (var place in await leftovers.Select(j => j.StoredIn).Distinct().ToListAsync(ct))
+            foreach (var old in await leftovers.Where(j => j.StoredIn == place).OrderBy(_ => Guid.NewGuid()).Take(20).ToListAsync(ct))
             {
-                // The record goes only after its file, so what fails now is tried again next time.
-                if (!await RemoveFile(storage, old)) break;
+                // The record changes only after its file is gone, so what fails now is tried again next time.
+                if (!await RemoveFile(x, storage, old)) break;
                 // The status is checked again in case it is being imported right now.
                 await x.Db.ImportJobs.Where(j => j.Id == old.Id && j.Status == ImportStatus.Uploaded).ExecuteDeleteAsync(ct);
             }
     }
 
-    private static async Task<bool> RemoveFile(FileStorage storage, ImportJob job)
+    private static async Task<bool> RemoveFile(AssetContext x, FileStorage storage, ImportJob job)
     {
-        try { await (await storage.AtAsync(job.StoredIn, CancellationToken.None)).DeleteAsync(job.StorageKey, CancellationToken.None); return true; }
+        try { await (await storage.AtAsync(job.StoredIn, CancellationToken.None)).DeleteAsync(job.StorageKey, CancellationToken.None); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or StorageException) { return false; }
+        await x.Db.ImportJobs.Where(j => j.Id == job.Id && j.Status != ImportStatus.Uploaded).ExecuteUpdateAsync(s => s.SetProperty(j => j.HasFile, false), CancellationToken.None);
+        return true;
     }
 
     private static async Task<List<ImportJobDto>> List(AssetContext x, CancellationToken ct) =>
@@ -137,7 +139,7 @@ public static class ImportEndpoints
         x.Db.Audit(x.Current.OrganisationId, "imported", nameof(ImportJob), id, new { job.FileName, result.Created, result.Updated, Skipped = result.Invalid });
         await x.Db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await RemoveFile(storage, job); // never read again
+        await RemoveFile(x, storage, job); // never read again; if this fails, a later upload tries again
         return result with { Status = tracked.Status.ToString() };
     }
 
@@ -165,7 +167,7 @@ public static class ImportEndpoints
     {
         // It brings departments, people and places that everyone shares.
         x.Current.RequireWholeOrganisation();
-        var job = new ImportJob(x.Current.OrganisationId, "Standalone register", x.Current.Required.Id, x.Now, "");
+        var job = new ImportJob(x.Current.OrganisationId, "Standalone register", x.Current.Required.Id, x.Now, storedIn: null);
         x.Current.Source = job.AuditSource;
         await using var transaction = await x.Db.Database.BeginTransactionAsync(ct);
         var result = await importer.MoveAsync(register, await x.ScopeAsync(ct), x.Current.Can(Permissions.FieldsWrite), ct);
