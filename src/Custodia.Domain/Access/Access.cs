@@ -70,7 +70,21 @@ public sealed class Role : MutableEntity
         var wanted = permissions.Distinct().Order(StringComparer.Ordinal).ToList();
         if (wanted.Find(p => !Access.Permissions.All.Contains(p)) is { } unknown)
             throw new DomainException($"Unknown permission '{unknown}'.", "Permissions");
+        if (wanted.Count == 0) throw new DomainException("Choose at least one permission.", "Permissions");
         Permissions = wanted;
+    }
+
+    /// <summary>The roles that come with Custodia stay as documented. Copy one to change it.</summary>
+    public void RequireCustom()
+    {
+        if (IsBuiltIn) throw new DomainException("This role comes with Custodia, so it cannot be changed or deleted. Add a role of your own instead.");
+    }
+
+    public void Change(string name, IEnumerable<string> permissions)
+    {
+        RequireCustom();
+        Name = Guard.Required(name, "Role name", 100);
+        SetPermissions(permissions);
     }
 }
 

@@ -8,10 +8,20 @@ namespace Custodia.Infrastructure.Persistence;
 
 public static class Seeder
 {
-    /// <summary>Creates the organisation with its default statuses and roles. Does nothing on later runs.</summary>
+    /// <summary>Creates the organisation with its default statuses and roles. Later runs only give System Administrators any new permissions.</summary>
     public static async Task<Guid> SeedAsync(CustodiaDbContext db, string organisationName, CancellationToken ct)
     {
-        if (await db.Organisations.FirstOrDefaultAsync(ct) is { } existing) return existing.Id;
+        if (await db.Organisations.FirstOrDefaultAsync(ct) is { } existing)
+        {
+            // A new release may add permissions. Someone must hold them, because nobody can give more than they have.
+            var admin = await db.Roles.SingleOrDefaultAsync(r => r.OrganisationId == existing.Id && r.IsBuiltIn && r.Name == DefaultRoles.SystemAdministrator, ct);
+            if (admin is not null && !Permissions.All.SetEquals(admin.Permissions))
+            {
+                admin.SetPermissions(Permissions.All);
+                await db.SaveChangesAsync(ct);
+            }
+            return existing.Id;
+        }
 
         var organisation = new Organisation(organisationName);
         db.Add(organisation);
