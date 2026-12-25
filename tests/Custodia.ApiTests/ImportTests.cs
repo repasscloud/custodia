@@ -222,6 +222,26 @@ public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
     }
 
     [Fact]
+    public async Task Undo_compares_unique_values_as_they_are_written_today()
+    {
+        var input = new CustomFieldInput($"Zones {_p}", "MultiSelect", Options: ["A", "B", "C"], IsUnique: true);
+        var field = (await (await _admin.PostAsJsonAsync("/api/custom-fields", input, Ct)).Content.ReadFromJsonAsync<CustomFieldDto>(Ct))!;
+        var first = await Upload("Tag,Name,Category,Zones {p}\n{p}1,Gate,Things,A; B\n{p}2,Door,Things,\n{p}3,Lock,Things,\n");
+        await Run(first, "commit", Suggested(first));
+        var second = await Upload("Tag,Zones {p},Notes\n{p}1,C,\n{p}3,,New\n");
+        await Run(second, "commit", Suggested(second));
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/custom-fields/{field.Id}") { Content = JsonContent.Create(input with { Options = ["B", "A", "C"] }) };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{field.Version}\"");
+        (await _admin.SendAsync(request, Ct)).EnsureSuccessStatusCode();
+        var third = await Upload("Tag,Zones {p}\n{p}2,A; B\n"); // now saved as "B; A"
+        await Run(third, "commit", Suggested(third));
+
+        var undone = await Undo(second);
+        Assert.Equal((1, 1), (undone.Restored, undone.Skipped));
+        Assert.Contains("used by another asset", Assert.Single(undone.Problems).Message);
+    }
+
+    [Fact]
     public async Task Undo_does_not_empty_a_field_that_has_become_required()
     {
         var input = new CustomFieldInput($"Owner {_p}", "Text");

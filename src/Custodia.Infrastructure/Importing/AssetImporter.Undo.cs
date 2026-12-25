@@ -2,6 +2,7 @@ using System.Text.Json;
 using Custodia.Contracts;
 using Custodia.Domain.Assets;
 using Custodia.Domain.Common;
+using Custodia.Domain.CustomFields;
 using Custodia.Domain.Importing;
 using Custodia.Infrastructure.Assets;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,7 @@ public sealed partial class AssetImporter
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Undo needs a transaction.");
         var events = await db.AuditEvents.AsNoTracking().Where(e => e.Source == job.AuditSource && e.RecordType == nameof(Asset))
             .Select(e => new { e.RecordId, e.Action, e.At, e.ChangesJson }).ToListAsync(ct);
+        var definitions = await db.CustomFields.AsNoTracking().Where(f => f.IsActive).ToDictionaryAsync(f => f.Id, ct);
         int restored = 0, archived = 0, skipped = 0;
         var problems = new List<ImportUndoProblem>();
         void Skip(string? tag, string message)
@@ -60,7 +62,7 @@ public sealed partial class AssetImporter
                 var tag = asset.Tag;
                 try
                 {
-                    await PutBackAsync(asset, change.ChangesJson!, values[asset.Id].ToList(), scope, ct);
+                    await PutBackAsync(asset, change.ChangesJson!, values[asset.Id].ToList(), definitions, scope, ct);
                     restored++;
                     finished.Add(asset.Id);
                 }
@@ -77,7 +79,8 @@ public sealed partial class AssetImporter
         return new(restored, archived, skipped, problems);
     }
 
-    private async Task PutBackAsync(Asset a, string changesJson, List<Domain.CustomFields.CustomFieldValue> values, AssetScope scope, CancellationToken ct)
+    private async Task PutBackAsync(Asset a, string changesJson, List<CustomFieldValue> values,
+        Dictionary<Guid, CustomFieldDefinition> definitions, AssetScope scope, CancellationToken ct)
     {
         var before = JsonSerializer.Deserialize<Dictionary<string, JsonElement[]>>(changesJson)!.ToDictionary(c => c.Key, c => c.Value[0]);
         T Old<T>(string name, T current) => before.TryGetValue(name, out var value) ? value.Deserialize<T>()! : current;
@@ -96,9 +99,10 @@ public sealed partial class AssetImporter
         }
         foreach (var (id, text) in fields)
         {
-            var key = Guard.Normalise(text!);
+            // Written as it would be saved today: the choices of a field may have been put in another order since.
+            if (!definitions.TryGetValue(id, out var field) || UniqueKey(definitions, id, text) is not { } key) continue;
             if (await db.CustomFieldValues.AnyAsync(v => v.FieldId == id && v.UniqueKey == key && v.AssetId != a.Id, ct))
-                throw new DomainException($"'{text}' is now used by another asset.");
+                throw new DomainException($"{field.Name} '{text}' is now used by another asset.");
         }
 
         await writer.UpdateAsync(a, new AssetInput(
