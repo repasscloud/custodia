@@ -130,24 +130,22 @@ public static class ImportEndpoints
         return Results.File(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(), "text/csv", "import-problems.csv");
     }
 
-    /// <summary>
-    /// Archives assets an import created. Refused if any has changed since, or if the import also updated
-    /// assets, because those earlier values cannot be put back safely.
-    /// </summary>
-    private static async Task<IResult> Undo(Guid id, AssetContext x, CancellationToken ct)
+    /// <summary>With check, says what would happen and changes nothing.</summary>
+    private static async Task<ImportUndoResult> Undo(Guid id, AssetContext x, AssetImporter importer, CancellationToken ct, bool check = false)
     {
         await using var transaction = await x.Db.Database.BeginTransactionAsync(ct);
-        var job = await x.Db.ImportJobs.SingleOrDefaultAsync(j => j.Id == id, ct) ?? throw ApiException.NotFound("Import");
-        if (job.Updated > 0) throw new DomainException("This import also changed existing assets, so it cannot be undone automatically.");
+        var job = await x.Db.ImportJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id, ct) ?? throw ApiException.NotFound("Import");
         job.Undo();
-        var assets = await (await x.ScopeAsync(ct)).Apply(x.Db.Assets).Where(a => x.Db.AuditEvents.Any(e =>
-            e.Source == job.AuditSource && e.Action == "created" && e.RecordType == "Asset" && e.RecordId == a.Id)).ToListAsync(ct);
-        if (assets.Count != job.Created || assets.Exists(a => a.Version != 1))
-            throw new DomainException("Some imported assets have been changed since, so this import cannot be undone.");
-        foreach (var asset in assets) asset.Archive(x.Now);
-        x.Db.Audit(x.Current.OrganisationId, "import_undone", nameof(ImportJob), id);
+        var result = await importer.UndoAsync(job, await x.ScopeAsync(ct), ct);
+        if (result.Restored + result.Archived == 0)
+            throw new DomainException(result.Problems.Select(p => p.Message).Distinct().ToList() is [var only]
+                ? $"Nothing can be undone. {only}" : "Nothing can be undone, because these assets have been changed since.");
+        if (check) return result;
+        // Tracked and saved here, so of two people undoing at once only one succeeds.
+        (await x.Db.ImportJobs.SingleAsync(j => j.Id == id, ct)).Undo();
+        x.Db.Audit(x.Current.OrganisationId, "import_undone", nameof(ImportJob), id, new { result.Restored, result.Archived, result.Skipped });
         await x.Db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return Results.Ok(new { Archived = assets.Count });
+        return result;
     }
 }

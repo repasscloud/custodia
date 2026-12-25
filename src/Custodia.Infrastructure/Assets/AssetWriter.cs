@@ -37,6 +37,7 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
     private List<CustomFieldDefinition>? _definitions;
     private Dictionary<Guid, Guid?>? _categories;
     private readonly Dictionary<(Type, Guid), bool> _exists = [];
+    public DateTimeOffset Now => clock.GetUtcNow();
 
     public async Task<Asset> CreateAsync(AssetInput input, AssetScope scope, CancellationToken ct)
     {
