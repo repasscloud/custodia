@@ -93,3 +93,18 @@ test('rows of the last search cannot be chosen while a new search is loading', a
   answer();
   await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Choose IT-0001').disabled).toBe(false));
 });
+
+test('after a change, rows cannot be chosen until their new versions have arrived, even if reading them fails first', async () => {
+  render(<App />);
+  await userEvent.click(await screen.findByLabelText('Choose IT-0001'));
+  await userEvent.click(screen.getByText('Change them'));
+  await userEvent.selectOptions(screen.getByLabelText('Archive'), 'Archive');
+  const list = server.replies['GET /api/assets']!;
+  server.replies['GET /api/assets'] = () => ({ status: 500, body: { title: 'Busy.' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Change 1 asset' }));
+  await screen.findByRole('alert');
+  expect(screen.getByLabelText<HTMLInputElement>('Choose IT-0001').disabled).toBe(true);
+  server.replies['GET /api/assets'] = list;
+  await userEvent.click(screen.getByText('Try again'));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Choose IT-0001').disabled).toBe(false));
+});
