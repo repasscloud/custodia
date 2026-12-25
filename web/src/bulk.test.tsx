@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { App } from './App';
 import { asset, change, server } from './test-server';
 
@@ -78,4 +78,18 @@ test('people who may only look cannot choose assets', async () => {
   render(<App />);
   await screen.findByText('60 found');
   expect(screen.queryByLabelText('Choose IT-0001')).toBeNull();
+});
+
+test('rows of the last search cannot be chosen while a new search is loading', async () => {
+  render(<App />);
+  await screen.findByLabelText('Choose IT-0001');
+  let answer = () => {};
+  const wait = new Promise<void>((ok) => { answer = ok; });
+  const quick = globalThis.fetch;
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => { if (path.includes('search=dell')) await wait; return quick(path, init); });
+  await userEvent.type(screen.getByLabelText('Search'), 'dell');
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Choose all on this page').disabled).toBe(true));
+  expect(screen.getByLabelText<HTMLInputElement>('Choose IT-0001').disabled).toBe(true);
+  answer();
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Choose IT-0001').disabled).toBe(false));
 });
