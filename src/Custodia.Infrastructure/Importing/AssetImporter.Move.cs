@@ -30,7 +30,7 @@ public sealed partial class AssetImporter
         var suppliers = await MoveTreeAsync(from.Suppliers, "Supplier", n => new Supplier(organisation, n.Name), added, ct);
         var statuses = await MoveStatusesAsync(from, organisation, added, ct);
         var people = await MovePeopleAsync(from.People ?? [], organisation, departments, added, ct);
-        var (fields, unfinished) = await MoveFieldsAsync(from, organisation, categories, canAddFields, added, ct);
+        var (fields, required) = await MoveFieldsAsync(from, organisation, categories, canAddFields, added, ct);
         writer.ForgetCategories();
 
         var problems = new List<RegisterMoveProblem>();
@@ -87,10 +87,8 @@ public sealed partial class AssetImporter
             db.ChangeTracker.Clear();
         }
 
-        // Only now: values cannot be written to a field that is not in use, and older assets may lack one that became required later.
-        var later = unfinished.Select(f => f.Id).ToList();
-        foreach (var field in await db.CustomFields.Where(f => later.Contains(f.Id)).ToListAsync(ct))
-            (field.IsActive, field.IsRequired) = unfinished.Where(f => f.Id == field.Id).Select(f => (f.IsActive, f.IsRequired)).Single();
+        // Only now, because older assets may lack a value that became required later.
+        foreach (var field in await db.CustomFields.Where(f => required.Contains(f.Id)).ToListAsync(ct)) field.IsRequired = true;
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
         return new(null, moved, already, problems, added);
@@ -98,6 +96,21 @@ public sealed partial class AssetImporter
 
     private static Guid? Mapped(Dictionary<Guid, Guid> map, Guid? id, string label) =>
         id is not { } from ? null : map.TryGetValue(from, out var to) ? to : throw new DomainException($"Its {label} is missing from the register.");
+
+    /// <summary>The standalone app allows longer names for statuses and fields than the 100 characters here. A shortened name gets a number if it is taken.</summary>
+    private static string FreeName(string name, Func<string, bool> taken, string end = "")
+    {
+        string Cut(string tail)
+        {
+            var text = name.Trim();
+            var keep = Math.Min(text.Length, 100 - tail.Length);
+            if (keep < text.Length && char.IsHighSurrogate(text[keep - 1])) keep--; // never half an emoji
+            return text[..keep].TrimEnd() + tail;
+        }
+        var free = Cut(end is "" ? "" : $" ({end})");
+        for (var n = 2; taken(Guard.Normalise(free)); n++) free = Cut($" ({$"{end} {n}".Trim()})");
+        return free;
+    }
 
     /// <summary>Parents before children. A parent that is not in the list is left for the writer to refuse.</summary>
     private static List<List<T>> Levels<T>(IReadOnlyList<T> items, Func<T, Guid> id, Func<T, Guid?> parent)
@@ -164,7 +177,8 @@ public sealed partial class AssetImporter
         foreach (var status in (from.Statuses ?? []).Where(s => used.Contains(s.Id)))
         {
             if ((here.Find(s => s.Id == status.Id) ?? here.Find(s => s.NormalisedName == Guard.Normalise(status.Name ?? ""))) is { } match) { map[status.Id] = match.Id; continue; }
-            var made = new AssetStatus(organisation, status.Name!, AssetWriter.ParseEnum<StatusKind>(status.Kind, "Kind"), 100) { IsActive = status.IsActive };
+            var name = FreeName(Guard.Required(status.Name, "Status name", 200), n => here.Exists(s => s.NormalisedName == n));
+            var made = new AssetStatus(organisation, name, AssetWriter.ParseEnum<StatusKind>(status.Kind, "Kind"), 100) { IsActive = status.IsActive };
             made.KeepId(status.Id);
             db.Add(made);
             here.Add(made);
@@ -210,13 +224,13 @@ public sealed partial class AssetImporter
     }
 
     /// <summary>A field here is used only if it accepts every value the register's own field could hold. Otherwise the register's field is added beside it.</summary>
-    /// <returns>The fields, and those to take out of use or make required once the values are saved.</returns>
-    private async Task<(Dictionary<Guid, Guid> Map, List<MovedField> Unfinished)> MoveFieldsAsync(RegisterMove from, Guid organisation, Dictionary<Guid, Guid> categories, bool canAdd, List<string> added, CancellationToken ct)
+    /// <returns>The fields, and those to make required once the values are saved.</returns>
+    private async Task<(Dictionary<Guid, Guid> Map, List<Guid> Required)> MoveFieldsAsync(RegisterMove from, Guid organisation, Dictionary<Guid, Guid> categories, bool canAdd, List<string> added, CancellationToken ct)
     {
         var used = (from.Assets ?? []).SelectMany(a => a.Asset.Fields?.Keys ?? []).ToHashSet();
         var here = await db.CustomFields.AsNoTracking().ToListAsync(ct);
         var parents = await db.AssetCategories.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.ParentId, ct);
-        var (map, unfinished) = (new Dictionary<Guid, Guid>(), new List<MovedField>());
+        var (map, required) = (new Dictionary<Guid, Guid>(), new List<Guid>());
         var moving = (from.Fields ?? []).DistinctBy(f => f.Id).Where(f => f.IsActive || used.Contains(f.Id)).ToList();
         // An asset can have two fields with the same name, one of them from a category above. Each needs its own field here, or a value would be lost.
         var taken = here.Select(f => f.Id).Intersect(moving.Select(f => f.Id)).ToHashSet();
@@ -224,27 +238,27 @@ public sealed partial class AssetImporter
         {
             var category = Mapped(categories, field.CategoryId, "category");
             var type = AssetWriter.ParseEnum<CustomFieldType>(field.Type, "Type");
-            var name = Guard.Normalise(Guard.Required(field.Name, "Field name", 100));
-            bool Covers(CustomFieldDefinition f) => !taken.Contains(f.Id) && f.IsActive && f.Type == type && Guard.Normalise(f.Name) == name
+            var name = Guard.Normalise(Guard.Required(field.Name, "Field name", 200));
+            bool Covers(CustomFieldDefinition f) => !taken.Contains(f.Id) && f.IsActive && f.Type == type && Guard.Normalise(f.Name) == name && (field.IsUnique || !f.IsUnique)
                 && (f.CategoryId is not { } limit || (category is { } c && TreeQueries.SelfAndAncestors(parents, c).Contains(limit)))
                 && (field.Options ?? []).All(o => f.Options.Contains(o, StringComparer.OrdinalIgnoreCase));
             if ((here.Find(f => f.Id == field.Id) ?? here.Find(f => f.CategoryId == category && Covers(f)) ?? here.Find(Covers)) is { } match) { taken.Add(map[field.Id] = match.Id); continue; }
 
             if (!canAdd) throw new DomainException($"The custom field '{field.Name}' is not here, and your role cannot add it. Ask someone who can change custom fields.", "Fields");
-            var clash = here.Exists(f => Guard.Normalise(f.Name) == name);
-            var made = new CustomFieldDefinition(organisation, category, clash ? $"{field.Name.Trim()[..Math.Min(field.Name.Trim().Length, 90)]} (moved)" : field.Name, type,
+            bool Taken(string text) => here.Exists(f => Guard.Normalise(f.Name) == text);
+            var made = new CustomFieldDefinition(organisation, category, FreeName(field.Name, Taken, Taken(name) ? "moved" : ""), type,
                 field.Options?.DistinctBy(o => o?.Trim(), StringComparer.OrdinalIgnoreCase)) // standalone allows "Red" beside "red"
             {
-                IsUnique = field.IsUnique, IsSearchable = field.IsSearchable, IsFilterable = field.IsFilterable, SortOrder = field.SortOrder,
+                IsUnique = field.IsUnique, IsSearchable = field.IsSearchable, IsFilterable = field.IsFilterable, IsActive = field.IsActive, SortOrder = field.SortOrder,
             };
             made.KeepId(field.Id);
             db.Add(made);
             here.Add(made);
             taken.Add(map[field.Id] = made.Id);
-            if (!field.IsActive || field.IsRequired) unfinished.Add(field);
+            if (field.IsRequired) required.Add(made.Id);
             added.Add($"Custom field: {made.Name}");
         }
         await db.SaveChangesAsync(ct);
-        return (map, unfinished);
+        return (map, required);
     }
 }

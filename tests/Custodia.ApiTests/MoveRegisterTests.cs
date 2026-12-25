@@ -195,6 +195,55 @@ public sealed class MoveRegisterTests(ApiFixture api) : IClassFixture<ApiFixture
     }
 
     [Fact]
+    public async Task A_field_that_allows_repeats_does_not_use_one_here_that_does_not()
+    {
+        var one = Register();
+        await Move(one with { Fields = [one.Fields![0] with { IsUnique = true }] });
+        var two = Register();
+        var values = new Dictionary<Guid, string?> { [two.Fields![0].Id] = "8" };
+        var desk = two.Assets![1] with { Asset = two.Assets[1].Asset with { Tag = $"{_p}-5", Fields = values } };
+        var result = await Move(With(two, desk, desk with { Id = Guid.NewGuid(), Asset = desk.Asset with { Tag = $"{_p}-6" } }));
+        Assert.Equal((2, 0), (result.Moved, result.Problems.Count));
+        Assert.Equal([$"Custom field: {_p} RAM (moved)"], result.WillCreate);
+    }
+
+    [Fact]
+    public async Task An_asset_left_out_before_can_follow_with_a_value_in_a_field_no_longer_used()
+    {
+        var register = Register();
+        var old = register.Fields![0] with { IsActive = false };
+        var desk = register.Assets![1] with { Asset = register.Assets[1].Asset with { Fields = new Dictionary<Guid, string?> { [old.Id] = "8" } } };
+        var clash = desk with { Id = Guid.NewGuid() };
+        Assert.Equal(1, (await Move(With(register, desk, clash) with { Fields = [old], LeaveOutProblems = true })).Moved);
+        var result = await Move(With(register, desk, clash with { Asset = clash.Asset with { Tag = $"{_p}-7" } }) with { Fields = [old] });
+        Assert.Equal((1, 1, 0), (result.Moved, result.AlreadyHere, result.Problems.Count));
+        await using var db = api.Database.Open();
+        Assert.Equal("8", (await db.CustomFieldValues.SingleAsync(v => v.AssetId == clash.Id, Ct)).Display);
+        Assert.False((await db.CustomFields.SingleAsync(f => f.Id == old.Id, Ct)).IsActive);
+    }
+
+    [Fact]
+    public async Task Names_that_are_too_long_here_are_shortened_and_stay_apart()
+    {
+        var register = Register();
+        // The emoji is two characters, and the cut falls between them.
+        var name = $"{_p} ".PadRight(95, 'x') + string.Concat(Enumerable.Repeat("\U0001F4BB", 20));
+        MovedField a = new(Guid.NewGuid(), name + "a", "Text"), b = a with { Id = Guid.NewGuid(), Name = name + "b" };
+        MovedNode c = new(Guid.NewGuid(), name + "c", Kind: "Available"), d = c with { Id = Guid.NewGuid(), Name = name + "d" };
+        var desk = register.Assets![1];
+        desk = desk with { Asset = desk.Asset with { StatusId = c.Id, Fields = new Dictionary<Guid, string?> { [a.Id] = "1", [b.Id] = "2" } } };
+        var other = desk with { Id = Guid.NewGuid(), Asset = desk.Asset with { Tag = $"{_p}-8", StatusId = d.Id } };
+        register = With(register, desk, other) with { Fields = [a, b], Statuses = [c, d] };
+        Assert.Equal((2, 0), ((await Move(register)).Moved, (await Move(register)).WillCreate.Count));
+        await using var db = api.Database.Open();
+        Assert.Equal(["1", "2"], (await db.CustomFieldValues.Where(v => v.AssetId == desk.Id).Select(v => v.Display).ToListAsync(Ct)).Order(StringComparer.Ordinal));
+        var fields = await db.CustomFields.Where(f => f.Id == a.Id || f.Id == b.Id).Select(f => f.Name).ToListAsync(Ct);
+        var statuses = await db.AssetStatuses.Where(s => s.Id == c.Id || s.Id == d.Id).Select(s => s.Name).ToListAsync(Ct);
+        Assert.Equal((2, 2), (fields.Distinct().Count(), statuses.Distinct().Count()));
+        Assert.All(fields.Concat(statuses), n => Assert.True(n.StartsWith(_p) && n.Length <= 100 && !n.Contains('\uFFFD')));
+    }
+
+    [Fact]
     public async Task A_move_is_undone_like_an_import_and_photos_can_follow_it()
     {
         var register = Register();

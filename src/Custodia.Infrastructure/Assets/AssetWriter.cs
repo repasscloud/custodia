@@ -86,14 +86,14 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
 
     private async Task ApplyFields(Asset asset, IReadOnlyDictionary<Guid, string?>? inputs, List<CustomFieldValue> values, bool moved, CancellationToken ct)
     {
-        _definitions ??= await db.CustomFields.AsNoTracking().Where(f => f.IsActive).ToListAsync(ct);
+        _definitions ??= await db.CustomFields.AsNoTracking().ToListAsync(ct);
         _categories ??= await db.ParentsAsync<AssetCategory>(ct);
         var categories = TreeQueries.SelfAndAncestors(_categories, asset.CategoryId).ToHashSet();
-        var applicable = _definitions.Where(f => f.CategoryId is null || categories.Contains(f.CategoryId.Value)).ToDictionary(f => f.Id);
+        var applicable = _definitions.Where(f => f.IsActive && (f.CategoryId is null || categories.Contains(f.CategoryId.Value))).ToDictionary(f => f.Id);
 
         foreach (var (id, text) in inputs ?? new Dictionary<Guid, string?>())
         {
-            // An asset keeps its values when its category changes, so one that moves here can bring some from an earlier category.
+            // An asset keeps its values when its category changes, so one that moves here can bring some from an earlier category, or from a field no longer in use.
             if (!applicable.TryGetValue(id, out var field) && (!moved || (field = _definitions.Find(f => f.Id == id)) is null))
                 throw new DomainException("A custom field does not apply to this category.", $"Fields.{id}");
             var existing = values.Find(v => v.FieldId == id);
