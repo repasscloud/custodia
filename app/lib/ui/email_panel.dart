@@ -179,7 +179,7 @@ class EmailPanel extends StatelessWidget {
               ? 'Secret access key'
               : name == 'Mailgun' && api
               ? 'Domain sending key'
-              : name == 'SendGrid'
+              : name == 'SendGrid' || name == 'Resend'
               ? 'API key'
               : postmark
               ? (api ? 'Server API token' : 'Server API token, or the secret key')

@@ -170,6 +170,41 @@ public sealed class EmailApiTests
     public void A_stream_cannot_smuggle_in_another_header() =>
         Assert.Equal("Stream", Assert.Throws<DomainException>(() => Postmark("a\r\nBcc: x@example.com").Checked()).Field);
 
+    private static EmailSettings Resend() => new()
+    { Method = EmailMethod.Api, Provider = EmailProvider.Resend, Secret = Key, From = "Custodia <custodia@example.com>" };
+
+    [Fact]
+    public async Task Resend_needs_only_a_key_and_returns_its_message_id()
+    {
+        var provider = new Provider(HttpStatusCode.OK, """{"id":"49a3999c"}""");
+        Assert.Equal("49a3999c", await Send(Resend() with { Host = "evil.example.com" }, provider));
+        Assert.Equal(("https://api.resend.com/emails", $"Bearer {Key}"), (provider.Request.RequestUri!.AbsoluteUri, provider.Request.Headers.Authorization!.ToString()));
+        Assert.Equal("Custodia", provider.Request.Headers.UserAgent.ToString()); // it answers 403 without one
+        var sent = JsonDocument.Parse(provider.Body).RootElement;
+        Assert.Equal(2, sent.GetProperty("to").GetArrayLength());
+        Assert.Contains("ann@example.com", sent.GetProperty("to")[0].GetString());
+        Assert.Contains("custodia@example.com", sent.GetProperty("from").GetString());
+        Assert.Equal(("Überfällig", "Line one\nLine two"), (sent.GetProperty("subject").GetString(), sent.GetProperty("text").GetString()));
+
+        // Its mail server and user name are always the same, whatever is sent here.
+        var mail = (Resend() with { Method = EmailMethod.Smtp, Host = "evil.example.com", UserName = "someone" }).Checked();
+        Assert.Equal(("smtp.resend.com", "resend", Key), (mail.Host, mail.UserName, mail.Secret));
+    }
+
+    [Theory]
+    [InlineData(401, """{"statusCode":401,"name":"missing_api_key","message":"Missing API Key"}""", "refused the API key")]
+    [InlineData(400, """{"statusCode":400,"name":"validation_error","message":"API key is invalid"}""", "refused the API key")]
+    [InlineData(403, """{"statusCode":403,"name":"restricted_api_key","message":"API key is not active"}""", "refused the API key")]
+    [InlineData(403, """{"statusCode":403,"name":"validation_error","message":"The example.com domain is not verified."}""", "domain is verified in Resend")]
+    [InlineData(429, """{"statusCode":429,"name":"daily_quota_exceeded","message":"You have exceeded your daily email sending quota."}""", "limit is used up")]
+    [InlineData(429, """{"statusCode":429,"name":"rate_limit_exceeded","message":"Too many requests."}""", "limiting")]
+    [InlineData(422, """{"statusCode":422,"name":"invalid_attachment","message":"Bad file key-very-secret"}""", "refused the message (422). It said: Bad file (hidden)")]
+    [InlineData(500, """{"statusCode":500,"name":"application_error","message":"An unexpected error occurred."}""", "may still have been sent")]
+    [InlineData(503, "", "Try again later")]
+    [InlineData(200, "<html>a login page</html>", "refused the message (200)")]
+    public async Task Resend_problems_say_what_to_fix(int status, string body, string expected) =>
+        Assert.Contains(expected, await Problem(Resend(), new Provider((HttpStatusCode)status, body)));
+
     [Fact]
     public async Task A_provider_that_cannot_be_reached_or_does_not_answer_is_explained()
     {

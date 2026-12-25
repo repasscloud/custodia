@@ -42,6 +42,7 @@ public sealed class DeliveryTests
     {
         "Mailgun" => Base with { Provider = EmailProvider.Mailgun, Region = "US", Domain = "mg.example.com" },
         "SendGrid" => Base with { Provider = EmailProvider.SendGrid, Region = "Global" },
+        "Resend" => Base with { Provider = EmailProvider.Resend },
         "Postmark" => Base with { Provider = EmailProvider.Postmark },
         "AmazonSes" => Base with { Provider = EmailProvider.AmazonSes, Region = "us-east-1", UserName = "test-key-id" },
         _ => Base with { Provider = EmailProvider.Microsoft365, Method = EmailMethod.Microsoft365, TenantId = "contoso.example.com", ClientId = "11111111-2222-3333-4444-555555555555" },
@@ -70,6 +71,7 @@ public sealed class DeliveryTests
     [Theory]
     [InlineData("SendGrid", "personalizations.0.cc.0.email", "personalizations.0.bcc.0.email", "reply_to.email", "content.1.value", "attachments.0.content")]
     [InlineData("Postmark", "Cc", "Bcc", "ReplyTo", "HtmlBody", "Attachments.0.Content")]
+    [InlineData("Resend", "cc.0", "bcc.0", "reply_to", "html", "attachments.0.content")]
     [InlineData("AmazonSes", "Destination.CcAddresses.0", "Destination.BccAddresses.0", "ReplyToAddresses.0", "Content.Simple.Body.Html.Data", "Content.Simple.Attachments.0.RawContent")]
     [InlineData("Microsoft365", "message.ccRecipients.0.emailAddress.address", "message.bccRecipients.0.emailAddress.address", "message.replyTo.0.emailAddress.address", "message.body.content", "message.attachments.0.contentBytes")]
     public async Task Other_apis_get_every_part(string provider, string cc, string bcc, string replyTo, string html, string file)
@@ -101,7 +103,7 @@ public sealed class DeliveryTests
     {
         var route = EmailProviders.Find(provider, EmailMethod.Smtp)!;
         var plain = Base with { Provider = provider, Method = EmailMethod.Smtp, Secret = "p", UserName = "someone@example.com", Host = "mail.example.com", TenantId = "contoso.example.com", ClientId = "11111111-2222-3333-4444-555555555555" };
-        var (user, secret) = provider switch { EmailProvider.SendGrid => ("apikey", "p"), _ => ("someone@example.com", "p") };
+        var (user, secret) = provider switch { EmailProvider.SendGrid => ("apikey", "p"), EmailProvider.Resend => ("resend", "p"), _ => ("someone@example.com", "p") };
         foreach (var region in route.Regions ?? [new("", route.Host ?? "mail.example.com")])
             foreach (var port in route.Ports ?? [new(587, SecureSocketOptions.StartTls), new(465, SecureSocketOptions.SslOnConnect)])
             {

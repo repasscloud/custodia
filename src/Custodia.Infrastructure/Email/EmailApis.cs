@@ -22,6 +22,7 @@ public sealed class EmailApis(HttpClient http)
         EmailProvider.Mailgun => MailgunAsync(settings, mail, ct),
         EmailProvider.SendGrid => SendGridAsync(settings, mail, ct),
         EmailProvider.Postmark => PostmarkAsync(settings, mail, ct),
+        EmailProvider.Resend => ResendAsync(settings, mail, ct),
         EmailProvider.AmazonSes => AmazonAsync(settings, mail, ct),
         _ => throw new IntegrationException("Email is not set up."),
     };
@@ -122,6 +123,36 @@ public sealed class EmailApis(HttpClient http)
             (429, _) => "Postmark is limiting how much you send. Try again later.",
             ( >= 500, _) => Trouble("Postmark", (int)status),
             _ => $"Postmark refused the message ({(int)status}).{said}",
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
+    }
+
+    private async Task<string?> ResendAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
+    {
+        static IEnumerable<string>? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : list.Select(m => m.ToString());
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/emails")
+        {
+            Content = JsonContent.Create(new
+            {
+                from = mail.From.ToString(), to = List(mail.To), cc = List(mail.Cc), bcc = List(mail.Bcc), reply_to = mail.ReplyTo?.ToString(), subject = mail.Subject, text = mail.Text, html = mail.Html,
+                attachments = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { filename = f.Name, content = f.Content, content_type = f.ContentType }),
+            }, options: NoBlanks),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Secret);
+        request.Headers.UserAgent.ParseAdd("Custodia"); // refused without one
+        var (status, body, headers) = await Exchange("Resend", request, ct);
+        if (status == HttpStatusCode.OK && Text(body, "id") is { } id) return id;
+        var (name, words) = (Text(body, "name"), Text(body, "message"));
+        var said = Said(words, settings);
+        throw new IntegrationException(((int)status, name) switch
+        {
+            // A bad key has been documented as 400, 401 and 403, so its words decide.
+            (401, _) or (_, "missing_api_key" or "restricted_api_key" or "suspended_api_key" or "invalid_permission") => $"Resend refused the API key. Use an active key with sending access.{said}",
+            _ when words?.Contains("API key is invalid", StringComparison.OrdinalIgnoreCase) == true => $"Resend refused the API key. Use an active key with sending access.{said}",
+            (403, _) => $"Resend did not allow this. Check that the sender's domain is verified in Resend, and that the key may send from it.{said}",
+            (_, "daily_quota_exceeded" or "monthly_quota_exceeded") => $"Your Resend plan's sending limit is used up.{said}",
+            (429, _) => "Resend is limiting how much you send. Try again later.",
+            ( >= 500, _) => Trouble("Resend", (int)status),
+            _ => $"Resend refused the message ({(int)status}).{said}",
         }, null, Delivery.Of((int)status), Delivery.Wait(headers));
     }
 
