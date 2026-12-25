@@ -205,6 +205,36 @@ public sealed class EmailApiTests
     public async Task Resend_problems_say_what_to_fix(int status, string body, string expected) =>
         Assert.Contains(expected, await Problem(Resend(), new Provider((HttpStatusCode)status, body)));
 
+    private static EmailSettings Brevo() => new()
+    { Method = EmailMethod.Api, Provider = EmailProvider.Brevo, Secret = Key, From = $"{new string('N', 80)} <custodia@example.com>" };
+
+    [Fact]
+    public async Task Brevo_needs_only_a_key_and_returns_its_message_id()
+    {
+        var provider = new Provider(HttpStatusCode.Created, """{"messageId":"<2026@smtp-relay.mailin.fr>"}""");
+        Assert.Equal("<2026@smtp-relay.mailin.fr>", await Send(Brevo() with { Host = "evil.example.com" }, provider));
+        Assert.Equal(("https://api.brevo.com/v3/smtp/email", Key), (provider.Request.RequestUri!.AbsoluteUri, provider.Request.Headers.GetValues("api-key").Single()));
+        var sent = JsonDocument.Parse(provider.Body).RootElement;
+        Assert.Equal(2, sent.GetProperty("to").GetArrayLength());
+        Assert.Equal(("custodia@example.com", 70), (sent.GetProperty("sender").GetProperty("email").GetString(), sent.GetProperty("sender").GetProperty("name").GetString()!.Length)); // longer names are refused
+        Assert.Equal(("Überfällig", "Line one\nLine two"), (sent.GetProperty("subject").GetString(), sent.GetProperty("textContent").GetString()));
+        var mail = (Brevo() with { Method = EmailMethod.Smtp, Host = "evil.example.com", UserName = "someone" }).Checked();
+        Assert.Equal(("smtp-relay.brevo.com", "someone"), (mail.Host, mail.UserName));
+    }
+
+    [Theory]
+    [InlineData(400, """{"code":"invalid_parameter","message":"Sender not valid key-very-secret"}""", "verified there. It said: Sender not valid (hidden)")]
+    [InlineData(400, """{"code":"not_enough_credits","message":"Not enough credits"}""", "limit is used up")]
+    [InlineData(402, "", "limit is used up")]
+    [InlineData(401, """{"code":"unauthorized","message":"Key not found"}""", "not an SMTP key")]
+    [InlineData(403, "", "may send transactional email")]
+    [InlineData(429, "", "limiting")]
+    [InlineData(500, "", "may still have been sent")]
+    [InlineData(503, "", "Try again later")]
+    [InlineData(200, "<html>a login page</html>", "refused the message (200)")]
+    public async Task Brevo_problems_say_what_to_fix(int status, string body, string expected) =>
+        Assert.Contains(expected, await Problem(Brevo(), new Provider((HttpStatusCode)status, body)));
+
     private static EmailSettings Smtp2Go(string region = "Global") => new()
     { Method = EmailMethod.Api, Provider = EmailProvider.Smtp2Go, Region = region, Secret = Key, From = "Custodia <custodia@example.com>" };
 

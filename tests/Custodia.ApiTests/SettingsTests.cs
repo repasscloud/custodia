@@ -108,7 +108,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     public async Task Every_listed_provider_and_method_can_be_saved_and_nothing_else()
     {
         var providers = (await Get()).EmailProviders;
-        Assert.Equal(["Mailgun", "SendGrid", "AmazonSes", "Postmark", "Resend", "Smtp2Go", "Microsoft365", "Custom"], providers.Select(p => p.Provider));
+        Assert.Equal(["Mailgun", "SendGrid", "AmazonSes", "Postmark", "Resend", "Smtp2Go", "Brevo", "Microsoft365", "Custom"], providers.Select(p => p.Provider));
         var version = 0;
         foreach (var provider in providers)
             foreach (var method in new[] { "Smtp", "Api", "Microsoft365" })
@@ -149,6 +149,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     [InlineData("smtp.postmarkapp.com", "Postmark")]
     [InlineData("smtp.resend.com", "Resend")]
     [InlineData("mail-au.smtp2go.com", "Smtp2Go")]
+    [InlineData("smtp-relay.brevo.com", "Brevo")]
     [InlineData("email-smtp.evil.example.com", "Custom")]
     [InlineData("smtp.mailgun.org.example.com", "Custom")]
     public async Task Settings_from_before_providers_keep_working(string host, string provider)

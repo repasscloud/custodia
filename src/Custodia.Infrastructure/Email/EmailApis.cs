@@ -24,6 +24,7 @@ public sealed class EmailApis(HttpClient http)
         EmailProvider.Postmark => PostmarkAsync(settings, mail, ct),
         EmailProvider.Resend => ResendAsync(settings, mail, ct),
         EmailProvider.Smtp2Go => Smtp2GoAsync(settings, mail, ct),
+        EmailProvider.Brevo => BrevoAsync(settings, mail, ct),
         EmailProvider.AmazonSes => AmazonAsync(settings, mail, ct),
         _ => throw new IntegrationException("Email is not set up."),
     };
@@ -154,6 +155,35 @@ public sealed class EmailApis(HttpClient http)
             (429, _) => "Resend is limiting how much you send. Try again later.",
             ( >= 500, _) => Trouble("Resend", (int)status),
             _ => $"Resend refused the message ({(int)status}).{said}",
+        }, null, Delivery.Of((int)status), Delivery.Wait(headers));
+    }
+
+    private async Task<string?> BrevoAsync(EmailSettings settings, Outgoing mail, CancellationToken ct)
+    {
+        // It refuses names longer than 70 characters, and an empty one.
+        static object Person(MailboxAddress m) => new { email = m.Address, name = string.IsNullOrWhiteSpace(m.Name) ? null : m.Name.Length <= 70 ? m.Name : m.Name[..(char.IsHighSurrogate(m.Name[69]) ? 69 : 70)] };
+        static IEnumerable<object>? List(IReadOnlyList<MailboxAddress> list) => list.Count == 0 ? null : list.Select(Person);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{settings.Host}/v3/smtp/email")
+        {
+            Content = JsonContent.Create(new
+            {
+                sender = Person(mail.From), to = List(mail.To), cc = List(mail.Cc), bcc = List(mail.Bcc), replyTo = mail.ReplyTo is null ? null : Person(mail.ReplyTo),
+                subject = mail.Subject, textContent = mail.Text, htmlContent = mail.Html,
+                attachment = mail.Attachments.Count == 0 ? null : mail.Attachments.Select(f => new { name = f.Name, content = f.Content }),
+            }, options: NoBlanks),
+        };
+        request.Headers.Add("api-key", settings.Secret);
+        var (status, body, headers) = await Exchange("Brevo", request, ct);
+        if ((int)status is >= 200 and < 300 && Text(body, "messageId") is { } id) return id;
+        var said = Said(Text(body, "message"), settings);
+        throw new IntegrationException(((int)status, Text(body, "code")) switch
+        {
+            (402, _) or (_, "not_enough_credits") => $"Your Brevo plan's sending limit is used up.{said}",
+            (401, _) => $"Brevo refused the API key. Use an API key, not an SMTP key. If the key is right, allow this server's address under Authorized IPs in Brevo.{said}",
+            (403, _) => $"Brevo did not allow this. Check that your Brevo account may send transactional email.{said}",
+            (429, _) => "Brevo is limiting how much you send. Try again later.",
+            ( >= 500, _) => Trouble("Brevo", (int)status),
+            _ => $"Brevo refused the message ({(int)status}). Check that the sender's domain or address is verified there.{said}",
         }, null, Delivery.Of((int)status), Delivery.Wait(headers));
     }
 

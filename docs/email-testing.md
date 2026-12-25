@@ -37,5 +37,6 @@ For developers. Automatic tests cover every service and way of sending, but they
 | Postmark | Not yet | Not yet |
 | Resend | Not yet | Not yet |
 | SMTP2GO | Not yet | Not yet |
+| Brevo | Not yet | Not yet |
 | Microsoft 365 | Not yet | Not yet |
 | Another mail server | Does not apply | Mailpit in a container, encrypted and with a password |
