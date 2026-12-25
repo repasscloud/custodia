@@ -21,6 +21,8 @@ No version has been released yet, so this is everything so far.
 - **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
 
+- **A separate database account for the API,** which can read and change data but not the tables or the history. The migrator sets its rights after every upgrade. [How to set it up](docs/deployment.md#database-accounts). (#12)
+
 ### Changed
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
 - A daily email is tried again only when it certainly was not sent. (#105)

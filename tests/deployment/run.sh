@@ -5,13 +5,14 @@
 # Needs Docker, openssl and Python 3. SMB also needs a Docker host whose kernel supports cifs, as Docker Desktop and most Linux systems do.
 set -euo pipefail
 cd "$(dirname "$0")"
-export DATABASE=$1 STORAGE=$2 PORT=${PORT:-8090} WORK PASSWORD COMPOSE_PROJECT_NAME
+export DATABASE=$1 STORAGE=$2 PORT=${PORT:-8090} WORK PASSWORD APP_PASSWORD COMPOSE_PROJECT_NAME
 COMPOSE_PROJECT_NAME=custodia-test-$(tr '[:upper:]' '[:lower:]' <<< "$1-$2")
 PASSWORD=Aa1-$(openssl rand -hex 12)
+APP_PASSWORD=Aa1-$(openssl rand -hex 12)
 WORK=$(mktemp -d)
 case $DATABASE in
-  PostgreSQL) export CONNECTION="Host=postgresql;Database=custodia;Username=custodia;Password=$PASSWORD" ;;
-  SqlServer) export CONNECTION="Server=sqlserver;Database=custodia;User Id=sa;Password=$PASSWORD;TrustServerCertificate=True" ;;
+  PostgreSQL) export CONNECTION="Host=postgresql;Database=custodia;Username=custodia;Password=$PASSWORD" APP_CONNECTION="Host=postgresql;Database=custodia;Username=custodia_app;Password=$APP_PASSWORD" ;;
+  SqlServer) export CONNECTION="Server=sqlserver;Database=custodia;User Id=sa;Password=$PASSWORD;TrustServerCertificate=True" APP_CONNECTION="Server=sqlserver;Database=custodia;User Id=custodia_app;Password=$APP_PASSWORD;TrustServerCertificate=True" ;;
   *) echo "The database must be PostgreSQL or SqlServer" >&2; exit 2 ;;
 esac
 files=(-f compose.yaml)
@@ -42,6 +43,9 @@ docker build --quiet --build-arg DEMO=true -f ../../deploy/Dockerfile -t custodi
 database=$(tr '[:upper:]' '[:lower:]' <<< "$DATABASE")
 storage=$(tr '[:upper:]' '[:lower:]' <<< "$STORAGE")
 if [ "$STORAGE" = SMB ]; then compose up --detach --build --wait "$database" "$storage" mail; else compose up --detach "$storage"; compose up --detach --wait "$database" mail; fi
+if [ "$DATABASE" = SqlServer ]; then # PostgreSQL makes the account itself, with the script customers use
+  compose exec -T sqlserver sh -c '/opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "$0"' "CREATE LOGIN custodia_app WITH PASSWORD = '$APP_PASSWORD'"
+fi
 compose run --rm migrate
 CUSTODIA_PASSWORD=$(compose run --rm seed | sed -n 's/.*password: *//p' | tr -d '\r ')
 export CUSTODIA_PASSWORD

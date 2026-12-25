@@ -2,7 +2,7 @@
 # Everything here is throwaway, and the password is made up for each run. Only the API is published, and only to this computer.
 x-custodia: &custodia
   image: custodia-deployment-test:local
-  environment:
+  environment: &environment
     Database__Provider: ${DATABASE}
     Database__ConnectionString: ${CONNECTION}
     Organisation__Name: Deployment test
@@ -12,7 +12,8 @@ services:
   postgresql:
     image: postgres:18-alpine
     profiles: [PostgreSQL]
-    environment: { POSTGRES_DB: custodia, POSTGRES_USER: custodia, POSTGRES_PASSWORD: '${PASSWORD}' }
+    environment: { POSTGRES_DB: custodia, POSTGRES_USER: custodia, POSTGRES_PASSWORD: '${PASSWORD}', DATABASE_APP_PASSWORD: '${APP_PASSWORD}' }
+    volumes: ['../../deploy/examples/database:/docker-entrypoint-initdb.d:ro']
     healthcheck: { test: ['CMD-SHELL', 'pg_isready -U custodia -d custodia -h 127.0.0.1'], interval: 2s, timeout: 3s, retries: 60 }
     networks: [test]
   sqlserver:
@@ -57,6 +58,7 @@ services:
   migrate:
     <<: *custodia
     command: ['migrator/Custodia.Migrator.dll']
+    environment: { <<: *environment, Database__AppAccount: custodia_app }
     healthcheck: { disable: true }
     volumes: ['${WORK}/certs/ca.pem:/config/ca.pem:ro']
   seed:
@@ -66,6 +68,7 @@ services:
     volumes: ['${WORK}/certs/ca.pem:/config/ca.pem:ro']
   api:
     <<: *custodia
+    environment: { <<: *environment, Database__ConnectionString: '${APP_CONNECTION}' }
     ports: ['127.0.0.1:${PORT:-8090}:8080']
     volumes: ['data:/data', '${WORK}/certs/ca.pem:/config/ca.pem:ro', '../../deploy/demo/demo-licence.json:/config/licence.json:ro']
 networks: { test: {} }

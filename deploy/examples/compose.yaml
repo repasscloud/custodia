@@ -15,7 +15,6 @@ x-custodia: &custodia
   env_file: [.env]
   environment: &environment
     Database__Provider: PostgreSQL
-    Database__ConnectionString: Host=db;Database=custodia;Username=custodia
     Organisation__Name: ${ORGANISATION_NAME:?set ORGANISATION_NAME}
 services:
   db:
@@ -23,7 +22,7 @@ services:
     restart: unless-stopped
     env_file: [.env]
     environment: { POSTGRES_DB: custodia, POSTGRES_USER: custodia }
-    volumes: ['./data/database:/var/lib/postgresql']
+    volumes: ['./data/database:/var/lib/postgresql', './database:/docker-entrypoint-initdb.d:ro']
     healthcheck: { test: ['CMD-SHELL', 'pg_isready -U custodia -d custodia'], interval: 5s, timeout: 3s, retries: 20 }
   migrate:
     <<: *custodia
@@ -31,11 +30,21 @@ services:
     profiles: [tools]
     restart: 'no'
     command: ['migrator/Custodia.Migrator.dll']
+    environment:
+      <<: *environment
+      Database__ConnectionString: Host=db;Database=custodia;Username=custodia
+      Database__AppAccount: custodia_app
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
     healthcheck: { disable: true }
     depends_on: { db: { condition: service_healthy } }
   api:
     <<: *custodia
     ports: ['127.0.0.1:8080:8080']
+    environment:
+      <<: *environment
+      Database__ConnectionString: Host=db;Database=custodia;Username=custodia_app
+      PGPASSWORD: ${DATABASE_APP_PASSWORD:?set DATABASE_APP_PASSWORD}
+      POSTGRES_PASSWORD: '' # .env holds the owner's password, which the API must not have
     # The container runs as user 1654, which must be able to write to ./data/files, ./data/reports and ./data/keys.
     # ./data/keys holds the key for passwords saved in the app. Back it up, but not beside the database backup.
     volumes: ['./config:/config:ro', './data/files:/data/files', './data/reports:/data/reports', './data/keys:/data/keys']

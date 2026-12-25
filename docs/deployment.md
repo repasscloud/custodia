@@ -30,18 +30,28 @@
 ## Migrator (implemented)
 `Custodia.Migrator` applies migrations and seeds the default statuses and roles. `Custodia.Migrator status` reports without changing anything.
 
-Settings: `Database__Provider` (`PostgreSQL` or `SqlServer`), `Database__ConnectionString`, `Organisation__Name` (first run only).
+Settings: `Database__Provider` (`PostgreSQL` or `SqlServer`), `Database__ConnectionString`, `Organisation__Name` (first run only), and `Database__AppAccount`, the [API's own account](#database-accounts).
 
 Exit codes: 0 up to date, 1 failed, 2 database is newer than this release, 3 migrations pending (`status` only). Take a backup first.
 
 First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASSWORD`, then run `Custodia.Migrator create-admin <user name>`. It works only while no System Administrator exists.
+
+## Database accounts
+Use two accounts. The one that **owns the database** is for the migrator only. The **API's account** can read and change data, but cannot change tables. It can add to the history and never change or delete it, so a stolen API password cannot rewrite what happened.
+
+Set `Database__AppAccount` for the migrator. After every upgrade it gives that account exactly the rights that release needs. It stops if the account is missing, or is an owner or administrator. `deploy/examples` does all of this for you. With your own database, create the account first:
+
+- **PostgreSQL:** `CREATE ROLE custodia_app LOGIN PASSWORD '...';`
+- **SQL Server:** `CREATE LOGIN custodia_app WITH PASSWORD = '...';` The migrator adds it to the database. Do not give it any database role.
+
+Then use the owner in the migrator's connection string, and `custodia_app` in the API's. Without `Database__AppAccount` nothing changes, and one account can do both jobs. The first PostgreSQL versions to stop every account from creating tables are 15 and later. On a database made by an older one, also run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;`.
 
 ## Docker (implemented)
 - **Try it:** `docker compose -f deploy/demo/compose.yaml up --build --wait`, then use `http://localhost:8080`. Accounts: `admin`, `manager`, `stocktake` and `viewer`. Their password is generated on first start: `docker compose -f deploy/demo/compose.yaml logs seed`. Demo builds only.
 - **Deploy it:** `deploy/examples` has a Compose file and settings template. It keeps the database, files, reports and configuration in folders you own, and runs migrations only when you ask.
 - **Back up and restore:** follow [these steps](backup.md).
 - **Upgrade:** [back up](backup.md) first, change `CUSTODIA_IMAGE`, run the `migrate` service, then `docker compose up -d`. To go back, restore the backup with the previous image tag.
-- **SQL Server or an existing database:** remove the `db` service and set `Database__Provider` and `Database__ConnectionString`.
+- **SQL Server or an existing database:** remove the `db` service, set `Database__Provider`, and set `Database__ConnectionString` for the [two accounts](#database-accounts).
 - **If the server cannot start,** for example because of a wrong setting, the container stops with an error code and `docker compose logs api` gives the reason. With `restart: unless-stopped`, Docker keeps trying.
 - **Seats:** `Seats__HeartbeatTimeoutMinutes` (5, allowed 2 to 30) and `Seats__IdleTimeoutMinutes` (30, allowed 5 to 240).
 

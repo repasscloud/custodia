@@ -115,6 +115,13 @@ if STORAGE == "S3":
         time.sleep(1)
     check("photos return with the storage", readable(photo))
 
+def as_api(text):
+    """Runs SQL with the API's own account and returns what the database says, refusals included."""
+    tool = ('PGPASSWORD="$1" psql -h 127.0.0.1 -U custodia_app -d custodia -Atc "$0"' if DATABASE == "PostgreSQL" else
+            '/opt/mssql-tools18/bin/sqlcmd -C -I -S localhost -d custodia -U custodia_app -P "$1" -Q "$0"')
+    return compose("exec", "-T", db, "sh", "-c", f"{tool} 2>&1 || true", text, os.environ["APP_PASSWORD"])
+
+
 # Backup and restore, with the commands from docs/backup.md.
 DATABASE = os.environ["DATABASE"]
 db = DATABASE.lower()
@@ -131,6 +138,9 @@ def email_works():
     return call("POST", "/api/settings/email/test", {"to": "someone@example.com"})
 
 
+said = as_api('SELECT "Name" FROM "Organisations"'); check("the API's database account can read", "Deployment test" in said, said)
+for text in ('DELETE FROM "AuditEvents"', 'DROP TABLE "Loans"', 'CREATE TABLE "Extra" (id int)'):
+    said = as_api(text); check(f"but not run {text}", "denied" in said or "must be owner" in said or "do not have permission" in said, said)
 before, picture = call("GET", "/api/assets?pageSize=1")[1]["total"], content(photo)[1]
 compose("stop", "api")
 code = json.loads(subprocess.run(["docker", "inspect", "--format", "{{json .State.ExitCode}}", compose("ps", "--all", "--quiet", "api").strip()], check=True, capture_output=True).stdout)
@@ -161,6 +171,8 @@ else:
     check("the new database is empty", "nothing here" in sql("IF DB_ID('custodia') IS NULL PRINT 'nothing here'"))
     compose("exec", "-T", db, "sh", "-c", f"cat > {BAK}", data=dump)
     sql(f"RESTORE DATABASE custodia FROM DISK = '{BAK}' WITH CHECKSUM")
+    sql(f"CREATE LOGIN custodia_app WITH PASSWORD = '{os.environ['APP_PASSWORD']}'")
+    compose("run", "--rm", "migrate") # connects the restored database user to the new login
 in_data("-xf", "-", "-C", "/data", data=files)
 compose("run", "--rm", "migrate", "migrator/Custodia.Migrator.dll", "status") # fails unless the database is complete and up to date
 compose("up", "--detach", "--wait", "api")

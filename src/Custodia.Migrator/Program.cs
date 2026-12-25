@@ -52,6 +52,11 @@ try
 
     await db.Database.MigrateAsync();
     await Seeder.SeedAsync(db, builder.Configuration["Organisation:Name"] ?? "My organisation", default);
+    if (builder.Configuration["Database:AppAccount"] is { Length: > 0 } account)
+    {
+        await AppAccount.GrantAsync(db, account, default);
+        log.LogInformation("The API's account {Account} can read and change data, but not the schema or the history.", account);
+    }
     log.LogInformation("Database is up to date.");
     return 0;
 }

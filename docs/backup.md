@@ -45,10 +45,10 @@ docker compose up -d --wait api
 ```
 
 - Do not run `migrate` or `create-admin` before restoring: the database must be empty.
-- **SQL Server:** in place of `pg_restore`, run `RESTORE DATABASE custodia FROM DISK = '<path>' WITH CHECKSUM`. On another server, connect the database user to its login again.
+- **SQL Server:** in place of `pg_restore`, run `RESTORE DATABASE custodia FROM DISK = '<path>' WITH CHECKSUM`. On another server, first `CREATE LOGIN custodia_app` again. After restoring, run `migrate` once, which connects the database user to it.
 - `status` must list no pending migrations and finish with [exit code](deployment.md#migrator-implemented) 0. Anything else means that the restore is incomplete or this is a different release.
 
 Then sign in, open an asset with a photo, and send a test email from **Server settings**. Anything done after the backup is gone, so count assets that moved since then.
 
 ## What is tested
-Every change to the image runs this in containers: back up, carry on working, destroy the server, restore, and compare. It covers PostgreSQL with a network share, and SQL Server with S3. It also checks what happens without the key. See [the script](../tests/deployment/check.py). Large databases, SQL Server logins on another server, and restoring a bucket are not tested.
+Every change to the image runs this in containers: back up, carry on working, destroy the server, restore, and compare. It covers PostgreSQL with a network share, and SQL Server with S3. It also checks what happens without the key. See [the script](../tests/deployment/check.py). Large databases and restoring a bucket are not tested.
