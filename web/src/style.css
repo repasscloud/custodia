@@ -66,3 +66,4 @@ td.photo img { width: 2rem; height: 2rem; object-fit: cover; border-radius: 3px;
 .form .full { grid-column: 1 / -1; }
 .steps { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; padding: 0; margin: 0 0 1rem; color: var(--quiet); }
 .steps [aria-current] { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: .3rem; }
+fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
