@@ -1,0 +1,11 @@
+# HTTPS for Custodia. Used by https.yaml, and tested with every change to the server's image.
+{$CUSTODIA_HOST} {
+	# Empty: Caddy gets a free public certificate and renews it. Or your own: CUSTODIA_TLS=tls /certs/custodia.pem /certs/custodia.key
+	{$CUSTODIA_TLS}
+	header Strict-Transport-Security "max-age=31536000"
+	# Photos, documents and spreadsheets are at most 20 MB.
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy api:8080
+}

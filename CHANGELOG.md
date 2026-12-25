@@ -19,17 +19,32 @@ No version has been released yet, so this is everything so far.
 - **Access:** roles and permissions, concurrent seats with an offline licence check, single sign-on with groups mapped to roles, and importing people from Entra ID. (#45, #47, #77, #78)
 - **Server settings** for email and storage in the app, each with a test and encrypted passwords. (#76)
 - **File storage** in a server folder, a mounted network share, or S3 and compatible services. (#75)
-- **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
+- **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Resend, Microsoft 365 or another mail server. (#90, #93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
+- **Guides** for installing a server with HTTPS and for looking after it, with a tested Caddy example. (#38)
+- **Sample organisations:** the demo can also be a university or a construction company. (#39)
+- **A way back in** when no administrator can sign in: `Custodia.Migrator reset-password`, run on the server. (#18)
+- **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
+- **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
+- **Web app:** plan maintenance, report repairs, and record finished work. (#31)
+- **Web app:** import a spreadsheet with a check before anything is saved, use saved layouts, and undo an import. (#31)
+- **Web app:** manage users, roles and seats, and change your own password. Signing out returns to the start page. (#31)
+- **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 
 - **A separate database account for the API,** which can read and change data but not the tables or the history. The migrator sets its rights after every upgrade. [How to set it up](docs/deployment.md#database-accounts). (#12)
 
 ### Changed
+- Uploaded spreadsheets are deleted once imported, or after 7 days if they never were. They used to be kept. (#33)
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
 - A daily email is tried again only when it certainly was not sent. (#105)
 - An email password is refused if the connection is not encrypted, and `Reminders__Security` no longer accepts `Auto` or `StartTlsWhenAvailable`. (#94)
+- **The Docker image is about a quarter of the size:** 0.5 GB instead of 2 GB. (#5)
+- Nobody can give a user or role more than they have themselves, or reset the password of someone who can do more. (#34)
+- At least one active user with a password must be a System Administrator for the whole organisation. Before, managing users was enough. (#34)
+- The example deployment limits the number of processes, and its database container cannot gain privileges. (#34)
 
 ### Fixed
+- **Sign-in limit behind a reverse proxy:** it counted everyone together, so 20 sign-ins a minute could shut out the rest. The example deployment now counts each address. In your own Compose file, add `ASPNETCORE_FORWARDEDHEADERS_ENABLED: 'true'`, [if only the proxy can reach Custodia](docs/deployment.md#https). (#38)
 - The Docker container stops when the server crashes, instead of hanging at full CPU. (#109)
 - Files for Amazon S3 always go to Amazon, even if the server has `AWS_ENDPOINT_URL` or an `endpoint_url` in its AWS profile. [Check this before upgrading](docs/deployment.md#file-storage). (#107)
 - The app no longer shows or returns the Postmark token. (#99)

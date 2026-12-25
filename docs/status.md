@@ -1,6 +1,6 @@
 # Status
 
-As of 2026-12-24, on the `dev` branch. Not ready for sale: see [Before the first customer](#before-the-first-customer).
+As of 2026-12-25, on the `dev` branch. Not ready for sale: see [Before the first customer](#before-the-first-customer).
 
 ## Try it
 Needs only Docker.
@@ -10,22 +10,26 @@ docker compose -f deploy/demo/compose.yaml up --build --wait
 docker compose -f deploy/demo/compose.yaml logs seed   # shows the user names and password
 ```
 
+The sample is an office. For a university or a construction company, put `CUSTODIA_SAMPLE=university` or `CUSTODIA_SAMPLE=construction` before the first command.
+
 Open <http://localhost:8080>, or run the desktop app and connect to `http://localhost:8080`. The app is in `app/`: `flutter run -d macos`.
 
 ## What works
 
 | Area | State |
 | --- | --- |
-| Asset register, statuses, custom fields, people, locations, history, bulk edit | API, desktop and mobile; search, view and edit on the web |
-| Sign-in, roles, department limits, concurrent seats | API; managed in the desktop app |
-| CSV and Excel import with preview, errors and undo | API and app |
+| Asset register, statuses, custom fields, history, bulk edit | API, desktop, mobile and web |
+| People, locations, departments, categories and suppliers | API, apps and web |
+| Sign-in, built-in and custom roles, department limits, concurrent seats | API, desktop app and web |
+| CSV and Excel import with preview, errors and undo | API, app and web |
 | Customer-written reports, 9 included; Excel, CSV, PDF | API, app and web |
 | Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |
 | Stocktakes, reminders, daily email | API and app |
-| Loans, checklists, kits and maintenance as searchable, filtered tables | API and app |
+| Loans, checklists and kits as searchable, filtered tables | API and app |
+| Maintenance plans and work | API, apps and web |
 | Single sign-on with OpenID Connect, with groups mapped to roles | API, desktop, mobile and web |
 | People imported from Entra ID groups, with a preview and an optional nightly run | API and app |
-| Email through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server | API and app |
+| Email through Mailgun, SendGrid, Amazon SES, Postmark, Resend, Microsoft 365 or another mail server | API and app |
 | Email and storage set up in the app, with encrypted passwords | API and app |
 | Files in a server folder, a mounted network share, or S3-compatible storage | API |
 | [Standalone register](standalone.md) with backup | Windows and macOS app |
@@ -36,12 +40,15 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Check | Where |
 | --- | --- |
 | Server tests | Every change, on real PostgreSQL and SQL Server |
+| Known security problems in the container image and packages | Every change to them |
 | App tests | Every change on Linux; standalone file tests also on Windows |
 | Every app screen used against the demo server | macOS, iPhone simulator, Android emulator |
 | Standalone: add, photo, backup, restore, move to a server | macOS |
-| Web app: sign in, search, edit, report, phone width | Chrome |
+| Web app: sign in, search, edit, report, people and places, bulk changes, maintenance, import, users and roles, phone width | Chrome |
 | Demo from a clean clone, 27 checks | Docker on macOS |
-| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, a storage outage, and [backup and restore](backup.md) ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
+| The same checks on the office, university and construction samples | Every change to the image, on PostgreSQL and SQL Server |
+| A 10,000-row import, many people changing one asset or adding one tag at once, and 20 people racing for the last 5 seats | Every change to the server, on PostgreSQL and SQL Server |
+| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, a storage outage, and [backup and restore](backup.md) of 10,250 assets ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
 
 ## Not tested
 - The Windows app is built on every change, but nobody has used it.
@@ -49,10 +56,10 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - Labels on a real printer. A barcode reader read them from the PDF.
 - Single sign-on with a real Entra ID or Okta account. It was tested with Dex, a real OpenID Connect provider, on macOS, Android and the web. On iPhone the code builds, but the sign-in sheet has not been used. On Windows it is covered by unit tests only.
 - Importing people from a real Entra ID directory. It was tested with an imitation of Microsoft's service, with 340 people.
-- Email through a real Mailgun, SendGrid, Amazon SES, Postmark or Microsoft 365 account. Every way of sending was tested with local servers or imitated answers only. [How to test and record it](email-testing.md).
+- Email through a real Mailgun, SendGrid, Amazon SES, Postmark, Resend or Microsoft 365 account. Every way of sending was tested with local servers or imitated answers only. [How to test and record it](email-testing.md).
 - Files on Amazon S3 itself, or a share on a Windows server. Tests use RustFS, a compatible S3 server, and Samba.
 - Safari, Firefox and screen readers.
-- Restoring a large server backup, and long-running load.
+- Long-running load, and a server backup with more than 100,000 assets or many gigabytes of photos.
 
 ## Before the first customer
 1. **Licences.** The server checks signed licences offline, but only with test keys. The licence server must be able to issue Custodia licences ([contract](licensing-contract.md)). Standalone has no licence check.
@@ -61,4 +68,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Languages other than English; Importing people from Okta; MySQL, MariaDB, Oracle and Db2; offline phone edits; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.
+Languages other than English; Importing people from Okta; MySQL, MariaDB, Oracle and Db2; offline phone edits; moving photos and history from standalone to a server; server settings, stocktakes, loans, checklists, custom fields and adding photos on the web.

@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { ApiError, api, finishSingleSignOn, heartbeat, isSignedIn, loadLookups, seat, setOnSignedOut, setToken, startSingleSignOn, takeSignInCode, touched, type Lookups, type User } from './api';
 import { AssetPage } from './AssetPage';
 import { AssetsPage } from './AssetsPage';
+import { AccountPage, UsersPage } from './UsersPage';
+import { ImportPage } from './ImportPage';
+import { MaintenancePage } from './MaintenancePage';
+import { PeoplePage } from './PeoplePage';
+import { PlacesPage, lists, type List } from './PlacesPage';
 import { ReportsPage } from './ReportsPage';
 
 export type Go = (path: string) => void;
@@ -17,21 +22,23 @@ export function Link({ to, go, children, className, current }: { to: string; go:
 
 /** Loads when the key changes, and ignores answers that arrive after a newer question. */
 export function useLoad<T>(key: string, load: () => Promise<T>) {
-  const [state, setState] = useState<{ data?: T; error?: string; key?: string }>({});
+  const [state, setState] = useState<{ data?: T; error?: string; key?: string; stale?: boolean }>({});
   const latest = useRef(load);
   latest.current = load;
   const run = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++run.current;
+    setState((old) => ({ ...old, stale: true }));
     try {
       const data = await latest.current();
       if (mine === run.current) setState({ data, key });
     } catch (e) {
-      if (mine === run.current) setState((old) => ({ data: old.key === key ? old.data : undefined, error: messageOf(e), key }));
+      if (mine === run.current) setState((old) => ({ data: old.key === key ? old.data : undefined, error: messageOf(e), key, stale: true }));
     }
   }, [key]);
   useEffect(() => { void reload(); return () => { run.current++; }; }, [reload]);
-  return { ...state, reload, loading: state.key !== key };
+  // Stale: what is shown may be out of date, because it is being read again or that failed.
+  return { ...state, reload, loading: state.key !== key, stale: state.key !== key || !!state.stale };
 }
 
 export function App() {
@@ -43,9 +50,10 @@ export function App() {
   const [notice, setNotice] = useState('');
   const [seatProblem, setSeatProblem] = useState(seat.problem);
 
+  const [visit, setVisit] = useState(0); // a link to the same page with another filter starts it again
   const used = useRef(false);
 
-  const go: Go = (to) => { history.pushState(null, '', to); setPath(new URL(to, location.href).pathname); scrollTo?.(0, 0); };
+  const go: Go = (to) => { history.pushState(null, '', to); setPath(new URL(to, location.href).pathname); setVisit((v) => v + 1); scrollTo?.(0, 0); };
   const enter = useCallback(async () => {
     try {
       setUser(await api<User>('/api/auth/me'));
@@ -61,7 +69,7 @@ export function App() {
   useEffect(() => {
     seat.onChange = () => setSeatProblem(seat.problem);
     setOnSignedOut(() => { setNotice('Your session has ended. Sign in again.'); setStage('signedOut'); });
-    const moved = () => setPath(location.pathname);
+    const moved = () => { setPath(location.pathname); setVisit((v) => v + 1); };
     addEventListener('popstate', moved);
     addEventListener('pointerdown', touched);
     addEventListener('keydown', touched);
@@ -81,23 +89,40 @@ export function App() {
   if (stage === 'signedOut' || !user || !lookups) return <SignIn notice={notice} enter={enter} />;
   const can = (permission: string) => user.permissions.includes(permission);
   const asset = /^\/a\/([0-9a-f-]+)$/i.exec(path)?.[1];
+  const places = /^\/places\/([a-z]+)$/.exec(path)?.[1];
+  const list = places && places in lists ? (places as List) : undefined;
+  const users = path === '/users', account = path === '/account';
+  const importing = path === '/import';
+  const people = path === '/people';
+  const maintenance = /^\/maintenance(\/plans)?$/.exec(path);
   const report = /^\/reports(?:\/([a-z0-9-]+))?$/.exec(path);
   return (
     <>
       <header>
         <Link to="/" go={go} className="tag large">Custodia</Link>
         <nav>
-          <Link to="/" go={go} current={!report}>Assets</Link>
+          <Link to="/" go={go} current={!report && !people && !list && !maintenance && !importing && !users && !account}>Assets</Link>
+          {can('assets.read') && <Link to="/maintenance" go={go} current={!!maintenance}>Maintenance</Link>}
+          {can('structure.read') && <Link to="/people" go={go} current={people}>People</Link>}
+          {can('structure.read') && <Link to="/places/locations" go={go} current={!!list}>Places and lists</Link>}
+          {can('assets.import') && <Link to="/import" go={go} current={importing}>Import</Link>}
           {can('reports.run') && <Link to="/reports" go={go} current={!!report}>Reports</Link>}
+          {(can('users.manage') || can('system.manage')) && <Link to="/users" go={go} current={users}>Users</Link>}
         </nav>
-        <span className="quiet">{user.displayName}</span>
-        <button onClick={async () => { await api('/api/auth/sign-out', { method: 'POST' }).catch(() => {}); setToken(null); setNotice(''); setStage('signedOut'); }}>Sign out</button>
+        <Link to="/account" go={go} className="quiet" current={account}>{user.displayName}</Link>
+        <button onClick={async () => { await api('/api/auth/sign-out', { method: 'POST' }).catch(() => {}); setToken(null); setNotice(''); setStage('signedOut'); go('/'); }}>Sign out</button>
       </header>
       {seatProblem && <p role="status" className="banner">{seatProblem}</p>}
       <main>
-        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} go={go} />
+        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} canMaintain={can('maintenance.write')} go={go} />
           : report ? <ReportsPage slug={report[1]} go={go} />
-          : <AssetsPage lookups={lookups} go={go} />}
+          : maintenance ? <MaintenancePage key={`${path} ${visit}`} plans={!!maintenance[1]} lookups={lookups} canMaintain={can('maintenance.write')} go={go} />
+          : users ? <UsersPage key={visit} me={user} lookups={lookups} changed={async () => setUser(await api<User>('/api/auth/me'))} />
+          : account ? <AccountPage key={visit} me={user} />
+          : importing ? <ImportPage key={visit} lookups={lookups} can={can} changed={async () => setLookups(await loadLookups())} />
+          : people ? <PeoplePage key={visit} lookups={lookups} canEdit={can('structure.write')} go={go} />
+          : list ? <PlacesPage key={`${list} ${visit}`} list={list} lookups={lookups} canEdit={can('structure.write')} go={go} changed={async () => setLookups(await loadLookups())} />
+          : <AssetsPage key={visit} lookups={lookups} can={can} go={go} />}
       </main>
     </>
   );

@@ -82,7 +82,7 @@ public sealed partial record EmailSettings
         if (Provider is not { } provider || EmailProviders.Find(provider, Method) is not { } route) return this with { Region = null, Domain = null, Stream = null, ConfigurationSet = null, UseCertificate = false };
         // Settings saved before a provider had regions only name the host.
         var place = route.Regions?.FirstOrDefault(r => Region is null ? string.Equals(r.Host, Host, StringComparison.OrdinalIgnoreCase) : string.Equals(r.Region, Region, StringComparison.OrdinalIgnoreCase));
-        var settings = this with { Host = route.Regions is not null ? place?.Host : Method == EmailMethod.Api || provider == EmailProvider.Microsoft365 ? route.Host : Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null, UserName = route.FixedUser ?? UserName,
+        var settings = this with { Host = route.Regions is not null ? place?.Host : route.Required.Contains("host") ? Host : route.Host, Region = place?.Region, Domain = route.Required.Contains("domain") ? Domain : null, UserName = route.FixedUser ?? UserName,
             Stream = route.Optional.Contains("stream") ? Stream : null, ConfigurationSet = route.Optional.Contains("configurationSet") ? ConfigurationSet : null, UseCertificate = route.Optional.Contains("useCertificate") && UseCertificate };
         return Method == EmailMethod.Api ? settings with { UserName = route.Optional.Contains("userName") ? UserName : null, TenantId = null, ClientId = null, Port = 587, Security = SecureSocketOptions.StartTls } : settings;
     }

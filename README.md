@@ -13,7 +13,7 @@ Custodia is a privacy-first, commercial asset and equipment management platform 
 | Flutter desktop | Windows and macOS | Bulk asset management and administration |
 | Flutter mobile | Android and iOS | **Companion to a customer-deployed Custodia instance**: scan QR/barcodes with camera, view/update assets, take photos directly into asset records, stocktakes |
 | ASP.NET Core API | Customer-managed .NET 10 / Docker | Authoritative multi-user backend and licensing enforcement |
-| Webapp | Browser interface served by the API (React/Vite) | Search, view and edit assets, run reports |
+| Webapp | Browser interface served by the API (React/Vite) | Assets, bulk changes, people and places, maintenance, import, reports, users and roles |
 | Standalone mode | Flutter desktop + SQLite | Single-user local assets and attachments |
 | Shared mode | Flutter desktop/mobile/web -> REST API -> customer database and storage | Multi-user use with concurrent sessions |
 
@@ -50,7 +50,8 @@ Asset register with categories/custom fields and relationships; people and custo
 - [API contract and compatibility](docs/api-contract.md)
 - [Bulk import](docs/import.md)
 - [Writing your own reports](docs/reports.md)
-- [Deployment](docs/deployment.md)
+- [Install and run a server](docs/deployment.md)
+- [Administrator guide](docs/administrator.md)
 - [Back up and restore a server](docs/backup.md)
 - [Standalone mode](docs/standalone.md)
 - [Security and privacy](docs/security.md)

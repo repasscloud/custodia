@@ -1,5 +1,6 @@
 """What only a real deployment can show: files on real storage, encrypted email, restarts and outages. Run by run.sh."""
-import json, os, struct, subprocess, sys, time, urllib.error, urllib.request, uuid, zlib
+import hashlib, json, os, struct, subprocess, sys, time, urllib.error, urllib.request, uuid, zlib
+from concurrent.futures import ThreadPoolExecutor
 
 BASE, STORAGE, SECRET = f"http://localhost:{os.environ['PORT']}", os.environ["STORAGE"], os.environ["PASSWORD"]
 token, failed = None, False
@@ -29,17 +30,17 @@ def compose(*args, data=None, binary=False):
     return done.stdout if binary else done.stdout.decode()
 
 
-def png(size=64):
-    row = b"\0" + b"\x20\x60\xc0" * size
+def png(size=64, noise=False):
+    row = b"\0" + (os.urandom(3 * size) if noise else b"\x20\x60\xc0" * size) # noise does not compress, like a real photo
     chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * size)) + chunk(b"IEND", b"")
 
 
-def upload():
+def upload(to=None, picture=None):
     edge = uuid.uuid4().hex
     form = f'--{edge}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nPhoto\r\n'.encode()
-    form += f'--{edge}\r\nContent-Disposition: form-data; name="file"; filename="p.png"\r\nContent-Type: image/png\r\n\r\n'.encode() + png() + f"\r\n--{edge}--\r\n".encode()
-    return call("POST", f"/api/assets/{asset}/attachments", form, {"Content-Type": f"multipart/form-data; boundary={edge}"})
+    form += f'--{edge}\r\nContent-Disposition: form-data; name="file"; filename="p.png"\r\nContent-Type: image/png\r\n\r\n'.encode() + (picture or png()) + f"\r\n--{edge}--\r\n".encode()
+    return call("POST", f"/api/assets/{to or asset}/attachments", form, {"Content-Type": f"multipart/form-data; boundary={edge}"})
 
 
 def aws(*args):
@@ -141,7 +142,33 @@ def email_works():
 said = as_api('SELECT "Name" FROM "Organisations"'); check("the API's database account can read", "Deployment test" in said, said)
 for text in ('DELETE FROM "AuditEvents"', 'DROP TABLE "Loans"', 'CREATE TABLE "Extra" (id int)'):
     said = as_api(text); check(f"but not run {text}", "denied" in said or "must be owner" in said or "do not have permission" in said, said)
-before, picture = call("GET", "/api/assets?pageSize=1")[1]["total"], content(photo)[1]
+
+
+def fingerprint():
+    """Every asset as a client reads it, with its version, place and person."""
+    found, page = [], 1
+    while rows := call("GET", f"/api/assets?pageSize=200&page={page}")[1]["items"]: found += rows; page += 1
+    return len(found), hashlib.sha256(json.dumps(sorted(found, key=lambda a: a["id"]), sort_keys=True).encode()).hexdigest()
+
+
+# A register of a realistic size. For a bigger one by hand: LARGE_ROWS=100000 LARGE_PHOTOS=300 LARGE_PIXELS=1000
+ROWS, PHOTOS, PIXELS = (int(os.environ.get(name, usual)) for name, usual in (("LARGE_ROWS", 10_000), ("LARGE_PHOTOS", 200), ("LARGE_PIXELS", 64)))
+start = time.time()
+for first in range(0, ROWS, 20_000):
+    csv = "Tag,Name,Category,Location,Serial number,Custodian\n" + "".join(f"BIG-{i:06},Item {i},Bulk {i % 12},Site {i % 25},SN{i},Holder {i % 300}\n" for i in range(first, min(first + 20_000, ROWS)))
+    edge = uuid.uuid4().hex
+    form = f'--{edge}\r\nContent-Disposition: form-data; name="file"; filename="big.csv"\r\nContent-Type: text/csv\r\n\r\n{csv}\r\n--{edge}--\r\n'.encode()
+    s, job = call("POST", "/api/imports", form, {"Content-Type": f"multipart/form-data; boundary={edge}"})
+    if s >= 300: sys.exit(f"FAIL  upload the large import {s} {job}")
+    s, b = call("POST", f"/api/imports/{job['id']}/commit", {"mapping": job["suggestedMapping"], "mode": "Create", "createMissing": True})
+    check(f"import {csv.count(chr(10)) - 1} assets", s == 200 and b["created"] == csv.count("\n") - 1, (s, b))
+targets = [a["id"] for page in range(1, PHOTOS // 200 + 2) for a in call("GET", f"/api/assets?search=BIG-&pageSize=200&page={page}")[1]["items"]][:PHOTOS]
+with ThreadPoolExecutor(4) as pool: sent = list(pool.map(lambda t: upload(t, png(PIXELS, noise=True)), targets))
+check(f"add {PHOTOS} photos", len(sent) == PHOTOS and all(s == 201 for s, _ in sent), [r for r in sent if r[0] != 201][:2])
+print(f"      made in {time.time() - start:.0f} s", flush=True)
+
+before, picture = fingerprint(), content(photo)[1]
+start = time.time()
 compose("stop", "api")
 code = json.loads(subprocess.run(["docker", "inspect", "--format", "{{json .State.ExitCode}}", compose("ps", "--all", "--quiet", "api").strip()], check=True, capture_output=True).stdout)
 check("a normal stop is clean", code == 0, code)
@@ -153,6 +180,7 @@ else:
 files, keys = in_data("-cf", "-", "-C", "/data", "files", "reports"), in_data("-cf", "-", "-C", "/data", "keys")
 compose("start", "api")
 compose("up", "--detach", "--wait", "api")
+print(f"      {len(dump) / 1e6:.0f} MB database and {len(files) / 1e6:.0f} MB files backed up in {time.time() - start:.0f} s", flush=True)
 check("back up the database, files and key", min(len(dump), len(files), len(keys)) > 1000, (len(dump), len(files), len(keys)))
 sign_in()
 s, later = upload(); check("carry on working after the backup", s == 201, later)
@@ -162,6 +190,7 @@ if STORAGE == "SMB": compose("exec", "-T", "smb", "find", "/share", "-mindepth",
 compose("rm", "--force", "--stop", "--volumes", "api", db)
 for name in subprocess.run(["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={os.environ['COMPOSE_PROJECT_NAME']}"], check=True, capture_output=True, text=True).stdout.split():
     if name.endswith("_data"): subprocess.run(["docker", "volume", "rm", name], check=True, capture_output=True)
+start = time.time()
 compose("up", "--detach", "--wait", db)
 if DATABASE == "PostgreSQL":
     empty = compose("exec", "-T", db, "psql", "-U", "custodia", "-Atc", "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'").strip()
@@ -178,7 +207,8 @@ compose("run", "--rm", "migrate", "migrator/Custodia.Migrator.dll", "status") # 
 compose("up", "--detach", "--wait", "api")
 sign_in()
 check("sign in with the same password", token is not None)
-check("every asset is back", call("GET", "/api/assets?pageSize=1")[1]["total"] == before)
+print(f"      restored in {time.time() - start:.0f} s", flush=True)
+after = fingerprint(); check(f"all {before[0]} assets are back, exactly as they were", after == before, (before, after))
 check("work after the backup is not", content(later)[0] == 404, content(later)[0])
 s, b = email_works(); check("without the key, saved passwords do not work and it says so", s == 422 and "again" in b["title"], (s, b))
 if STORAGE == "SMB": check("the photo is the same", content(photo)[1] == picture)
@@ -187,6 +217,8 @@ in_data("-xf", "-", "-C", "/data", data=keys)
 compose("up", "--detach", "--force-recreate", "--wait", "api")
 sign_in()
 check("with the key, the photo is the same", content(photo)[1] == picture)
+with ThreadPoolExecutor(4) as pool: opened = list(pool.map(lambda r: readable(r[1]), sent))
+check(f"all {PHOTOS} other photos open", all(opened), opened.count(False))
 s, b = email_works(); check("and saved passwords work", s == 200, (s, b))
 s, b = upload(); check("and new photos can be added", s == 201, b)
 

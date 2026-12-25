@@ -126,6 +126,7 @@ extension type Attachment(Json j) {
 extension type CurrentUser(Json j) {
   String get displayName => j['displayName'];
   String get role => j['role'];
+  String? get departmentScopeId => j['departmentScopeId'];
   List<String> get permissions => (j['permissions'] as List).cast();
 }
 

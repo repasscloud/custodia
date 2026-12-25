@@ -5,7 +5,7 @@
 # Needs Docker, openssl and Python 3. SMB also needs a Docker host whose kernel supports cifs, as Docker Desktop and most Linux systems do.
 set -euo pipefail
 cd "$(dirname "$0")"
-export DATABASE=$1 STORAGE=$2 PORT=${PORT:-8090} WORK PASSWORD APP_PASSWORD COMPOSE_PROJECT_NAME
+export DATABASE=$1 STORAGE=$2 PORT=${PORT:-8090} WORK PASSWORD APP_PASSWORD COMPOSE_PROJECT_NAME SAMPLE=office
 COMPOSE_PROJECT_NAME=custodia-test-$(tr '[:upper:]' '[:lower:]' <<< "$1-$2")
 PASSWORD=Aa1-$(openssl rand -hex 12)
 APP_PASSWORD=Aa1-$(openssl rand -hex 12)
@@ -46,10 +46,17 @@ if [ "$STORAGE" = SMB ]; then compose up --detach --build --wait "$database" "$s
 if [ "$DATABASE" = SqlServer ]; then # PostgreSQL makes the account itself, with the script customers use
   compose exec -T sqlserver sh -c '/opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "$0"' "CREATE LOGIN custodia_app WITH PASSWORD = '$APP_PASSWORD'"
 fi
-compose run --rm migrate
-CUSTODIA_PASSWORD=$(compose run --rm seed | sed -n 's/.*password: *//p' | tr -d '\r ')
-export CUSTODIA_PASSWORD
-compose up --detach --wait api
 
-python3 ../../deploy/demo/smoke.py "http://localhost:$PORT"
+# Every sample organisation, each in its own database. The office comes last and stays for the other checks.
+main=$CONNECTION main_app=$APP_CONNECTION
+for SAMPLE in university construction office; do
+  echo "== $SAMPLE"
+  CONNECTION=$main APP_CONNECTION=$main_app
+  [ $SAMPLE = office ] || CONNECTION=${main/Database=custodia/Database=custodia_$SAMPLE} APP_CONNECTION=${main_app/Database=custodia/Database=custodia_$SAMPLE}
+  compose run --rm migrate
+  CUSTODIA_PASSWORD=$(compose run --rm seed | sed -n 's/.*password: *//p' | tr -d '\r ')
+  export CUSTODIA_PASSWORD
+  compose up --detach --wait api
+  python3 ../../deploy/demo/smoke.py "http://localhost:$PORT"
+done
 python3 check.py

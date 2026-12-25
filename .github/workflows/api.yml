@@ -1,7 +1,7 @@
 name: api
 on:
   pull_request:
-    paths: ['src/**', 'tests/**', '*.props', '*.slnx', 'global.json', 'dotnet-tools.json', '.github/workflows/api.yml']
+    paths: ['src/**', 'tests/**', '*.props', '*.slnx', 'global.json', 'dotnet-tools.json', 'app/pubspec.yaml', '.github/workflows/api.yml']
   push:
     branches: [dev, main]
 permissions:

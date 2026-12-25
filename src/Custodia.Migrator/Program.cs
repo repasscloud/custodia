@@ -26,11 +26,18 @@ try
         return 0;
     }
 
+    if (args is ["reset-password", var administrator])
+    {
+        await FirstAdministrator.ResetPasswordAsync(db, administrator, Environment.GetEnvironmentVariable("CUSTODIA_ADMIN_PASSWORD"), default);
+        log.LogInformation("The password of {UserName} was changed, and they were signed out everywhere.", administrator);
+        return 0;
+    }
+
 #if CUSTODIA_DEMO
     // Exists only in demo builds, so sample accounts can never reach a customer's database.
-    if (args is ["seed-demo"])
+    if (args is ["seed-demo", ..])
     {
-        if (await Custodia.Migrator.DemoData.SeedAsync(db) is { } password)
+        if (await Custodia.Migrator.DemoData.SeedAsync(db, args.ElementAtOrDefault(1) ?? "office") is { } password)
             Console.WriteLine($"DEMO READY. Sign in as admin, manager, stocktake or viewer with password: {password}");
         return 0;
     }

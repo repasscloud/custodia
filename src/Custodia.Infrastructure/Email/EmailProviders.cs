@@ -5,7 +5,7 @@ using MailKit.Security;
 namespace Custodia.Infrastructure.Email;
 
 [JsonConverter(typeof(JsonStringEnumConverter<EmailProvider>))]
-public enum EmailProvider { Mailgun, SendGrid, AmazonSes, Postmark, Microsoft365, Custom }
+public enum EmailProvider { Mailgun, SendGrid, AmazonSes, Postmark, Resend, Microsoft365, Custom }
 
 /// <param name="Required">Setting names as the API spells them.</param>
 /// <param name="Host">The usual mail server, if there is one.</param>
@@ -54,6 +54,8 @@ public static partial class EmailProviders
         // Not regions, but the same idea: the kind of stream decides the host. The user name is only for a stream's own access key.
         Optional(Regional(Hosted(EmailProvider.Postmark, "smtp.postmarkapp.com", [587, 2525, 25], []),
             new("Transactional", "smtp.postmarkapp.com"), new(Broadcast, "smtp-broadcasts.postmarkapp.com")), "userName", "stream"),
+        new(EmailProvider.Resend, EmailMethod.Api, ["secret", "from"], Everywhere, "api.resend.com"),
+        WithFixedUser(OneHost(Hosted(EmailProvider.Resend, "smtp.resend.com", [587, 2587, 25], [465, 2465])), "resend"),
         new(EmailProvider.Microsoft365, EmailMethod.Microsoft365, ["tenantId", "clientId", "secret", "from"], ["useCertificate", .. Everywhere]),
         // The user name is only for a mailbox that sends as another address.
         new(EmailProvider.Microsoft365, EmailMethod.Smtp, ["tenantId", "clientId", "secret", "from"], ["useCertificate", "userName", .. Everywhere], "smtp.office365.com",
@@ -67,6 +69,9 @@ public static partial class EmailProviders
 
     private static EmailRoute Regional(EmailRoute route, params EmailRegion[] regions) =>
         route with { Required = [.. route.Required.Select(r => r == "host" ? "region" : r)], Host = null, Regions = regions };
+
+    /// <summary>The provider has only this mail server, so nobody is asked for it.</summary>
+    private static EmailRoute OneHost(EmailRoute route) => route with { Required = [.. route.Required.Where(r => r != "host")] };
 
     private static EmailRoute WithFixedUser(EmailRoute route, string user) => route with { Required = [.. route.Required.Where(r => r != "userName")], FixedUser = user };
 
@@ -84,6 +89,7 @@ public static partial class EmailProviders
         "smtp.mailgun.org" or "smtp.eu.mailgun.org" or "smtp.au.mailgun.org" => EmailProvider.Mailgun,
         "smtp.sendgrid.net" or "smtp.eu.sendgrid.net" => EmailProvider.SendGrid,
         "smtp.postmarkapp.com" or "smtp-broadcasts.postmarkapp.com" => EmailProvider.Postmark,
+        "smtp.resend.com" => EmailProvider.Resend,
         { } name when AmazonHost().IsMatch(name) => EmailProvider.AmazonSes,
         _ => EmailProvider.Custom,
     };

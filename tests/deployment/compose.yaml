@@ -63,7 +63,7 @@ services:
     volumes: ['${WORK}/certs/ca.pem:/config/ca.pem:ro']
   seed:
     <<: *custodia
-    command: ['migrator/Custodia.Migrator.dll', 'seed-demo']
+    command: ['migrator/Custodia.Migrator.dll', 'seed-demo', '${SAMPLE}']
     healthcheck: { disable: true }
     volumes: ['${WORK}/certs/ca.pem:/config/ca.pem:ro']
   api:
