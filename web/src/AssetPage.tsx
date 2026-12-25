@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, api, fieldsFor, file, pathOf, type AssetDetail, type Attachment, type Field, type History, type Lookups } from './api';
 import { Link, messageOf, useLoad, type Go } from './App';
 import { Choice, Mark, Picture, showDate } from './AssetsPage';
+import { AssetMaintenance } from './MaintenancePage';
 
-type Props = { id: string; lookups: Lookups; canEdit: boolean; go: Go };
+type Props = { id: string; lookups: Lookups; canEdit: boolean; canMaintain: boolean; go: Go };
 
-export function AssetPage({ id, lookups, canEdit, go }: Props) {
+export function AssetPage({ id, lookups, canEdit, canMaintain, go }: Props) {
   const [editing, setEditing] = useState(false);
   const { data, error, reload } = useLoad(id, () => api<AssetDetail>(`/api/assets/${id}`));
   const back = <p><Link to="/" go={go}>All assets</Link></p>;
@@ -27,7 +28,7 @@ export function AssetPage({ id, lookups, canEdit, go }: Props) {
       <h1>{a.name}</h1>
       <div className="columns">
         <section><h2>Details</h2><dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></section>
-        <div><Photos id={a.id} /><Recent id={a.id} version={a.version} /></div>
+        <div><Photos id={a.id} /><AssetMaintenance asset={a} lookups={lookups} canMaintain={canMaintain && !a.isArchived} changed={reload} /><Recent id={a.id} version={a.version} /></div>
       </div>
     </>
   );

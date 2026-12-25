@@ -23,12 +23,14 @@ beforeEach(() => {
     'GET /api/statuses': () => ({ body: [{ id: 's1', name: 'Available', kind: 'Available', isActive: true }] }),
     'GET /api/custom-fields': () => ({ body: [{ id: 'f1', name: 'RAM', type: 'Integer', categoryId: 'c1', options: [], isRequired: false, isActive: true }] }),
     'GET /api/assets': () => ({ body: { items: [asset()], total: 120 } }),
+    'GET /api/maintenance/plans': () => ({ body: { items: [], total: 0 } }),
+    'GET /api/maintenance/jobs': () => ({ body: { items: [], total: 0 } }),
     'GET /api/assets/a1': () => ({ body: { summary: asset(), fields: [{ fieldId: 'f1', name: 'RAM', type: 'Integer', value: '16' }] } }),
   };
   vi.stubGlobal('scrollTo', () => {});
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     const url = new URL(path, 'https://example.com');
-    const call = { method: init.method!, path: url.pathname, query: url.searchParams, headers: init.headers as Record<string, string>, body: init.body ? JSON.parse(init.body as string) : undefined };
+    const call = { method: init.method!, path: url.pathname, query: url.searchParams, headers: init.headers as Record<string, string>, body: init.body instanceof FormData ? init.body : init.body ? JSON.parse(init.body as string) : undefined };
     server.calls.push(call);
     const { status = 200, body = [] } = server.replies[`${call.method} ${call.path}`]?.(call) ?? {};
     return new Response(JSON.stringify(body), { status });
