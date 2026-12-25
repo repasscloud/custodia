@@ -25,7 +25,7 @@ export function AssetsPage({ lookups, can, go }: { lookups: Lookups; can: (permi
   const { filter, set, typed, setTyped, page } = useFilter('/');
   const { search, statusId, categoryId, locationId, departmentId, custodianId, archived, sort, descending } = filter;
   const url = query('/api/assets', { search, statusId, categoryId, locationId, departmentId, custodianId, archived, sort, descending, page, pageSize: size });
-  const { data, error, loading, reload } = useLoad(url, () => api<Page<Asset>>(url));
+  const { data, error, loading, stale, reload } = useLoad(url, () => api<Page<Asset>>(url));
   // Kept while paging, and dropped with a new search so nothing out of sight is changed by mistake.
   const [chosen, setChosen] = useState<ReadonlyMap<string, Asset>>(new Map());
   const [changing, setChanging] = useState(false);
@@ -36,7 +36,7 @@ export function AssetsPage({ lookups, can, go }: { lookups: Lookups; can: (permi
     for (const a of assets) if (on) next.set(a.id, a); else next.delete(a.id);
     return next;
   });
-  // While loading, the rows shown still belong to the last search.
+  // Stale rows cannot be chosen: they may belong to the last search, or have old versions that the server would refuse.
   const canChange = can('assets.write'), items = data?.items ?? [];
   if (changing) return <BulkForm chosen={[...chosen.values()]} lookups={lookups} can={can} close={(saved) => { setChanging(false); if (saved) { setChosen(new Map()); void reload(); } }} />;
   return (
@@ -69,10 +69,10 @@ export function AssetsPage({ lookups, can, go }: { lookups: Lookups; can: (permi
       {data && data.total > 0 && (
         <div className="scroll">
           <table aria-busy={loading}>
-            <thead><tr>{canChange && <th><input type="checkbox" aria-label="Choose all on this page" disabled={loading} checked={items.length > 0 && items.every((a) => chosen.has(a.id))} onChange={(e) => choose(items, e.target.checked)} /></th>}<th>Photo</th><Headings columns={columns} filter={filter} set={set} usual="tag" /></tr></thead>
+            <thead><tr>{canChange && <th><input type="checkbox" aria-label="Choose all on this page" disabled={stale} checked={items.length > 0 && items.every((a) => chosen.has(a.id))} onChange={(e) => choose(items, e.target.checked)} /></th>}<th>Photo</th><Headings columns={columns} filter={filter} set={set} usual="tag" /></tr></thead>
             <tbody>{data.items.map((a) => (
               <tr key={a.id}>
-                {canChange && <td><input type="checkbox" aria-label={`Choose ${a.tag}`} disabled={loading} checked={chosen.has(a.id)} onChange={(e) => choose([a], e.target.checked)} /></td>}
+                {canChange && <td><input type="checkbox" aria-label={`Choose ${a.tag}`} disabled={stale} checked={chosen.has(a.id)} onChange={(e) => choose([a], e.target.checked)} /></td>}
                 <td className="photo">{a.photoId && <Picture id={a.photoId} alt="" />}</td>
                 <td><Link to={`/a/${a.id}`} go={go} className="tag">{a.tag}</Link></td>
                 <td>{a.name}</td><td><Mark kind={a.statusKind} name={a.status} /></td><td>{a.location}</td><td>{a.custodian}</td><td>{a.category}</td><td>{a.serialNumber}</td><td>{showDate(a.warrantyExpiry)}</td>
