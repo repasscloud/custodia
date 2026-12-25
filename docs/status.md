@@ -16,7 +16,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 
 | Area | State |
 | --- | --- |
-| Asset register, statuses, custom fields, history, bulk edit | API, desktop and mobile; search, view and edit on the web |
+| Asset register, statuses, custom fields, history, bulk edit | API, desktop, mobile and web |
 | People, locations, departments, categories and suppliers | API, apps and web |
 | Sign-in, roles, department limits, concurrent seats | API; managed in the desktop app |
 | CSV and Excel import with preview, errors and undo | API and app |

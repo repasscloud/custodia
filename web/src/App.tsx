@@ -107,7 +107,7 @@ export function App() {
           : report ? <ReportsPage slug={report[1]} go={go} />
           : people ? <PeoplePage key={visit} lookups={lookups} canEdit={can('structure.write')} go={go} />
           : list ? <PlacesPage key={`${list} ${visit}`} list={list} lookups={lookups} canEdit={can('structure.write')} go={go} changed={async () => setLookups(await loadLookups())} />
-          : <AssetsPage key={visit} lookups={lookups} go={go} />}
+          : <AssetsPage key={visit} lookups={lookups} can={can} go={go} />}
       </main>
     </>
   );
