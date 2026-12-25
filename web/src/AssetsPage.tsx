@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { api, file, pathOf, query, type Asset, type Lookups, type Node, type Page } from './api';
 import { Link, useLoad, type Go } from './App';
+import { Failure, Pager, useFilter } from './parts';
 
 const size = 50;
 const columns = [['Tag', 'tag'], ['Name', 'name'], ['Status', 'status'], ['Location', 'location'], ['Held by', 'custodian'], ['Category', 'category'], ['Serial number', ''], ['Warranty ends', 'warranty']] as const;
 
 export const showDate = (iso?: string | null) => (iso ? new Date(iso.length > 10 ? iso : `${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
-export function Choice({ label, value, nodes, onChange, all = 'Any', required }: { label: string; value?: string; nodes: Node[]; onChange: (v: string) => void; all?: string; required?: boolean }) {
-  const choices = nodes.filter((n) => n.isActive || n.id === value).map((n) => [n.id, pathOf(nodes, n.id)] as const).sort((a, b) => a[1].localeCompare(b[1]));
+export function Choice({ label, value, nodes, onChange, all = 'Any', required, exclude }: { label: string; value?: string; nodes: Node[]; onChange: (v: string) => void; all?: string; required?: boolean; exclude?: Set<string | undefined> }) {
+  const choices = nodes.filter((n) => (n.isActive || n.id === value) && !exclude?.has(n.id)).map((n) => [n.id, pathOf(nodes, n.id)] as const).sort((a, b) => a[1].localeCompare(b[1]));
   return (
     <label>{label}
       <select value={value ?? ''} required={required} onChange={(e) => onChange(e.target.value)}>
@@ -19,23 +20,11 @@ export function Choice({ label, value, nodes, onChange, all = 'Any', required }:
   );
 }
 
-/** Filters live in the address, so a search can be bookmarked, shared, and survives Back. */
 export function AssetsPage({ lookups, go }: { lookups: Lookups; go: Go }) {
-  const [filter, setFilter] = useState<Record<string, string>>(() => Object.fromEntries(new URLSearchParams(location.search)));
-  const [typed, setTyped] = useState(filter.search ?? '');
-  const set = (change: Record<string, string>) => setFilter((old) => Object.fromEntries(Object.entries({ ...old, page: '', ...change }).filter(([, v]) => v)));
-  useEffect(() => { history.replaceState(null, '', query('/', filter)); }, [filter]);
-  useEffect(() => {
-    if (typed === (filter.search ?? '')) return;
-    const wait = setTimeout(() => set({ search: typed.trim() }), 250);
-    return () => clearTimeout(wait);
-  }, [typed, filter.search]);
-
-  const page = Number(filter.page) || 1;
-  const { search, statusId, categoryId, locationId, departmentId, archived, sort, descending } = filter;
-  const url = query('/api/assets', { search, statusId, categoryId, locationId, departmentId, archived, sort, descending, page, pageSize: size });
+  const { filter, set, typed, setTyped, page } = useFilter('/');
+  const { search, statusId, categoryId, locationId, departmentId, custodianId, archived, sort, descending } = filter;
+  const url = query('/api/assets', { search, statusId, categoryId, locationId, departmentId, custodianId, archived, sort, descending, page, pageSize: size });
   const { data, error, loading, reload } = useLoad(url, () => api<Page<Asset>>(url));
-  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / size));
   return (
     <>
       <h1>Assets</h1>
@@ -52,7 +41,8 @@ export function AssetsPage({ lookups, go }: { lookups: Lookups; go: Go }) {
         <Choice label="Department" value={departmentId} nodes={lookups.departments} onChange={(v) => set({ departmentId: v })} />
         <label className="check"><input type="checkbox" checked={archived === 'true'} onChange={(e) => set({ archived: e.target.checked ? 'true' : '' })} />Archived</label>
       </div>
-      {error && <p role="alert" className="bad">{error} <button onClick={() => void reload()}>Try again</button></p>}
+      {custodianId && <p>Only assets held by {data?.items[0]?.custodian ?? 'one person'}. <button onClick={() => set({ custodianId: '' })}>Show everyone's</button></p>}
+      <Failure error={error} retry={reload} />
       <p className="quiet" aria-live="polite">{data ? `${data.total} found` : loading && !error ? 'Loading…' : ''}</p>
       {data && data.total > 0 && (
         <div className="scroll">
@@ -73,13 +63,7 @@ export function AssetsPage({ lookups, go }: { lookups: Lookups; go: Go }) {
         </div>
       )}
       {data?.total === 0 && <p>No assets match. Clear a filter to see more.</p>}
-      {pages > 1 && (
-        <div className="row">
-          <button disabled={page <= 1} onClick={() => set({ page: String(page - 1) })}>Previous</button>
-          <span>Page {page} of {pages}</span>
-          <button disabled={page >= pages} onClick={() => set({ page: String(page + 1) })}>Next</button>
-        </div>
-      )}
+      {data && <Pager page={page} total={data.total} size={size} set={set} />}
     </>
   );
 }

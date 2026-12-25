@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { ApiError, api, finishSingleSignOn, heartbeat, isSignedIn, loadLookups, seat, setOnSignedOut, setToken, startSingleSignOn, takeSignInCode, touched, type Lookups, type User } from './api';
 import { AssetPage } from './AssetPage';
 import { AssetsPage } from './AssetsPage';
+import { PeoplePage } from './PeoplePage';
+import { PlacesPage, lists, type List } from './PlacesPage';
 import { ReportsPage } from './ReportsPage';
 
 export type Go = (path: string) => void;
@@ -43,9 +45,10 @@ export function App() {
   const [notice, setNotice] = useState('');
   const [seatProblem, setSeatProblem] = useState(seat.problem);
 
+  const [visit, setVisit] = useState(0); // a link to the same page with another filter starts it again
   const used = useRef(false);
 
-  const go: Go = (to) => { history.pushState(null, '', to); setPath(new URL(to, location.href).pathname); scrollTo?.(0, 0); };
+  const go: Go = (to) => { history.pushState(null, '', to); setPath(new URL(to, location.href).pathname); setVisit((v) => v + 1); scrollTo?.(0, 0); };
   const enter = useCallback(async () => {
     try {
       setUser(await api<User>('/api/auth/me'));
@@ -61,7 +64,7 @@ export function App() {
   useEffect(() => {
     seat.onChange = () => setSeatProblem(seat.problem);
     setOnSignedOut(() => { setNotice('Your session has ended. Sign in again.'); setStage('signedOut'); });
-    const moved = () => setPath(location.pathname);
+    const moved = () => { setPath(location.pathname); setVisit((v) => v + 1); };
     addEventListener('popstate', moved);
     addEventListener('pointerdown', touched);
     addEventListener('keydown', touched);
@@ -81,13 +84,18 @@ export function App() {
   if (stage === 'signedOut' || !user || !lookups) return <SignIn notice={notice} enter={enter} />;
   const can = (permission: string) => user.permissions.includes(permission);
   const asset = /^\/a\/([0-9a-f-]+)$/i.exec(path)?.[1];
+  const places = /^\/places\/([a-z]+)$/.exec(path)?.[1];
+  const list = places && places in lists ? (places as List) : undefined;
+  const people = path === '/people';
   const report = /^\/reports(?:\/([a-z0-9-]+))?$/.exec(path);
   return (
     <>
       <header>
         <Link to="/" go={go} className="tag large">Custodia</Link>
         <nav>
-          <Link to="/" go={go} current={!report}>Assets</Link>
+          <Link to="/" go={go} current={!report && !people && !list}>Assets</Link>
+          {can('structure.read') && <Link to="/people" go={go} current={people}>People</Link>}
+          {can('structure.read') && <Link to="/places/locations" go={go} current={!!list}>Places and lists</Link>}
           {can('reports.run') && <Link to="/reports" go={go} current={!!report}>Reports</Link>}
         </nav>
         <span className="quiet">{user.displayName}</span>
@@ -97,7 +105,9 @@ export function App() {
       <main>
         {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} go={go} />
           : report ? <ReportsPage slug={report[1]} go={go} />
-          : <AssetsPage lookups={lookups} go={go} />}
+          : people ? <PeoplePage key={visit} lookups={lookups} canEdit={can('structure.write')} go={go} />
+          : list ? <PlacesPage key={`${list} ${visit}`} list={list} lookups={lookups} canEdit={can('structure.write')} go={go} changed={async () => setLookups(await loadLookups())} />
+          : <AssetsPage key={visit} lookups={lookups} go={go} />}
       </main>
     </>
   );

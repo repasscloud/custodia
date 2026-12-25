@@ -21,6 +21,7 @@ No version has been released yet, so this is everything so far.
 - **File storage** in a server folder, a mounted network share, or S3 and compatible services. (#75)
 - **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
+- **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
 
 ### Changed
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
