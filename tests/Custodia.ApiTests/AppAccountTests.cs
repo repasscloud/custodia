@@ -10,7 +10,7 @@ namespace Custodia.ApiTests;
 public sealed class AppAccountTests(DatabaseServer server)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static string Quote(TestDatabase database, string name) => database.Provider == DatabaseSetup.SqlServer ? $"[{name}]" : $"\"{name}\"";
+    private static string Quote(TestDatabase database, string name) => database.IsMySqlFamily ? $"`{name}`" : database.Provider == DatabaseSetup.SqlServer ? $"[{name}]" : $"\"{name}\"";
 
     [Fact]
     public async Task It_cannot_change_the_schema_or_rewrite_history()
@@ -43,17 +43,20 @@ public sealed class AppAccountTests(DatabaseServer server)
         await using var owner = database.Open();
         owner.Audit(database.OrganisationId, "tested", "Test", Guid.NewGuid());
         await owner.SaveChangesAsync(Ct);
-        var tooWide = database.Provider == DatabaseSetup.SqlServer ? $"ALTER ROLE db_datawriter ADD MEMBER [{database.AppAccount}]"
-            : $"GRANT ALL ON ALL TABLES IN SCHEMA public TO \"{database.AppAccount}\"";
-        await owner.Database.ExecuteSqlRawAsync(tooWide, Ct);
+        var account = Quote(database, database.AppAccount);
+        string[] tooWide = database.IsMySqlFamily
+            ? [$"GRANT ALL ON AuditEvents TO {account}", $"GRANT DELETE ON AssetStatusChanges TO {account}", $"GRANT UPDATE (ActorName) ON AuditEvents TO {account}", $"GRANT DELETE, DROP ON __EFMigrationsHistory TO {account}"]
+            : database.Provider == DatabaseSetup.SqlServer ? [$"ALTER ROLE db_datawriter ADD MEMBER {account}"] : [$"GRANT ALL ON ALL TABLES IN SCHEMA public TO {account}"];
+        foreach (var sql in tooWide) await owner.Database.ExecuteSqlRawAsync(sql, Ct);
         await AppAccount.GrantAsync(owner, database.AppAccount, Ct);
         await using var app = database.Open(asApp: true);
-        foreach (var verb in new[] { "DELETE FROM", "TRUNCATE TABLE" })
+        foreach (var verb in new[] { "DELETE FROM", "TRUNCATE TABLE", "UPDATE" })
             foreach (var table in new[] { "AuditEvents", "AssetStatusChanges", "__EFMigrationsHistory" })
             {
                 // On SQL Server, a role that the customer added by hand still covers EF's own table.
                 if (table[0] == '_' && database.Provider == DatabaseSetup.SqlServer && verb[0] == 'D') continue;
-                var sql = $"{verb} {Quote(database, table)}";
+                if (verb == "UPDATE" && table != "AuditEvents") continue;
+                var sql = $"{verb} {Quote(database, table)}" + (verb == "UPDATE" ? $" SET {Quote(database, "ActorName")} = 'x'" : "");
                 var error = await Record.ExceptionAsync(() => app.Database.ExecuteSqlRawAsync(sql, Ct));
                 Assert.True(error is DbException, $"Allowed: {sql}");
             }
@@ -65,8 +68,21 @@ public sealed class AppAccountTests(DatabaseServer server)
         var database = await server.CreateAsync();
         await using var owner = database.Open();
         var account = Quote(database, database.AppAccount);
-        var name = new DbConnectionStringBuilder { ConnectionString = database.Connection }["Database"];
-        (string Give, string Take)[] ways = database.Provider == DatabaseSetup.SqlServer
+        var other = "other_" + Guid.NewGuid().ToString("N")[..12];
+        var name = new DbConnectionStringBuilder { ConnectionString = database.Connection }["Database"].ToString();
+        (string Give, string Take)[] ways = database.IsMySqlFamily
+            ?
+            [
+                ($"GRANT ALL ON `{name}`.* TO {account}", $"REVOKE ALL ON `{name}`.* FROM {account}"),
+                ($"GRANT DELETE ON `{name}`.* TO {account}", $"REVOKE DELETE ON `{name}`.* FROM {account}"),
+                ($"GRANT ALTER ON `{name![..12]}%`.* TO {account}", $"REVOKE ALTER ON `{name[..12]}%`.* FROM {account}"),
+                ($"GRANT CREATE ON *.* TO {account}", $"REVOKE CREATE ON *.* FROM {account}"),
+                ($"CREATE ROLE {other}; GRANT {other} TO {account}", $"DROP ROLE {other}"),
+                // The same name from another place is another account, and the server chooses between them.
+                ($"CREATE USER {account}@'10.0.0.1'; GRANT DELETE ON AuditEvents TO {account}@'10.0.0.1'", $"DROP USER {account}@'10.0.0.1'"),
+                ($"CREATE USER {account}@'10.0.0.1'; GRANT DROP ON `{name}`.* TO {account}@'10.0.0.1'", $"DROP USER {account}@'10.0.0.1'"),
+            ]
+            : database.Provider == DatabaseSetup.SqlServer
             ?
             [
                 ($"ALTER ROLE db_ddladmin ADD MEMBER {account}", $"ALTER ROLE db_ddladmin DROP MEMBER {account}"),
@@ -92,10 +108,10 @@ public sealed class AppAccountTests(DatabaseServer server)
         var accepted = new List<string>();
         foreach (var (give, take) in ways)
         {
-            await owner.Database.ExecuteSqlRawAsync(give, Ct);
+            await database.AsAdministratorAsync(give);
             var error = await Record.ExceptionAsync(() => AppAccount.GrantAsync(owner, database.AppAccount, Ct));
             if (error is not DomainException) accepted.Add(give);
-            await owner.Database.ExecuteSqlRawAsync(take, Ct);
+            await database.AsAdministratorAsync(take);
             await AppAccount.GrantAsync(owner, database.AppAccount, Ct);
         }
         Assert.True(accepted.Count == 0, "Accepted after:\n" + string.Join("\n", accepted));
@@ -106,7 +122,7 @@ public sealed class AppAccountTests(DatabaseServer server)
     {
         var database = await server.CreateAsync();
         await using var owner = database.Open();
-        var self = database.Provider == DatabaseSetup.SqlServer
+        var self = database.IsMySqlFamily ? await owner.Database.SqlQuery<string>($"SELECT CURRENT_USER() AS `Value`").SingleAsync(Ct) : database.Provider == DatabaseSetup.SqlServer
             ? await owner.Database.SqlQuery<string>($"SELECT SUSER_SNAME() AS [Value]").SingleAsync(Ct)
             : await owner.Database.SqlQuery<string>($"SELECT current_user::text AS \"Value\"").SingleAsync(Ct);
         Assert.Contains("can change the schema", (await Assert.ThrowsAsync<DomainException>(() => AppAccount.GrantAsync(owner, self, Ct))).Message);

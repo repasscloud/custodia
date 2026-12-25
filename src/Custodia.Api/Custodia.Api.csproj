@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="../../src/Custodia.Infrastructure/Custodia.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Custodia.Migrations.MySql/Custodia.Migrations.MySql.csproj" />
     <ProjectReference Include="../../src/Custodia.Migrations.PostgreSql/Custodia.Migrations.PostgreSql.csproj" />
     <ProjectReference Include="../../src/Custodia.Migrations.SqlServer/Custodia.Migrations.SqlServer.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />

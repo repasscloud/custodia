@@ -4,7 +4,9 @@ This is commercial software with public source. It is not open source: see the n
 
 Expected validation once scaffolds exist: `flutter analyze`, `flutter test`, `dotnet test`, web lint/tests, provider integration tests, and container image build. Do not claim these commands already work in this bootstrap repository.
 
-`dotnet test` starts a database in Docker each time. To save that wait, start one yourself and set `CUSTODIA_TEST_PROVIDER` and `CUSTODIA_TEST_CONNECTION`. Test runs leave their databases there, so use a throwaway server.
+`dotnet test` starts a database in Docker each time. To save that wait, start one yourself and set `CUSTODIA_TEST_PROVIDER` and `CUSTODIA_TEST_CONNECTION`. The connection must be an administrator's. Test runs leave their databases there, so use a throwaway server. The providers are `PostgreSQL`, `SqlServer`, `MySql` and `MariaDb`.
+
+After changing the model, `src/add-migration.sh <name>` adds the migration for every database. A test fails for one that was forgotten.
 
 `tests/deployment/run.sh PostgreSQL SMB` and `tests/deployment/run.sh SqlServer S3` test the finished Docker image beside real services in containers, and remove them afterwards. GitHub runs both on every change that affects the image.
 

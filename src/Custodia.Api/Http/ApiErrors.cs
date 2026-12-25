@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
 using Npgsql;
 
 namespace Custodia.Api.Http;
@@ -57,8 +58,12 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> log) : IExc
         return problem;
     }
 
-    private static bool IsUnique(Exception e) => e is PostgresException { SqlState: "23505" } or SqlException { Number: 2601 or 2627 };
+    private static bool IsUnique(Exception e) => e is PostgresException { SqlState: "23505" } or SqlException { Number: 2601 or 2627 }
+        or MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry };
     /// <summary>The database stopped one of two transactions that got in each other's way. Entity Framework may wrap the error more than once.</summary>
-    private static bool IsRace(Exception? e) => e is not null && (e is PostgresException { SqlState: "40001" or "40P01" } or SqlException { Number: 1205 } || IsRace(e.InnerException));
-    private static bool IsForeignKey(Exception e) => e is PostgresException { SqlState: "23503" or "23001" } or SqlException { Number: 547 };
+    private static bool IsRace(Exception? e) => e is not null && (e is PostgresException { SqlState: "40001" or "40P01" } or SqlException { Number: 1205 }
+        // 1020 is MariaDB's "record has changed since last read".
+        or MySqlException { Number: 1020 or (int)MySqlErrorCode.LockDeadlock or (int)MySqlErrorCode.LockWaitTimeout } || IsRace(e.InnerException));
+    private static bool IsForeignKey(Exception e) => e is PostgresException { SqlState: "23503" or "23001" } or SqlException { Number: 547 }
+        or MySqlException { ErrorCode: MySqlErrorCode.RowIsReferenced2 or MySqlErrorCode.NoReferencedRow2 };
 }

@@ -21,7 +21,12 @@ public static partial class AppAccount
 
     public static async Task GrantAsync(CustodiaDbContext db, string account, CancellationToken ct)
     {
-        if (!Name().IsMatch(account)) throw new DomainException("Database__AppAccount may hold letters, numbers, spaces and _ . @ \\ - only.");
+        if (!Name().IsMatch(account)) throw new DomainException("Database__AppAccount may hold letters, numbers, spaces and _ . @ \\ % - only.");
+        if (db.Database.IsMySql())
+        {
+            await GrantMySqlAsync(db, account, ct);
+            return;
+        }
         var names = db.GetService<ISqlGenerationHelper>();
         var (user, postgres) = (names.DelimitIdentifier(account), db.Database.IsNpgsql());
         // All or nothing, so a server that is running never sees the moment between taking rights away and giving them.
@@ -108,6 +113,6 @@ public static partial class AppAccount
     private static DomainException TooMuch(string account) =>
         new($"The database account '{account}' can change the schema. The API needs a separate account that owns nothing and has no administrator role.");
 
-    [GeneratedRegex(@"^[\w .@\\-]{1,128}$")]
+    [GeneratedRegex(@"^[\w .@\\%-]{1,128}$")]
     private static partial Regex Name();
 }

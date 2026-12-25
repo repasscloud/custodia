@@ -19,6 +19,8 @@ try
     using var scope = host.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<CustodiaDbContext>();
 
+    if (await DatabaseEngine.CheckAsync(db, builder.Configuration["Database:Provider"], default) is { } untested) log.LogWarning("{Message}", untested);
+
     if (args is ["create-admin", var userName])
     {
         await FirstAdministrator.CreateAsync(db, userName, Environment.GetEnvironmentVariable("CUSTODIA_ADMIN_PASSWORD"), default);

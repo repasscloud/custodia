@@ -4,6 +4,7 @@
     <ProjectReference Include="../../src/Custodia.Application/Custodia.Application.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microting.EntityFrameworkCore.MySql" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="AWSSDK.S3" />
     <!-- Not used by name. Amazon's library needs it for some server identities, such as roles on Kubernetes. -->

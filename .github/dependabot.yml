@@ -16,6 +16,8 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: 'Microsoft.AspNetCore*'
         update-types: ['version-update:semver-major']
+      - dependency-name: 'Microting.EntityFrameworkCore*'
+        update-types: ['version-update:semver-major']
       - dependency-name: 'Npgsql.EntityFrameworkCore*'
         update-types: ['version-update:semver-major']
   - package-ecosystem: npm

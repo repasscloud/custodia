@@ -45,6 +45,16 @@ public sealed class ImportTests(ApiFixture api) : IClassFixture<ApiFixture>, IAs
     private async Task<AssetDetail> Get(string tag) => (await _admin.GetFromJsonAsync<AssetDetail>($"/api/assets/by-tag/{_p}{tag}", Ct))!;
 
     [Fact]
+    public async Task An_import_started_several_times_at_once_happens_once()
+    {
+        var upload = await Upload("Asset Tag,Name,Category\n{p}1,Laptop,Same\n{p}2,Desk,Same\n");
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => _admin.PostAsJsonAsync($"/api/imports/{upload.Id}/commit", Suggested(upload), Ct)));
+        Assert.Single(results, r => r.IsSuccessStatusCode);
+        Assert.All(results.Where(r => !r.IsSuccessStatusCode), r => Assert.True((int)r.StatusCode is 409 or 422, r.StatusCode.ToString()));
+        Assert.Equal(2, await Count());
+    }
+
+    [Fact]
     public async Task Preview_changes_nothing_and_commit_does_what_it_showed()
     {
         var upload = await Upload("Asset Tag,Name,Category,Location,Assigned To,Cost,Currency\n{p}1,Laptop,IT > Laptop,Adelaide > Level 1,Sam Lee,\"$1,250.50\",AUD\n{p}2,Desk,Furniture,Adelaide,,,\n");

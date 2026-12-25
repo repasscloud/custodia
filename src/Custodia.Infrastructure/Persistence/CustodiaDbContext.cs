@@ -81,6 +81,9 @@ public sealed class CustodiaDbContext(DbContextOptions<CustodiaDbContext> option
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        // Text differs by case and accents, as it does on PostgreSQL. The usual MySQL and MariaDB rules would treat "Zoe" and "Zoë" as one.
+        if (Database.IsMySql()) model.HasCharSet("utf8mb4", DelegationModes.ApplyToAll).UseCollation("utf8mb4_bin", DelegationModes.ApplyToAll);
+
         foreach (var type in model.Model.GetEntityTypes().Where(t => typeof(Entity).IsAssignableFrom(t.ClrType)))
             model.Entity(type.ClrType).Property(nameof(Entity.Id)).ValueGeneratedNever();
         foreach (var type in model.Model.GetEntityTypes().Where(t => typeof(MutableEntity).IsAssignableFrom(t.ClrType)))
