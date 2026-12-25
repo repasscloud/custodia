@@ -25,6 +25,7 @@ No version has been released yet, so this is everything so far.
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
 - A daily email is tried again only when it certainly was not sent. (#105)
 - An email password is refused if the connection is not encrypted, and `Reminders__Security` no longer accepts `Auto` or `StartTlsWhenAvailable`. (#94)
+- **The Docker image is about a quarter of the size:** 0.5 GB instead of 2 GB. (#5)
 
 ### Fixed
 - The Docker container stops when the server crashes, instead of hanging at full CPU. (#109)

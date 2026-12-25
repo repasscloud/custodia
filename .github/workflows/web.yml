@@ -1,10 +1,12 @@
 name: web
 on:
   pull_request:
-    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', '.github/workflows/web.yml']
+    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', 'Directory.Packages.props', '.github/workflows/web.yml']
   push:
     branches: [dev, main]
-    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', '.github/workflows/web.yml']
+    paths: ['web/**', 'deploy/Dockerfile', '.dockerignore', 'Directory.Packages.props', '.github/workflows/web.yml']
+  # New problems are found in old software, so look again every week. GitHub runs this on the default branch only.
+  schedule: [{ cron: '17 20 * * 0' }]
 permissions:
   contents: read
 concurrency:
@@ -28,3 +30,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build -f deploy/Dockerfile -t custodia:ci .
+      # Fails on serious known problems that an update would fix. The rest cannot be acted on yet, so they are not reported.
+      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with: { image: 'custodia:ci', only-fixed: true, severity-cutoff: high, output-format: table }

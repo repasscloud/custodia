@@ -36,6 +36,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Check | Where |
 | --- | --- |
 | Server tests | Every change, on real PostgreSQL and SQL Server |
+| Known security problems in the container image and packages | Every change to them |
 | App tests | Every change on Linux; standalone file tests also on Windows |
 | Every app screen used against the demo server | macOS, iPhone simulator, Android emulator |
 | Standalone: add, photo, backup, restore, move to a server | macOS |
@@ -61,4 +62,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Languages other than English; Importing people from Okta; MySQL, MariaDB, Oracle and Db2; offline phone edits; moving photos and history from standalone to a server; container image scanning; administration, import and maintenance on the web.
+Languages other than English; Importing people from Okta; MySQL, MariaDB, Oracle and Db2; offline phone edits; moving photos and history from standalone to a server; administration, import and maintenance on the web.
