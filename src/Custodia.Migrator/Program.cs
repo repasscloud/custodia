@@ -28,9 +28,9 @@ try
 
 #if CUSTODIA_DEMO
     // Exists only in demo builds, so sample accounts can never reach a customer's database.
-    if (args is ["seed-demo"])
+    if (args is ["seed-demo", ..])
     {
-        if (await Custodia.Migrator.DemoData.SeedAsync(db) is { } password)
+        if (await Custodia.Migrator.DemoData.SeedAsync(db, args.ElementAtOrDefault(1) ?? "office") is { } password)
             Console.WriteLine($"DEMO READY. Sign in as admin, manager, stocktake or viewer with password: {password}");
         return 0;
     }
