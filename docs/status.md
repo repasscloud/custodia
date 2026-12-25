@@ -18,7 +18,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | --- | --- |
 | Asset register, statuses, custom fields, history, bulk edit | API, desktop, mobile and web |
 | People, locations, departments, categories and suppliers | API, apps and web |
-| Sign-in, roles, department limits, concurrent seats | API; managed in the desktop app |
+| Sign-in, built-in and custom roles, department limits, concurrent seats | API; managed in the desktop app |
 | CSV and Excel import with preview, errors and undo | API and app |
 | Customer-written reports, 9 included; Excel, CSV, PDF | API, app and web |
 | Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |

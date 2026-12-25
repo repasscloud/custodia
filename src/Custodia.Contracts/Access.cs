@@ -16,6 +16,7 @@ public sealed record UserDto(Guid Id, int Version, string UserName, string Displ
 public sealed record CreateUserRequest(string UserName, string DisplayName, string Password, Guid RoleId, Guid? DepartmentScopeId);
 public sealed record UpdateUserRequest(string DisplayName, Guid RoleId, Guid? DepartmentScopeId, bool IsActive);
 public sealed record ResetPasswordRequest(string NewPassword);
+public sealed record RoleInput(string Name, IReadOnlyList<string>? Permissions);
 public sealed record RoleDto(Guid Id, int Version, string Name, bool IsBuiltIn, IReadOnlyList<string> Permissions);
 
 public sealed record Capabilities(string ServerVersion, int BuildNumber, int MinimumClientBuild,

@@ -20,22 +20,16 @@ public static class DirectoryEndpoints
             (await graph.GroupsAsync((await Settings(store, ct)).App(), search, ct)).Select(g => new DirectoryGroupDto(g.Id, g.Name)));
         directory.MapPost("/preview", async (SettingsStore store, DirectoryImport import, CurrentUserContext current, CancellationToken ct) =>
         {
-            RequireWholeOrganisation(current);
+            current.RequireWholeOrganisation();
             return Describe(await import.PlanAsync(await Settings(store, ct), ct));
         });
         directory.MapPost("/import", async (DirectoryImportRequest request, SettingsStore store, DirectoryImport import, CurrentUserContext current, CancellationToken ct) =>
         {
-            RequireWholeOrganisation(current);
+            current.RequireWholeOrganisation();
             var plan = await import.PlanAsync(await Settings(store, ct), ct);
             if (plan.Token != request.Token) throw new ApiException(409, "directory_changed", "The directory or the people in Custodia changed since the preview. Preview it again.");
             return Describe(await import.ApplyAsync(current.OrganisationId, plan, null, ct));
         });
-    }
-
-    /// <summary>The import covers every department, so someone limited to one may not run it.</summary>
-    internal static void RequireWholeOrganisation(CurrentUserContext current)
-    {
-        if (current.Required.DepartmentScopeId is not null) throw ApiException.Forbidden();
     }
 
     private static async Task<DirectorySettings> Settings(SettingsStore store, CancellationToken ct) =>
