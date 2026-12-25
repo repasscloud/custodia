@@ -49,7 +49,7 @@ export type Read = (name: string) => string | null;
 
 /** A form that stays open, with everything typed, until the server accepts it. */
 export function RecordForm({ title, action, save, close, children, remove }: {
-  title: string; action: string; save: (read: Read) => Promise<unknown>; close: (saved: boolean) => void; children: ReactNode; remove?: () => Promise<unknown>;
+  title: string; action: string; save: (read: Read, exact: Read) => Promise<unknown>; close: (saved: boolean) => void; children: ReactNode; remove?: () => Promise<unknown>;
 }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,7 +69,8 @@ export function RecordForm({ title, action, save, close, children, remove }: {
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    void attempt(() => save((name) => String(form.get(name) ?? '').trim() || null));
+    const exact: Read = (name) => String(form.get(name) ?? '') || null; // for passwords, where a space counts
+    void attempt(() => save((name) => exact(name)?.trim() || null, exact));
   }
   return (
     <form onSubmit={submit}>

@@ -25,6 +25,8 @@ No version has been released yet, so this is everything so far.
 - **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
 - **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
 - **Web app:** plan maintenance, report repairs, and record finished work. (#31)
+- **Web app:** import a spreadsheet with a check before anything is saved, use saved layouts, and undo an import. (#31)
+- **Web app:** manage users, roles and seats, and change your own password. Signing out returns to the start page. (#31)
 - **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 
 ### Changed
