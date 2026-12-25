@@ -1,0 +1,76 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { ApiError, query } from './api';
+import { messageOf } from './App';
+
+/** Filters live in the address, so a search can be bookmarked, shared, and survives Back. */
+export function useFilter(path: string) {
+  const [filter, setFilter] = useState<Record<string, string>>(() => Object.fromEntries(new URLSearchParams(location.search)));
+  const [typed, setTyped] = useState(filter.search ?? '');
+  const set = (change: Record<string, string>) => setFilter((old) => Object.fromEntries(Object.entries({ ...old, page: '', ...change }).filter(([, v]) => v)));
+  useEffect(() => { history.replaceState(null, '', query(path, filter)); }, [path, filter]);
+  useEffect(() => {
+    if (typed === (filter.search ?? '')) return;
+    const wait = setTimeout(() => set({ search: typed.trim() }), 250);
+    return () => clearTimeout(wait);
+  }, [typed, filter.search]);
+  return { filter, set, typed, setTyped, page: Number(filter.page) || 1 };
+}
+
+export function Pager({ page, total, size, set }: { page: number; total: number; size: number; set: (change: Record<string, string>) => void }) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  // A change can empty the last page.
+  useEffect(() => { if (page > pages) set({ page: String(pages) }); }, [page, pages]);
+  return pages > 1 && (
+    <div className="row">
+      <button disabled={page <= 1} onClick={() => set({ page: String(page - 1) })}>Previous</button>
+      <span>Page {page} of {pages}</span>
+      <button disabled={page >= pages} onClick={() => set({ page: String(page + 1) })}>Next</button>
+    </div>
+  );
+}
+
+export const Failure = ({ error, retry }: { error?: string; retry?: () => unknown }) =>
+  error ? <p role="alert" className="bad">{error} {retry && <button type="button" onClick={() => void retry()}>Try again</button>}</p> : null;
+
+/** Reads a form's text by name. Empty means null, so clearing a box clears the value. */
+export type Read = (name: string) => string | null;
+
+/** A form that stays open, with everything typed, until the server accepts it. */
+export function RecordForm({ title, action, save, close, children, remove }: {
+  title: string; action: string; save: (read: Read) => Promise<unknown>; close: (saved: boolean) => void; children: ReactNode; remove?: () => Promise<unknown>;
+}) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  async function attempt(work: () => Promise<unknown>) {
+    setBusy(true);
+    setError('');
+    try {
+      await work();
+      close(true);
+    } catch (e) {
+      setError(e instanceof ApiError && e.code === 'conflict' ? 'Someone else changed this while you were editing. Copy anything you need, cancel, and open it again.' : messageOf(e));
+      setBusy(false);
+      setAsking(false);
+    }
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    void attempt(() => save((name) => String(form.get(name) ?? '').trim() || null));
+  }
+  return (
+    <form onSubmit={submit}>
+      <h1>{title}</h1>
+      <Failure error={error} />
+      <div className="form">{children}</div>
+      <div className="row">
+        <button className="main" disabled={busy}>{action}</button>
+        <button type="button" disabled={busy} onClick={() => close(false)}>Cancel</button>
+        {remove && (asking
+          ? <><span>Delete it for good?</span><button type="button" disabled={busy} onClick={() => void attempt(remove)}>Yes, delete</button><button type="button" disabled={busy} onClick={() => setAsking(false)}>Keep it</button></>
+          : <button type="button" disabled={busy} onClick={() => setAsking(true)}>Delete</button>)}
+      </div>
+    </form>
+  );
+}

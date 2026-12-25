@@ -29,6 +29,8 @@ public sealed class WebAppTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/a/0198c0de000070008000000000000001")]
+    [InlineData("/people")]
+    [InlineData("/places/locations")]
     [InlineData("/reports")]
     [InlineData("/reports/asset-register")]
     public async Task Page_is_served_with_a_strict_policy(string path)

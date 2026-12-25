@@ -26,10 +26,8 @@ public static class WebApp
     /// <summary>Addresses the web app handles itself. Printed labels open /a/{id}. Anything else stays a plain 404.</summary>
     public static void MapWebApp(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/", Page).AllowAnonymous().ExcludeFromDescription();
-        app.MapGet("/a/{id}", Page).AllowAnonymous().ExcludeFromDescription();
-        app.MapGet("/reports", Page).AllowAnonymous().ExcludeFromDescription();
-        app.MapGet("/reports/{slug}", Page).AllowAnonymous().ExcludeFromDescription();
+        foreach (var path in new[] { "/", "/a/{id}", "/people", "/places/{list}", "/reports", "/reports/{slug}" })
+            app.MapGet(path, Page).AllowAnonymous().ExcludeFromDescription();
     }
 
     private static IResult Page(HttpContext context, IWebHostEnvironment environment)
