@@ -418,6 +418,7 @@ Future<bool> confirm(BuildContext context, String title, String detail, String a
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title),
+        scrollable: true,
         content: SizedBox(width: 400, child: Text(detail)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(no)),

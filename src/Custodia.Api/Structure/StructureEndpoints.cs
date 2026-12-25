@@ -9,6 +9,7 @@ using Custodia.Domain.CustomFields;
 using Custodia.Domain.Organisation;
 using Custodia.Infrastructure.Assets;
 using Custodia.Infrastructure.Persistence;
+using Custodia.Infrastructure.Structure;
 using Microsoft.EntityFrameworkCore;
 
 namespace Custodia.Api.Structure;
@@ -43,6 +44,31 @@ public static class StructureEndpoints
             UpdateField);
 
         MapPeople(app);
+        MapFieldSets(app);
+    }
+
+    private static void MapFieldSets(IEndpointRouteBuilder app)
+    {
+        var sets = app.MapGroup("/api/field-sets").WithTags("Structure").Requires(Permissions.StructureWrite).Requires(Permissions.FieldsWrite);
+        sets.MapGet("/", async (CustodiaDbContext db, CurrentUserContext current, CancellationToken ct) =>
+        {
+            var result = new List<FieldSetDto>();
+            foreach (var set in FieldSets.All)
+                result.Add(new(set.Id, set.Name, set.Description, (await FieldSets.PlanAsync(db, current.OrganisationId, set, add: false, ct))
+                    .Select(c => new FieldSetCategoryDto(c.Name, c.IsNew, c.Fields.Select(f => new FieldSetFieldDto(f.Field.Name, f.Field.Type.ToString(), f.IsNew)).ToList())).ToList()));
+            return result;
+        });
+        sets.MapPost("/{id}", async (string id, CustodiaDbContext db, CurrentUserContext current, CancellationToken ct) =>
+        {
+            var set = FieldSets.All.FirstOrDefault(s => s.Id == id) ?? throw ApiException.NotFound("Field set");
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // Holds the organisation's row, so two people adding sets at once cannot both create the same category.
+            await db.Organisations.Where(o => o.Id == current.OrganisationId).ExecuteUpdateAsync(o => o.SetProperty(x => x.Name, x => x.Name), ct);
+            var added = await FieldSets.PlanAsync(db, current.OrganisationId, set, add: true, ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return new FieldSetResult(added.Count(c => c.IsNew), added.Sum(c => c.Fields.Count(f => f.IsNew)));
+        });
     }
 
     private static LocationKind Kind(NodeInput input) => AssetWriter.ParseEnum<LocationKind>(input.Kind ?? nameof(LocationKind.Other), "Kind");

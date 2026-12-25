@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:custodia/ui/admin.dart';
 import 'package:custodia/ui/common.dart';
 import 'package:custodia/ui/import_page.dart';
 import 'package:custodia/ui/maintenance_page.dart';
@@ -190,6 +191,52 @@ void main() {
     await press(tester, 'Save');
     final post = layouts.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/api/import-presets');
     expect(jsonDecode(post.body)['name'], 'Depot');
+  });
+
+  Map<String, Object?> category(String name, bool isNew, Map<String, bool> fields) => {
+    'name': name,
+    'isNew': isNew,
+    'fields': [
+      for (final f in fields.entries) {'name': f.key, 'type': 'Text', 'isNew': f.value},
+    ],
+  };
+  final setup = FakeServer()..permissions = const ['assets.read', 'structure.read', 'structure.write', 'fields.write'];
+  setup.replies.addAll({
+    'GET /api/field-sets': (_) => [
+      {
+        'id': 'office',
+        'name': 'Office',
+        'description': 'Computers and vehicles.',
+        'categories': [
+          category('Computers', false, {'RAM': false, 'Processor': true}),
+          category('Vehicles', false, {'Registration': false}),
+          category('Printers', true, {'Toner or ink': true}),
+        ],
+      },
+      {
+        'id': 'done',
+        'name': 'School',
+        'description': 'Nothing new.',
+        'categories': [
+          category('Computers', false, {'RAM': false}),
+        ],
+      },
+    ],
+    'POST /api/field-sets/office': (_) => {'categories': 1, 'fields': 2},
+  });
+  screenTest('ready-made fields list only what is missing, and are added after a yes', const SetupPage(), setup, (tester) async {
+    bool added() => setup.requests.any((r) => r.method == 'POST' && r.url.path.startsWith('/api/field-sets'));
+    await press(tester, 'Custom fields');
+    await press(tester, 'Add ready-made fields');
+    await press(tester, 'School: Nothing new.');
+    expect(find.text('Everything in "School" is already here'), findsOneWidget);
+    await press(tester, 'Add ready-made fields');
+    await press(tester, 'Office: Computers and vehicles.');
+    expect(find.textContaining('Computers: Processor\nPrinters (new category): Toner or ink\n\n'), findsOneWidget);
+    expect(added(), isFalse);
+    await press(tester, 'Add');
+    expect(added(), isTrue);
+    expect(find.text('1 categories and 2 fields added'), findsOneWidget);
   });
 
   final counting = FakeServer()..permissions = const ['assets.read', 'structure.read', 'stocktake.run'];
