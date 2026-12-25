@@ -207,9 +207,9 @@ public sealed class AttachmentTests(ApiFixture api) : IClassFixture<ApiFixture>,
         return row.PhotoId;
     }
 
-    private static async Task<HttpStatusCode> MakeMain(HttpClient client, Guid id, int version)
+    private static async Task<HttpStatusCode> MakeMain(HttpClient client, Guid id, int version, string query = "")
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/attachments/{id}/main");
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/attachments/{id}/main{query}");
         request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
         return (await client.SendAsync(request, Ct)).StatusCode;
     }
@@ -235,6 +235,20 @@ public sealed class AttachmentTests(ApiFixture api) : IClassFixture<ApiFixture>,
         Assert.Equal(first.Id, await MainPhoto());
         var history = await _admin.GetFromJsonAsync<List<HistoryEntry>>($"/api/assets/{_asset}/history", Ct);
         Assert.Equal(2, history!.Count(h => h.Action == "main_photo_chosen"));
+    }
+
+    [Fact]
+    public async Task A_moved_main_photo_never_replaces_one_that_somebody_chose()
+    {
+        _asset = await NewAsset(null);
+        AttachmentDto first = await Uploaded(Photo()), moved = await Uploaded(Photo()), chosen = await Uploaded(Photo());
+        Assert.Equal(first.Id, await MainPhoto());
+        Assert.Equal(HttpStatusCode.OK, await MakeMain(_admin, moved.Id, 1, "?unlessChosen=true"));
+        Assert.Equal(moved.Id, await MainPhoto()); // being first is not a choice
+
+        Assert.Equal(HttpStatusCode.OK, await MakeMain(_admin, chosen.Id, 1));
+        Assert.Equal(HttpStatusCode.OK, await MakeMain(_admin, first.Id, 1, "?unlessChosen=true"));
+        Assert.Equal(chosen.Id, await MainPhoto());
     }
 
     [Fact]

@@ -21,11 +21,13 @@ No version has been released yet, so this is everything so far.
 - **File storage** in a server folder, a mounted network share, or S3 and compatible services. (#75)
 - **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
+- **A way back in** when no administrator can sign in: `Custodia.Migrator reset-password`, run on the server. (#18)
 - **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
 - **Move a standalone register to a server** from the desktop app, with its people, places and photos. It is checked first and can be undone. (#35)
 - **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
 - **Web app:** plan maintenance, report repairs, and record finished work. (#31)
 - **Web app:** import a spreadsheet with a check before anything is saved, use saved layouts, and undo an import. (#31)
+- **Web app:** manage users, roles and seats, and change your own password. Signing out returns to the start page. (#31)
 - **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 
 ### Changed

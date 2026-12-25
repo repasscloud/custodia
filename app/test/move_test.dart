@@ -179,7 +179,9 @@ void main() {
       await settle();
       expect(find.textContaining('3 of 3 photos'), findsOneWidget);
     });
-    expect(mains(server), isEmpty); // version 2: someone already chose on the server
+    // It was changed on the server meanwhile, and only the server knows whether somebody chose another.
+    final main = server.requests.singleWhere((r) => r.url.path == '/api/attachments/x/main');
+    expect((main.url.query, main.headers['If-Match']), ('unlessChosen=true', '"2"'));
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('another backup can be chosen after the first', (tester) async {
