@@ -132,7 +132,12 @@ public static class ImportEndpoints
 
         using var buffer = new MemoryStream();
         try { await using var stored = await (await storage.AtAsync(job.StoredIn, ct)).OpenAsync(job.StorageKey, ct); await stored.CopyToAsync(buffer, ct); }
-        catch (FileNotFoundException) { throw ApiException.Conflict(); } // somebody else has just finished this import
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Finishing an import deletes its spreadsheet, so somebody else may have done that just now.
+            if (!await x.Db.ImportJobs.AnyAsync(j => j.Id == id && j.Status == ImportStatus.Uploaded, ct)) throw ApiException.Conflict();
+            throw new DomainException("The uploaded spreadsheet is missing from the server. Upload it again.");
+        }
         var sheet = SpreadsheetReader.Read(buffer.ToArray());
         var scope = await x.ScopeAsync(ct);
         x.Current.Source = job.AuditSource;

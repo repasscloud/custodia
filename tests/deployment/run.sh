@@ -2,6 +2,8 @@
 # Builds the image and tests it against real services in containers, then removes them all.
 #   tests/deployment/run.sh PostgreSQL SMB
 #   tests/deployment/run.sh SqlServer S3
+#   tests/deployment/run.sh MySql S3
+#   tests/deployment/run.sh MariaDb SMB
 # Needs Docker, openssl and Python 3. SMB also needs a Docker host whose kernel supports cifs, as Docker Desktop and most Linux systems do.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -13,7 +15,10 @@ WORK=$(mktemp -d)
 case $DATABASE in
   PostgreSQL) export CONNECTION="Host=postgresql;Database=custodia;Username=custodia;Password=$PASSWORD" APP_CONNECTION="Host=postgresql;Database=custodia;Username=custodia_app;Password=$APP_PASSWORD" ;;
   SqlServer) export CONNECTION="Server=sqlserver;Database=custodia;User Id=sa;Password=$PASSWORD;TrustServerCertificate=True" APP_CONNECTION="Server=sqlserver;Database=custodia;User Id=custodia_app;Password=$APP_PASSWORD;TrustServerCertificate=True" ;;
-  *) echo "The database must be PostgreSQL or SqlServer" >&2; exit 2 ;;
+  MySql | MariaDb)
+    server=$(tr '[:upper:]' '[:lower:]' <<< "$DATABASE")
+    export CONNECTION="Server=$server;Database=custodia;User ID=custodia;Password=$PASSWORD" APP_CONNECTION="Server=$server;Database=custodia;User ID=custodia_app;Password=$APP_PASSWORD" ;;
+  *) echo "The database must be PostgreSQL, SqlServer, MySql or MariaDb" >&2; exit 2 ;;
 esac
 files=(-f compose.yaml)
 case $STORAGE in SMB) files+=(-f smb.yaml) ;; S3) ;; *) echo "The storage must be SMB or S3" >&2; exit 2 ;; esac
@@ -46,6 +51,9 @@ if [ "$STORAGE" = SMB ]; then compose up --detach --build --wait "$database" "$s
 if [ "$DATABASE" = SqlServer ]; then # PostgreSQL makes the account itself, with the script customers use
   compose exec -T sqlserver sh -c '/opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "$0"' "CREATE LOGIN custodia_app WITH PASSWORD = '$APP_PASSWORD'"
 fi
+case $DATABASE in MySql | MariaDb) # the script customers use covers one database, and this test has one for each sample
+  compose exec -T "$database" sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD $(command -v mariadb || command -v mysql) --user=root --execute="$0"' 'GRANT ALL ON `custodia\_%`.* TO custodia WITH GRANT OPTION' ;;
+esac
 
 # Every sample organisation, each in its own database. The office comes last and stays for the other checks.
 main=$CONNECTION main_app=$APP_CONNECTION
@@ -54,6 +62,7 @@ for SAMPLE in university construction office; do
   CONNECTION=$main APP_CONNECTION=$main_app
   [ $SAMPLE = office ] || CONNECTION=${main/Database=custodia/Database=custodia_$SAMPLE} APP_CONNECTION=${main_app/Database=custodia/Database=custodia_$SAMPLE}
   compose run --rm migrate
+  compose run --rm migrate # again, as when nothing is new
   CUSTODIA_PASSWORD=$(compose run --rm seed | sed -n 's/.*password: *//p' | tr -d '\r ')
   export CUSTODIA_PASSWORD
   compose up --detach --wait api

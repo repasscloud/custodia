@@ -8,6 +8,6 @@ Expected validation once scaffolds exist: `flutter analyze`, `flutter test`, `do
 
 After changing the model, `src/add-migration.sh <name>` adds the migration for every database. A test fails for one that was forgotten.
 
-`tests/deployment/run.sh PostgreSQL SMB` and `tests/deployment/run.sh SqlServer S3` test the finished Docker image beside real services in containers, and remove them afterwards. GitHub runs both on every change that affects the image.
+`tests/deployment/run.sh PostgreSQL SMB`, and the same with `SqlServer S3`, `MySql S3` or `MariaDb SMB`, test the finished Docker image beside real services in containers, and remove them afterwards. GitHub runs all four on every change that affects the image.
 
 Use clean design boundaries: domain/application/infrastructure/API, shared Flutter services with local and remote adapters, customer-operated storage, and server-verified licensing. No vendor asset-data hosting.

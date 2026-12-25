@@ -1,0 +1,17 @@
+# MySQL instead of PostgreSQL. Set COMPOSE_FILE=compose.yaml:mysql.yaml in .env before the first start, and keep it.
+# Changing it later does not move your data: see "Changing to another database" in docs/database-support.md.
+services:
+  db:
+    image: mysql:8.4
+    environment: !override { MYSQL_DATABASE: custodia, MYSQL_ROOT_HOST: localhost, MYSQL_ROOT_PASSWORD: '${POSTGRES_PASSWORD}' }
+    volumes: !override ['./data/database-mysql:/var/lib/mysql', './database-mysql:/docker-entrypoint-initdb.d:ro']
+    # Healthy only when the accounts are there. The script that makes them runs once.
+    healthcheck: !override { test: ['CMD-SHELL', 'MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysql --host=127.0.0.1 --user=custodia --execute="SELECT 1" custodia'], interval: 5s, timeout: 3s, retries: 30 }
+  migrate:
+    environment:
+      Database__Provider: MySql
+      Database__ConnectionString: Server=db;Database=custodia;User ID=custodia;Password=${POSTGRES_PASSWORD}
+  api:
+    environment:
+      Database__Provider: MySql
+      Database__ConnectionString: Server=db;Database=custodia;User ID=custodia_app;Password=${DATABASE_APP_PASSWORD}

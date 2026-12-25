@@ -4,6 +4,8 @@ using Custodia.Domain.Importing;
 using Custodia.Domain.Organisation;
 using Custodia.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace Custodia.ApiTests;
@@ -91,6 +93,45 @@ public sealed class EngineTests(DatabaseServer server)
         second.Add(new Person(database.OrganisationId, "Later"));
         await second.SaveChangesAsync(Ct);
         Assert.Equal(1, await first.People.CountAsync(Ct));
+    }
+
+    /// <summary>
+    /// Written as SQL for the first release's tables, so it stays true as the model changes, and every later migration for these databases runs
+    /// on real rows. Until there is a second one, it shows only that the first keeps them.
+    /// </summary>
+    [Fact]
+    public async Task Upgrading_from_the_first_release_for_MySQL_and_MariaDB_keeps_the_data()
+    {
+        var database = await server.CreateAsync(empty: true);
+        if (!database.IsMySqlFamily) return;
+        await using var db = database.Open();
+        await db.GetService<IMigrator>().MigrateAsync(db.Database.GetMigrations().First(), Ct);
+        const string at = "'2026-12-26 01:02:03.456789'", org = "'00000000-0000-7000-8000-000000000001'", record = $"{org}, 1, {at}, {at}";
+        string Id(int n) => $"'00000000-0000-7000-8000-{n:000000000000}'";
+        foreach (var sql in new[]
+                 {
+                     $"INSERT INTO Organisations (Id, Name, SeatLock) VALUES ({org}, 'Zoë & Söhne 📷', 0)",
+                     $"INSERT INTO AssetCategories (OrganisationId, Version, CreatedAt, UpdatedAt, Id, Name, IsActive) VALUES ({record}, {Id(2)}, 'Cameras', 1)",
+                     $"INSERT INTO AssetStatuses (OrganisationId, Version, CreatedAt, UpdatedAt, Id, Name, NormalisedName, Kind, SortOrder, IsActive) VALUES ({record}, {Id(3)}, 'Available', 'AVAILABLE', 'Available', 0, 1)",
+                     $"INSERT INTO Assets (OrganisationId, Version, CreatedAt, UpdatedAt, Id, Tag, NormalisedTag, Name, CategoryId, StatusId, `Condition`, PurchasePrice) VALUES ({record}, {Id(4)}, 'cam-1', 'CAM-1', 'Camera', {Id(2)}, {Id(3)}, 'Good', 1234.5678)",
+                     $"INSERT INTO AssetStatusChanges (Id, AssetId, FromStatusId, ToStatusId, At) VALUES ({Id(5)}, {Id(4)}, {Id(3)}, {Id(3)}, {at})",
+                     $"INSERT INTO AuditEvents (Id, OrganisationId, At, ActorName, Action, RecordType, RecordId) VALUES ({Id(6)}, {org}, {at}, 'Ann', 'created', 'Asset', {Id(4)})",
+                 })
+            await db.Database.ExecuteSqlRawAsync(sql, Ct);
+
+        await db.Database.MigrateAsync(Ct);
+        await Seeder.SeedAsync(db, "Ignored", Ct);
+        await AppAccount.GrantAsync(db, database.AppAccount, Ct);
+
+        await using var app = database.Open(asApp: true);
+        Assert.Equal("Zoë & Söhne 📷", (await app.Organisations.SingleAsync(Ct)).Name);
+        var asset = await app.Assets.Include(a => a.StatusHistory).SingleAsync(Ct);
+        Assert.Equal(("cam-1", 1234.5678m, 1), (asset.Tag, asset.PurchasePrice, asset.Version));
+        Assert.Equal(new DateTimeOffset(2026, 12, 26, 1, 2, 3, TimeSpan.Zero).AddTicks(4567890), asset.CreatedAt);
+        Assert.Single(asset.StatusHistory);
+        Assert.Equal("Ann", (await app.AuditEvents.SingleAsync(e => e.RecordId == asset.Id, Ct)).ActorName);
+        asset.Rename("Camera 2");
+        await app.SaveChangesAsync(Ct);
     }
 
     [Theory]

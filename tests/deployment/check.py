@@ -116,17 +116,31 @@ if STORAGE == "S3":
         time.sleep(1)
     check("photos return with the storage", readable(photo))
 
+DATABASE = os.environ["DATABASE"]
+db, mysql = DATABASE.lower(), DATABASE in ("MySql", "MariaDb")
+CLIENT = "mariadb" if DATABASE == "MariaDb" else "mysql"
+
+
 def as_api(text):
     """Runs SQL with the API's own account and returns what the database says, refusals included."""
     tool = ('PGPASSWORD="$1" psql -h 127.0.0.1 -U custodia_app -d custodia -Atc "$0"' if DATABASE == "PostgreSQL" else
+            f'MYSQL_PWD="$1" {CLIENT} -h 127.0.0.1 -u custodia_app custodia -N --init-command="SET sql_mode=ANSI_QUOTES" -e "$0"' if mysql else
             '/opt/mssql-tools18/bin/sqlcmd -C -I -S localhost -d custodia -U custodia_app -P "$1" -Q "$0"')
     return compose("exec", "-T", db, "sh", "-c", f"{tool} 2>&1 || true", text, os.environ["APP_PASSWORD"])
 
 
 # Backup and restore, with the commands from docs/backup.md.
-DATABASE = os.environ["DATABASE"]
-db = DATABASE.lower()
-sql = lambda text: compose("exec", "-T", db, "sh", "-c", '/opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "$0"', text)
+def sql(text, name="custodia"):
+    """Runs SQL as the database's administrator."""
+    tool = ('psql -v ON_ERROR_STOP=1 -U custodia -d "$1" -Atc "$0"' if DATABASE == "PostgreSQL" else
+            f'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" {CLIENT} -u root -N --init-command="SET sql_mode=ANSI_QUOTES" -e "$0" "$1"' if mysql else
+            '/opt/mssql-tools18/bin/sqlcmd -b -C -I -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -d "$1" -Q "$0"')
+    return compose("exec", "-T", db, "sh", "-c", tool, text, name)
+
+
+# With the options from docs/backup.md.
+DUMP = f'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" {CLIENT}{"-dump" if CLIENT == "mariadb" else "dump"} -u root --single-transaction --no-tablespaces custodia'
+LOAD = f'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" {CLIENT} -u root "$0"'
 BAK = "/var/opt/mssql/data/custodia.bak"
 in_data = lambda *args, data=None: compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "tar", "api", *args, data=data, binary=True)
 
@@ -142,6 +156,16 @@ def email_works():
 said = as_api('SELECT "Name" FROM "Organisations"'); check("the API's database account can read", "Deployment test" in said, said)
 for text in ('DELETE FROM "AuditEvents"', 'DROP TABLE "Loans"', 'CREATE TABLE "Extra" (id int)'):
     said = as_api(text); check(f"but not run {text}", "denied" in said or "must be owner" in said or "do not have permission" in said, said)
+
+
+# An older release must not touch a database that a newer one has upgraded.
+STATUS = ("run", "--rm", "migrate", "migrator/Custodia.Migrator.dll", "status")
+sql("""INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ('29990101000000_Future', '99')""")
+compose("run", "--rm", "migrate", code=2)
+compose(*STATUS, code=2)
+sql("""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '29990101000000_Future'""")
+compose(*STATUS)
+check("a database from a newer release is left alone", True)
 
 
 def fingerprint():
@@ -174,8 +198,11 @@ code = json.loads(subprocess.run(["docker", "inspect", "--format", "{{json .Stat
 check("a normal stop is clean", code == 0, code)
 if DATABASE == "PostgreSQL":
     dump = compose("exec", "-T", db, "pg_dump", "-U", "custodia", "-Fc", "custodia", binary=True)
+elif mysql:
+    dump = compose("exec", "-T", db, "sh", "-c", DUMP, binary=True)
+    check("the dump is complete", b"Dump completed" in dump[-200:], dump[-200:])
 else:
-    sql(f"BACKUP DATABASE custodia TO DISK = '{BAK}' WITH INIT, CHECKSUM")
+    sql(f"BACKUP DATABASE custodia TO DISK = '{BAK}' WITH INIT, CHECKSUM", "master")
     dump = compose("exec", "-T", db, "cat", BAK, binary=True)
 files, keys = in_data("-cf", "-", "-C", "/data", "files", "reports"), in_data("-cf", "-", "-C", "/data", "keys")
 compose("start", "api")
@@ -196,14 +223,19 @@ if DATABASE == "PostgreSQL":
     empty = compose("exec", "-T", db, "psql", "-U", "custodia", "-Atc", "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'").strip()
     check("the new database is empty", empty == "0", empty)
     compose("exec", "-T", db, "pg_restore", "-U", "custodia", "-d", "custodia", "--exit-on-error", data=dump)
+elif mysql:
+    empty = sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'custodia'").strip()
+    check("the new database is empty", empty == "0", empty)
+    compose("exec", "-T", db, "sh", "-c", LOAD, "custodia", data=dump)
+    compose("run", "--rm", "migrate") # gives the API's new account its rights
 else:
-    check("the new database is empty", "nothing here" in sql("IF DB_ID('custodia') IS NULL PRINT 'nothing here'"))
+    check("the new database is empty", "nothing here" in sql("IF DB_ID('custodia') IS NULL PRINT 'nothing here'", "master"))
     compose("exec", "-T", db, "sh", "-c", f"cat > {BAK}", data=dump)
-    sql(f"RESTORE DATABASE custodia FROM DISK = '{BAK}' WITH CHECKSUM")
-    sql(f"CREATE LOGIN custodia_app WITH PASSWORD = '{os.environ['APP_PASSWORD']}'")
+    sql(f"RESTORE DATABASE custodia FROM DISK = '{BAK}' WITH CHECKSUM", "master")
+    sql(f"CREATE LOGIN custodia_app WITH PASSWORD = '{os.environ['APP_PASSWORD']}'", "master")
     compose("run", "--rm", "migrate") # connects the restored database user to the new login
 in_data("-xf", "-", "-C", "/data", data=files)
-compose("run", "--rm", "migrate", "migrator/Custodia.Migrator.dll", "status") # fails unless the database is complete and up to date
+compose(*STATUS) # fails unless the database is complete and up to date
 compose("up", "--detach", "--wait", "api")
 sign_in()
 check("sign in with the same password", token is not None)
@@ -233,4 +265,32 @@ if STORAGE == "SMB": compose("exec", "-T", "smb", "find", "/share", "-name", nam
 else: aws("s3", "rm", "s3://custodia/" + next(line.split()[-1] for line in aws("s3", "ls", "--recursive", "s3://custodia/").splitlines() if line.endswith(name)))
 found = compose("run", "--rm", "--no-deps", "api", "api/Custodia.Api.dll", "check-files", code=1)
 check("a lost file is named", "p.jpg is missing." in found and "Problems were found" in found, found[-300:])
+
+if mysql:
+    # Rights that every account has. Only here, because they reach the whole server and other tests share theirs.
+    ways = [("GRANT DELETE ON *.* TO PUBLIC", "REVOKE DELETE ON *.* FROM PUBLIC"), ("CREATE ROLE everybody; GRANT everybody TO PUBLIC", "DROP ROLE everybody")] if "MariaDB" in sql("SELECT VERSION()") \
+        else [("CREATE ROLE everybody; SET GLOBAL mandatory_roles = 'everybody'", "SET GLOBAL mandatory_roles = ''; DROP ROLE everybody")]
+    for give, take in ways:
+        sql(give)
+        refused = compose("run", "--rm", "migrate", code=1)
+        sql(take)
+        check(f"refused after: {give}", "has rights on the whole database or server" in refused, refused[-300:])
+    compose("run", "--rm", "migrate")
+
+    # These databases save every change to a table at once, so a migration that stops halfway leaves a mixture. There is one migration so far, so here a table that is in the way stops the first.
+    broken = os.environ["CONNECTION"].replace("Database=custodia;", "Database=custodia_broken;")
+    migrate = lambda *args, **more: compose("run", "--rm", "-e", f"Database__ConnectionString={broken}", "migrate", *args, **more)
+    tables = lambda: int(sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'custodia_broken'"))
+    sql('CREATE DATABASE custodia_broken; CREATE TABLE custodia_broken."UserSessions" (id int); GRANT ALL ON custodia_broken.* TO custodia WITH GRANT OPTION')
+    migrate(code=1)
+    check("a migration that fails stops halfway", 2 < tables() < 40, tables())
+    migrate(code=1)
+    migrate("migrator/Custodia.Migrator.dll", "status", code=3)
+    check("and is never taken for a finished one", True)
+    sql("DROP DATABASE custodia_broken; CREATE DATABASE custodia_broken")
+    compose("exec", "-T", db, "sh", "-c", LOAD, "custodia_broken", data=dump)
+    migrate()
+    migrate("migrator/Custodia.Migrator.dll", "status")
+    count = sql('SELECT COUNT(*) FROM "Assets" WHERE "ArchivedAt" IS NULL', "custodia_broken").strip()
+    check("restoring the backup into an empty database repairs it", int(count) == before[0], count)
 sys.exit(failed)

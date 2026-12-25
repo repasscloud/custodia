@@ -21,7 +21,7 @@
 - Importing people from Entra ID creates people who can hold assets, never logins. Leavers become inactive and are never deleted. A doubtful answer from Microsoft changes nothing.
 
 ## Proposed / open
-- Initial DB support PG and SQL Server; MySQL/MariaDB/Oracle/Db2 after tested.
+- DB support: PG, SQL Server, MySQL and MariaDB. Oracle/Db2 deferred. One engine per installation; no conversion between engines.
 - Flutter single app with adaptive desktop/mobile features or separate Dart packages.
 - Whether mobile outside VPN requires customer-provided public ingress.
 - Standalone licensing experience.

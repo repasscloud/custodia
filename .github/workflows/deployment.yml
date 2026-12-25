@@ -1,5 +1,5 @@
 name: deployment
-# The real image beside real services: an SMB share, S3 storage, an encrypted mail server and both databases.
+# The real image beside real services: an SMB share, S3 storage, an encrypted mail server and every supported database.
 on:
   pull_request:
     paths: ['src/**', 'web/**', 'reports/**', 'deploy/**', 'tests/deployment/**', '*.props', 'global.json', '.github/workflows/deployment.yml']
@@ -21,13 +21,23 @@ jobs:
         include:
           - { database: PostgreSQL, storage: SMB }
           - { database: SqlServer, storage: S3 }
+          - { database: MySql, storage: S3 }
+          - { database: MariaDb, storage: SMB }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tests/deployment/run.sh ${{ matrix.database }} ${{ matrix.storage }}
   install:
-    name: install guide
+    name: install guide (${{ matrix.database }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { database: PostgreSQL }
+          - { database: MariaDB, file: mariadb.yaml }
+          - { database: MySQL, file: mysql.yaml }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tests/deployment/install.sh
+        env: { DATABASE_FILE: '${{ matrix.file }}' }

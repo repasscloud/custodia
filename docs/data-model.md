@@ -17,7 +17,7 @@ Organisation, Site, Location (self-hierarchy), Department, Person/Custodian, Use
 - Standalone schema may have fewer identity/session entities but preserve transferable domain semantics.
 
 ## Initial storage engines
-Standalone SQLite. Shared PostgreSQL and SQL Server first. MySQL and MariaDB next; Oracle subject to provider compatibility/cost; IBM Db2 future evaluation. EF Core abstraction is not proof of schema portability. Test generated SQL, migrations, indexing, data types, decimals, case handling, concurrency and transactions on each engine.
+Standalone SQLite. Shared PostgreSQL, SQL Server, MySQL and MariaDB. Oracle subject to provider compatibility/cost; IBM Db2 future evaluation. EF Core abstraction is not proof of schema portability. Test generated SQL, migrations, indexing, data types, decimals, case handling, concurrency and transactions on each engine.
 
 ## Files and backups
 Atomic metadata transition only after successful authorised upload; staged/temp uploads cleaned; checksum validation; quota/size limits and malware scanning policy for shared uploads. Backup/restore must cover both database and file store together.

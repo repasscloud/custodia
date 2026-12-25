@@ -23,6 +23,18 @@ services:
     environment: { ACCEPT_EULA: 'Y', MSSQL_SA_PASSWORD: '${PASSWORD}' }
     healthcheck: { test: ['CMD-SHELL', '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P ${PASSWORD} -Q "SELECT 1"'], interval: 3s, timeout: 5s, retries: 60 }
     networks: [test]
+  mysql: &mysql
+    image: mysql:8.4
+    profiles: [MySql]
+    environment: { MYSQL_DATABASE: custodia, MYSQL_ROOT_HOST: localhost, MYSQL_ROOT_PASSWORD: '${PASSWORD}', DATABASE_APP_PASSWORD: '${APP_PASSWORD}' }
+    volumes: ['../../deploy/examples/database-mysql:/docker-entrypoint-initdb.d:ro']
+    healthcheck: { test: ['CMD-SHELL', 'MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysqladmin ping --host=127.0.0.1 --user=root --silent'], interval: 2s, timeout: 3s, retries: 90 }
+    networks: [test]
+  mariadb:
+    <<: *mysql
+    image: mariadb:11.8
+    profiles: [MariaDb]
+    healthcheck: { test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized'], interval: 2s, timeout: 3s, retries: 90 }
   # A Windows-style share that insists on encryption, mounted the way docs/deployment.md says.
   smb:
     profiles: [SMB]

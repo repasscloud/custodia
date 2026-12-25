@@ -67,7 +67,10 @@ public sealed class AppAccountTests(DatabaseServer server)
     {
         var database = await server.CreateAsync();
         await using var owner = database.Open();
-        var account = Quote(database, database.AppAccount);
+        // These rights reach the whole server, and the usual account is shared with tests that run at the same time and would be refused too.
+        var user = database.IsMySqlFamily ? "own_" + Guid.NewGuid().ToString("N")[..12] : database.AppAccount;
+        var account = Quote(database, user);
+        if (database.IsMySqlFamily) await database.AsAdministratorAsync($"CREATE USER {account}");
         var other = "other_" + Guid.NewGuid().ToString("N")[..12];
         var name = new DbConnectionStringBuilder { ConnectionString = database.Connection }["Database"].ToString();
         (string Give, string Take)[] ways = database.IsMySqlFamily
@@ -79,6 +82,9 @@ public sealed class AppAccountTests(DatabaseServer server)
                 ($"GRANT CREATE ON *.* TO {account}", $"REVOKE CREATE ON *.* FROM {account}"),
                 .. database.Provider == DatabaseSetup.MySql ? new[] { ($"GRANT ROLE_ADMIN ON *.* TO {account}", $"REVOKE ROLE_ADMIN ON *.* FROM {account}") } : [],
                 ($"CREATE ROLE {other}; GRANT {other} TO {account}", $"DROP ROLE {other}"),
+                .. database.Provider == DatabaseSetup.MariaDb ? new[] { ($"GRANT DELETE ON `{name}`.* TO PUBLIC", $"REVOKE DELETE ON `{name}`.* FROM PUBLIC"), ("GRANT DELETE ON AuditEvents TO PUBLIC", "REVOKE DELETE ON AuditEvents FROM PUBLIC") } : [],
+                // An account without a name gives its rights on a database to everybody.
+                ($"CREATE USER ''@'10.0.0.2'; GRANT DELETE ON `{name}`.* TO ''@'10.0.0.2'", "DROP USER ''@'10.0.0.2'"),
                 // The same name from another place is another account, and the server chooses between them.
                 ($"CREATE USER {account}@'10.0.0.1'; GRANT DELETE ON AuditEvents TO {account}@'10.0.0.1'", $"DROP USER {account}@'10.0.0.1'"),
                 ($"CREATE USER {account}@'10.0.0.1'; GRANT DROP ON `{name}`.* TO {account}@'10.0.0.1'", $"DROP USER {account}@'10.0.0.1'"),
@@ -110,10 +116,10 @@ public sealed class AppAccountTests(DatabaseServer server)
         foreach (var (give, take) in ways)
         {
             await database.AsAdministratorAsync(give);
-            var error = await Record.ExceptionAsync(() => AppAccount.GrantAsync(owner, database.AppAccount, Ct));
+            var error = await Record.ExceptionAsync(() => AppAccount.GrantAsync(owner, user, Ct));
             if (error is not DomainException) accepted.Add(give);
             await database.AsAdministratorAsync(take);
-            await AppAccount.GrantAsync(owner, database.AppAccount, Ct);
+            await AppAccount.GrantAsync(owner, user, Ct);
         }
         Assert.True(accepted.Count == 0, "Accepted after:\n" + string.Join("\n", accepted));
     }

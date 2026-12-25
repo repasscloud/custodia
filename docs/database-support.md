@@ -4,10 +4,29 @@
 | PostgreSQL | Supported. Every change is tested on it |
 | Microsoft SQL Server | Supported. Every change is tested on it |
 | SQLite | Standalone desktop app only |
-| MySQL 8.4, MariaDB 11.8 | Being added. Every change is tested on both. Not supported until deployment, backup and restore are tested too |
+| MySQL 8.4 | Supported. Every change is tested on it |
+| MariaDB 11.8 | Supported. Every change is tested on it |
 | Oracle, IBM Db2 | Not supported. Not recommended for now |
 
 A database counts as supported only when it has its own migrations, the whole server test suite passes on it, and backup and restore are documented and tested.
+
+**Versions.** Custodia refuses MySQL before 8.4 and MariaDB before 11.8. It starts on newer ones, with a warning in the migrator's log, because they are not tested. Services that imitate MySQL, such as Amazon Aurora, are not tested either.
+
+## What was tested on MySQL and MariaDB
+Each by itself, on every change:
+
+- The whole server test suite, with a separate owner and API account. It includes people racing for seats, roles, main photos, tags and the same import.
+- The finished image: install, run the migrator again, `status`, a database from a newer release, the API account's limits, and a 10,000-row import.
+- Backup, loss of the server, and restore into a new one: 10,250 assets compared, and the checksums of 200 photos. MySQL with S3, MariaDB with a network share.
+- A first migration that stops halfway, and restoring the backup into an empty database after it.
+- The [install guide](deployment.md) with the example files.
+
+**Not tested:** an upgrade between two of their migrations, because so far there is one. A test already starts from it with data in place, and will cover each later one. Nor replication, clusters, or servers on Windows.
+
+## Changing to another database
+Choose one database when you install, and keep it. Custodia upgrades the tables on that one. **Changing `Database__Provider` later does not move anything:** Custodia would start with an empty database, or refuse the server.
+
+Moving to another kind of database is your own project: a separate installation, and your own export, transfer, import and checks, including attachments and history. Custodia has no tool for it. Its spreadsheet exports leave out history, photos and settings, and a database backup can be restored only to the same kind of database.
 
 ## Evaluation, 25 December 2026
 Custodia uses .NET 10 and Entity Framework (EF) Core 10, so a provider must support EF Core 10.
@@ -32,7 +51,7 @@ Custodia's real tables with two providers, each on MySQL 8.4 and MariaDB 11.8. T
 None of these is a limit of the databases. The clean-up no longer asks the database for a random order, so it works the same everywhere, and one file that cannot be deleted never holds up the others.
 
 ### Decision
-MySQL and MariaDB are [being added](https://github.com/repasscloud/custodia/issues/32) with **Microting's provider**:
+MySQL and MariaDB use **Microting's provider**:
 - It supports EF Core 10 and names both databases. Pomelo, which it is a copy of, has no release for EF Core 10.
 - It and the driver it uses, MySqlConnector, have the MIT licence, which allows them in a commercial Docker image. Oracle's provider is GPL or paid, so Custodia does not ship it.
 - **Risk:** one company maintains it. If it stops, the choices are Pomelo, if it catches up, or Oracle's paid licence. Custodia stays on version 10, with .NET 10.
@@ -44,8 +63,8 @@ MySQL and MariaDB are [being added](https://github.com/repasscloud/custodia/issu
 | A transaction sees old data until it ends | Reads see what others have saved, as on PostgreSQL and SQL Server |
 | A right that was given widely cannot be denied | The migrator refuses an API account with rights on the whole database or server, or with a role |
 | Both speak the same protocol, so the wrong setting would connect | The migrator and `/health/ready` ask the server what it is, and refuse the wrong one, an older version, or unsafe settings: `sql_mode` without strict tables, or a default engine other than InnoDB. A newer version gets a warning |
-| Changes to tables cannot be undone when an upgrade fails | Restore the backup |
+| Changes to tables cannot be undone when an upgrade fails | You [restore the backup](backup.md#if-an-upgrade-stops-halfway) |
 
-Both databases get the same tables from one set of migrations. The first is a baseline, so an upgrade between two of their migrations can be tested only when there is a second.
+Both databases get the same tables from one set of migrations. The first is a baseline.
 
 Oracle and Db2 stay unsupported. They need all the same work, and differ more: Oracle treats empty text as missing, both have size limits on indexes, and their test images are large and have licence terms. Look again if a customer will pay for the work and a test system.

@@ -33,24 +33,25 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Email and storage set up in the app, with encrypted passwords | API and app |
 | Files in a server folder, a mounted network share, or S3-compatible storage | API |
 | [Standalone register](standalone.md) with backup | Windows and macOS app |
-| Docker deployment, separate database upgrades | PostgreSQL and SQL Server |
+| Docker deployment, separate database upgrades | PostgreSQL, SQL Server, MySQL and MariaDB |
 
 ## How it was tested
 
 | Check | Where |
 | --- | --- |
-| Server tests | Every change, on real PostgreSQL and SQL Server |
+| Server tests | Every change, on real PostgreSQL, SQL Server, MySQL and MariaDB |
 | Known security problems in the container image and packages | Every change to them |
 | App tests | Every change on Linux; standalone file tests also on Windows |
 | Every app screen used against the demo server | macOS, iPhone simulator, Android emulator |
 | Standalone: add, photo, backup, restore, move to a server | macOS |
 | Web app: sign in, search, edit, report, people and places, bulk changes, maintenance, import, users and roles, phone width | Chrome |
 | Demo from a clean clone, 27 checks | Docker on macOS |
-| The same checks on the office, university and construction samples | Every change to the image, on PostgreSQL and SQL Server |
-| A 10,000-row import, many people changing one asset or adding one tag at once, and 20 people racing for the last 5 seats | Every change to the server, on PostgreSQL and SQL Server |
-| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, a storage outage, and [backup and restore](backup.md) of 10,250 assets ([script](../tests/deployment/run.sh)) | Every change, on PostgreSQL and SQL Server |
+| The same checks on the office, university and construction samples | Every change to the image, on all four databases |
+| A 10,000-row import, many people changing one asset or adding one tag at once, and 20 people racing for the last 5 seats | Every change to the server, on all four databases |
+| The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, and [backup and restore](backup.md) of 10,250 assets ([script](../tests/deployment/run.sh)) | Every change, on all four databases. The share with PostgreSQL and MariaDB; S3, and a storage outage, with SQL Server and MySQL |
 
 ## Not tested
+- An upgrade between two releases on MySQL or MariaDB: there is only [one migration](database-support.md) for them so far.
 - The Windows app is built on every change, but nobody has used it.
 - Camera scanning and taking photos on a real phone. Simulators have no usable camera.
 - Labels on a real printer. A barcode reader read them from the PDF.
@@ -68,4 +69,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Languages other than English; Importing people from Okta; [MySQL, MariaDB, Oracle and Db2](database-support.md); offline phone edits; moving history from standalone to a server; server settings, stocktakes, loans, checklists, custom fields and adding photos on the web.
+Languages other than English; Importing people from Okta; [Oracle and Db2](database-support.md); offline phone edits; moving history from standalone to a server; server settings, stocktakes, loans, checklists, custom fields and adding photos on the web.
