@@ -20,7 +20,7 @@ No version has been released yet, so this is everything so far.
 - **Server settings** for email and storage in the app, each with a test and encrypted passwords. (#76)
 - **File storage** in a server folder, a mounted network share, or S3 and compatible services. (#75)
 - **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Brevo, SparkPost, Mailjet, Microsoft 365, Google Workspace or another mail server. (#90, #93 to #96, #99 to #101, #104)
-- **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
+- **Docker** deployment on PostgreSQL, SQL Server, MySQL or MariaDB, and a guide to backing up and restoring a server. (#47, #103)
 - **Guides** for installing a server with HTTPS and for looking after it, with a tested Caddy example. (#38)
 - **Sample organisations:** the demo can also be a university or a construction company. (#39)
 - **A way back in** when no administrator can sign in: `Custodia.Migrator reset-password`, run on the server. (#18)
@@ -33,7 +33,7 @@ No version has been released yet, so this is everything so far.
 - **Web app:** manage users, roles and seats, and change your own password. Signing out returns to the start page. (#31)
 - **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 - **A separate database account for the API,** which can read and change data but not the tables or the history. The migrator sets its rights after every upgrade. [How to set it up](docs/deployment.md#database-accounts). (#12)
-- **MySQL and MariaDB** as databases for a server: set `Database__Provider` to `MySql` or `MariaDb`. [What is tested so far](docs/database-support.md). (#32)
+- **MySQL 8.4 and MariaDB 11.8** as databases for a server, with example files, and guides to backing up, restoring and recovering from an upgrade that stops halfway. [What is tested](docs/database-support.md). (#32)
 
 ### Changed
 - Uploaded spreadsheets are deleted once imported, or after 7 days if they never were. They used to be kept. Those left from earlier imports are deleted too. (#33)

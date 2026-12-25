@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Follows "Install" and "HTTPS" in docs/deployment.md with the real files in deploy/examples, then removes everything.
 #   tests/deployment/install.sh [image]
+#   DATABASE_FILE=mariadb.yaml tests/deployment/install.sh    or mysql.yaml, in place of PostgreSQL
 # Needs Docker, curl, openssl and Python 3. Without an image, it builds a demo one, because only demo builds accept the sample licence.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,7 +28,7 @@ cp -R deploy/examples/. "$W"; cp deploy/demo/demo-licence.json "$W/licence-recei
 SECRET=Aa1-$(openssl rand -hex 12)
 sed -e "s|^CUSTODIA_IMAGE=.*|CUSTODIA_IMAGE=$IMAGE|" -e "s|^ORGANISATION_NAME=.*|ORGANISATION_NAME=Install test|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$SECRET|" -e "s|^DATABASE_APP_PASSWORD=.*|DATABASE_APP_PASSWORD=Aa2-$(openssl rand -hex 12)|" \
   -e "s|^#PublicUrl=.*|PublicUrl=https://$NAME|" -e 's|^#Organisation__TimeZone|Organisation__TimeZone|' -e "s|^#CUSTODIA_HOST=.*|CUSTODIA_HOST=$NAME|" \
-  -e 's|^#COMPOSE_FILE=.*|COMPOSE_FILE=compose.yaml:https.yaml:test.yaml|' -e 's|^#CUSTODIA_TLS=|CUSTODIA_TLS=|' .env.example > .env
+  -e "s|^#COMPOSE_FILE=compose.yaml:https.*|COMPOSE_FILE=compose.yaml:${DATABASE_FILE:+$DATABASE_FILE:}https.yaml:test.yaml|" -e 's|^#CUSTODIA_TLS=|CUSTODIA_TLS=|' .env.example > .env
 chmod 600 .env
 # Other ports, so that this can run beside another server, and two more computers on the network.
 cat > test.yaml <<YAML

@@ -9,7 +9,7 @@
 
 Custodia is a privacy-first, commercial asset and equipment management platform developed by RePass Cloud Pty Ltd for offices, universities, construction, government, schools and other organisations.
 
-> **Early development, not yet for sale.** Built and tested against a [demo](docs/deployment.md): the API on PostgreSQL and SQL Server, the desktop and mobile app, the web app, and [standalone mode](docs/standalone.md). Still missing: production licences, signed installers, and testing on real phones. See [status](docs/status.md) for what works, what was tested and what is missing.
+> **Early development, not yet for sale.** Built and tested against a [demo](docs/deployment.md): the API on PostgreSQL, SQL Server, MySQL and MariaDB, the desktop and mobile app, the web app, and [standalone mode](docs/standalone.md). Still missing: production licences, signed installers, and testing on real phones. See [status](docs/status.md) for what works, what was tested and what is missing.
 
 ## Product components
 
@@ -35,7 +35,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - Flutter/Dart on Windows, macOS, Android and iOS.
 - ASP.NET Core API (.NET 10 LTS), EF Core, multiple database providers, customer-selected provider at API startup.
 - Webapp: React + TypeScript + Vite.
-- Local mode SQLite; shared PostgreSQL and Microsoft SQL Server first; MySQL, MariaDB, Oracle and IBM Db2 [are not supported yet](docs/database-support.md).
+- Local mode SQLite; shared PostgreSQL, Microsoft SQL Server, MySQL and MariaDB. Oracle and IBM Db2 [are not supported](docs/database-support.md).
 - Immutable Docker images, customer-provided TLS/ingress and file storage, controlled per-provider migrations.
 - Dated API contracts such as `X-API-Version: 2026-12`, separate from API/client builds.
 - Customer can retain a working purchased deployment without upgrading. New API builds may enforce minimum compatible client builds.

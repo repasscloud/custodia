@@ -6,8 +6,8 @@ Custodia runs on your own server. For one person on one computer, use [standalon
 ## What you need
 - **A Linux server with Docker** and the Compose plugin. The image is tested on x64 and Arm.
 - **A name and HTTPS,** such as `https://assets.example.com`. Without HTTPS, others on the network could read passwords.
-- **A database:** the PostgreSQL in the example, or your own PostgreSQL or SQL Server.
-- **1 GB of free memory** for Custodia with PostgreSQL. In a test that imported 100,000 assets, backed them up and restored them, the two together used at most 750 MB. SQL Server needs [more](https://learn.microsoft.com/sql/linux/sql-server-linux-setup).
+- **A database:** the PostgreSQL in the example, or MariaDB, MySQL or SQL Server. [Supported versions](database-support.md). Choose now: [changing later](database-support.md#changing-to-another-database) is not a setting.
+- **1 GB of free memory** for Custodia with PostgreSQL. In a test that imported 100,000 assets, backed them up and restored them, the two together used at most 750 MB. MySQL needs more, and so does [SQL Server](https://learn.microsoft.com/sql/linux/sql-server-linux-setup).
 - **Space** for photos and backups.
 
 ## Install
@@ -17,15 +17,16 @@ Custodia runs on your own server. For one person on one computer, use [standalon
    mkdir -p config data/files data/reports data/keys && sudo chown 1654 data/files data/reports data/keys
    ```
 3. **Install the licence:** save the file you received as `config/licence.json`.
-4. **Prepare the database** and make the first administrator. There is no default password. Type yours when asked; at least 12 characters.
+4. **For MariaDB or MySQL** in place of PostgreSQL, add `mariadb.yaml` or `mysql.yaml` to `COMPOSE_FILE` in `.env`, as the example shows. Do this before the first start.
+5. **Prepare the database** and make the first administrator. There is no default password. Type yours when asked; at least 12 characters.
    ```sh
    docker compose run --rm migrate
    read -rs CUSTODIA_ADMIN_PASSWORD && export CUSTODIA_ADMIN_PASSWORD
    docker compose run --rm -e CUSTODIA_ADMIN_PASSWORD migrate migrator/Custodia.Migrator.dll create-admin <user name>
    unset CUSTODIA_ADMIN_PASSWORD
    ```
-5. **Turn on [HTTPS](#https),** then start: `docker compose up -d --wait`.
-6. **Check:** `https://your-server/health/ready` says `Healthy`. Sign in, and follow [the first day](administrator.md#first-day).
+6. **Turn on [HTTPS](#https),** then start: `docker compose up -d --wait`.
+7. **Check:** `https://your-server/health/ready` says `Healthy`. Sign in, and follow [the first day](administrator.md#first-day).
 
 ## HTTPS
 Custodia itself listens only on the server's own address, `127.0.0.1:8080`. A reverse proxy in front adds HTTPS.
@@ -53,9 +54,11 @@ Custodia believes `X-Forwarded-For` because of `ASPNETCORE_FORWARDEDHEADERS_ENAB
 ## Migrator (implemented)
 `Custodia.Migrator` applies migrations and seeds the default statuses and roles. `Custodia.Migrator status` reports without changing anything.
 
-Settings: `Database__Provider` (`PostgreSQL` or `SqlServer`), `Database__ConnectionString`, `Organisation__Name` (first run only), and `Database__AppAccount`, the [API's own account](#database-accounts).
+Settings: `Database__Provider` (`PostgreSQL`, `SqlServer`, `MySql` or `MariaDb`), `Database__ConnectionString`, `Organisation__Name` (first run only), and `Database__AppAccount`, the [API's own account](#database-accounts).
 
 Exit codes: 0 up to date, 1 failed, 2 database is newer than this release, 3 migrations pending (`status` only). Take a backup first.
+
+On MySQL and MariaDB the migrator first asks the server what it is. It stops, and changes nothing, if that is not what `Database__Provider` says, or the version is too old.
 
 First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASSWORD`, then run `Custodia.Migrator create-admin <user name>`. It works only while no System Administrator exists.
 
@@ -69,6 +72,16 @@ Set `Database__AppAccount` for the migrator. After every upgrade it gives that a
 - **PostgreSQL:** `CREATE ROLE custodia_app LOGIN PASSWORD '...';`
 - **SQL Server:** `CREATE LOGIN custodia_app WITH PASSWORD = '...';` The migrator adds it to the database. Do not give it any database role.
 
+- **MySQL and MariaDB:** the owner needs two more rights, to give the API's account its own and to check that nothing gives it more. Put each password in the connection strings.
+  ```sql
+  CREATE DATABASE custodia;
+  CREATE USER custodia IDENTIFIED BY '...';
+  CREATE USER custodia_app IDENTIFIED BY '...';
+  GRANT ALL ON custodia.* TO custodia WITH GRANT OPTION;
+  GRANT SELECT ON mysql.* TO custodia;
+  ```
+  Give `custodia_app` nothing yourself. These databases cannot deny a right that was given on the whole database or through a role, so the migrator refuses such an account. If the account is limited to one address, set `Database__AppAccount` to `custodia_app@10.0.0.5`.
+
 Then use the owner in the migrator's connection string, and `custodia_app` in the API's. Without `Database__AppAccount` nothing changes, and one account can do both jobs. PostgreSQL databases made before version 15 let every account create tables, and the migrator refuses that: run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` first.
 
 ## Docker (implemented)
@@ -76,7 +89,7 @@ Then use the owner in the migrator's connection string, and `custodia_app` in th
 - **Deploy it:** `deploy/examples` has a Compose file and settings template. It keeps the database, files, reports and configuration in folders you own, and runs migrations only when you ask.
 - **Back up and restore:** follow [these steps](backup.md).
 - **Upgrade:** [back up](backup.md) first, change `CUSTODIA_IMAGE`, run the `migrate` service, then `docker compose up -d`. To go back, restore the backup with the previous image tag.
-- **SQL Server or an existing database:** remove the `db` service, set `Database__Provider`, and set `Database__ConnectionString` for the [two accounts](#database-accounts).
+- **SQL Server or an existing database:** remove the `db` service, set `Database__Provider`, and set `Database__ConnectionString` for the [two accounts](#database-accounts). For MySQL and MariaDB that is `Server=...;Database=custodia;User ID=...;Password=...`. On another machine, add `SslMode=VerifyFull`, so that the connection is encrypted and the server's certificate is checked.
 - **If the server cannot start,** for example because of a wrong setting, the container stops with an error code and `docker compose logs api` gives the reason. With `restart: unless-stopped`, Docker keeps trying.
 - **Seats:** `Seats__HeartbeatTimeoutMinutes` (5, allowed 2 to 30) and `Seats__IdleTimeoutMinutes` (30, allowed 5 to 240).
 

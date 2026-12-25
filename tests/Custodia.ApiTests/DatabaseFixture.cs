@@ -99,7 +99,8 @@ public sealed class DatabaseServer : IAsyncLifetime
     }
 
     /// <summary>A fresh, migrated and seeded database, so test classes cannot affect each other.</summary>
-    public async Task<TestDatabase> CreateAsync()
+    /// <param name="empty">Leaves it for the test to create.</param>
+    public async Task<TestDatabase> CreateAsync(bool empty = false)
     {
         var builder = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = _connection };
         builder["Database"] = "t" + Guid.NewGuid().ToString("N");
@@ -107,6 +108,7 @@ public sealed class DatabaseServer : IAsyncLifetime
             ? new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(builder.ConnectionString) { UserID = _account, Password = AccountPassword }.ConnectionString
             : new Npgsql.NpgsqlConnectionStringBuilder(builder.ConnectionString) { Username = _account, Password = AccountPassword }.ConnectionString;
         var database = new TestDatabase(Provider, builder.ConnectionString, app, _account, _administrator);
+        if (empty) return database;
         await using var db = database.Open();
         await db.Database.MigrateAsync();
         database.OrganisationId = await Seeder.SeedAsync(db, "Test organisation", default);

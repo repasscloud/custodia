@@ -39,10 +39,10 @@ custodia/
     adr/
 ```
 
-This layout is **proposed**, not generated. Keep one API image with provider configuration determined at startup. Provider-specific migrations are separately maintained and tested. PostgreSQL/SQL Server first, subsequent providers only after compatibility validation.
+This layout is **proposed**, not generated. Keep one API image with provider configuration determined at startup. Provider-specific migrations are separately maintained and tested. PostgreSQL, SQL Server, MySQL and MariaDB are [supported](database-support.md); MySQL and MariaDB share one set. Others only after the same validation.
 
 ## Deployment and lifecycle
-Docker Compose option for API+PostgreSQL, or API-only when customer has SQL Server/other supported DB. Data files, secrets, configuration and licence file live in mounted volumes; images immutable. Dedicated migration CLI or job controls upgrades. Clients check server capabilities and minimum supported client build. Customer may continue running older purchased server/client pair indefinitely.
+Docker Compose option for API+PostgreSQL, or API-only when customer has another supported DB. Data files, secrets, configuration and licence file live in mounted volumes; images immutable. Dedicated migration CLI or job controls upgrades. Clients check server capabilities and minimum supported client build. Customer may continue running older purchased server/client pair indefinitely.
 
 ## Concurrency
 Transactions on API, optimistic concurrency tokens for asset mutation with explicit 409 conflict flows, durable audit and request idempotency for batch/transfer endpoints. Polling/refresh is sufficient for MVP; SignalR not required.
