@@ -128,3 +128,12 @@ test('people who may only look are not offered changes', async () => {
   await screen.findByText('Ana Ortiz');
   expect(screen.queryByText('Add person')).toBeNull();
 });
+
+test('when a change empties the last page, the one before it is shown', async () => {
+  server.permissions = ['assets.read', 'structure.read', 'structure.write'];
+  server.replies['GET /api/people'] = (c) => ({ body: { items: c.query.get('page') === '2' ? [] : [{ id: 'p1', version: 1, name: 'Ana Ortiz', isActive: true }], total: 50 } });
+  history.replaceState(null, '', '/people?page=2');
+  render(<App />);
+  await screen.findByText('Ana Ortiz');
+  expect(last('/api/people').query.get('page')).toBe('1');
+});
