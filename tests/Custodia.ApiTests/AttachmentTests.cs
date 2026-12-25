@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using Custodia.Contracts;
+using Microsoft.Extensions.DependencyInjection;
+using Custodia.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
 using Xunit;
@@ -212,6 +214,56 @@ public sealed class AttachmentTests(ApiFixture api) : IClassFixture<ApiFixture>,
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/attachments/{id}/main{query}");
         request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
         return (await client.SendAsync(request, Ct)).StatusCode;
+    }
+
+    [Fact]
+    public async Task A_check_finds_every_file_that_is_missing_or_changed()
+    {
+        async Task<FileCheckResult> Check()
+        {
+            await using var scope = api.Scope();
+            return await scope.ServiceProvider.GetRequiredService<FileCheck>().RunAsync(Ct);
+        }
+        AttachmentDto gone = await Uploaded(Photo(), name: "gone.jpg"), changed = await Uploaded(Photo(), name: "changed.jpg"), small = await Uploaded(Photo(), name: "small.jpg");
+        var before = await Check();
+        Assert.True(before.IsComplete, string.Join("\n", before.Problems));
+        Assert.True(before.Checked >= 3);
+
+        string At(AttachmentDto file) => Path.Combine(api.Files, "attachments", $"{file.Id:N}");
+        var (first, second, third) = (await File.ReadAllBytesAsync(At(gone), Ct), await File.ReadAllBytesAsync(At(changed), Ct), await File.ReadAllBytesAsync(At(small) + "-thumbnail", Ct));
+        File.Delete(At(gone));
+        await File.WriteAllBytesAsync(At(changed), [.. second[..^1], (byte)~second[^1]], Ct); // the same size
+        File.Delete(At(small) + "-thumbnail");
+        try
+        {
+            var after = await Check();
+            Assert.Equal(["gone.jpg is missing.", "changed.jpg has changed since it was added.", "the small copy of small.jpg is missing."], after.Problems.Select(p => p[(p.IndexOf(": ", StringComparison.Ordinal) + 2)..]));
+            Assert.Equal(before.Checked, after.Checked);
+
+            if (!OperatingSystem.IsWindows())
+            {
+                // One file that cannot be read is a problem with that file. A whole folder, such as a share that is offline, is not.
+                var folder = Path.Combine(api.Files, "attachments");
+                var mode = File.GetUnixFileMode(At(small));
+                File.SetUnixFileMode(At(small), UnixFileMode.None);
+                try { Assert.Contains((await Check()).Problems, p => p.EndsWith("small.jpg cannot be read.", StringComparison.Ordinal)); }
+                finally { File.SetUnixFileMode(At(small), mode); }
+                mode = File.GetUnixFileMode(folder);
+                File.SetUnixFileMode(folder, UnixFileMode.None);
+                try
+                {
+                    var offline = await Check();
+                    Assert.Empty(offline.Problems);
+                    Assert.Equal((0, before.Checked), (offline.Checked, Assert.Single(offline.Unreachable).Value));
+                }
+                finally { File.SetUnixFileMode(folder, mode); }
+            }
+        }
+        finally
+        {
+            foreach (var (path, bytes) in new[] { (At(gone), first), (At(changed), second), (At(small) + "-thumbnail", third) }) await File.WriteAllBytesAsync(path, bytes, Ct);
+        }
+        Assert.True((await Check()).IsComplete);
     }
 
     [Fact]

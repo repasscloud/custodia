@@ -182,6 +182,19 @@ public sealed class MoveRegisterTests(ApiFixture api) : IClassFixture<ApiFixture
     }
 
     [Fact]
+    public async Task Dropdown_choices_that_differ_only_by_case_become_one()
+    {
+        var register = Register();
+        var field = new MovedField(Guid.NewGuid(), $"{_p} Colour", "Select", Options: ["Red", "red", "Blue"]);
+        var desk = register.Assets![1];
+        desk = desk with { Asset = desk.Asset with { Fields = new Dictionary<Guid, string?> { [field.Id] = "red" } } };
+        Assert.Empty((await Move(With(register, desk) with { Fields = [field] })).Problems);
+        await using var db = api.Database.Open();
+        Assert.Equal(["Red", "Blue"], (await db.CustomFields.SingleAsync(f => f.Id == field.Id, Ct)).Options);
+        Assert.Equal("Red", (await db.CustomFieldValues.SingleAsync(v => v.AssetId == desk.Id, Ct)).Display);
+    }
+
+    [Fact]
     public async Task A_move_is_undone_like_an_import_and_photos_can_follow_it()
     {
         var register = Register();

@@ -232,7 +232,8 @@ public sealed partial class AssetImporter
 
             if (!canAdd) throw new DomainException($"The custom field '{field.Name}' is not here, and your role cannot add it. Ask someone who can change custom fields.", "Fields");
             var clash = here.Exists(f => Guard.Normalise(f.Name) == name);
-            var made = new CustomFieldDefinition(organisation, category, clash ? $"{field.Name.Trim()[..Math.Min(field.Name.Trim().Length, 90)]} (moved)" : field.Name, type, field.Options)
+            var made = new CustomFieldDefinition(organisation, category, clash ? $"{field.Name.Trim()[..Math.Min(field.Name.Trim().Length, 90)]} (moved)" : field.Name, type,
+                field.Options?.DistinctBy(o => o?.Trim(), StringComparer.OrdinalIgnoreCase)) // standalone allows "Red" beside "red"
             {
                 IsUnique = field.IsUnique, IsSearchable = field.IsSearchable, IsFilterable = field.IsFilterable, SortOrder = field.SortOrder,
             };

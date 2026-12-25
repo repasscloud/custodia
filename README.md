@@ -30,7 +30,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - Flutter/Dart on Windows, macOS, Android and iOS.
 - ASP.NET Core API (.NET 10 LTS), EF Core, multiple database providers, customer-selected provider at API startup.
 - Webapp: React + TypeScript + Vite.
-- Local mode SQLite; shared PostgreSQL and Microsoft SQL Server first; MySQL, MariaDB, Oracle and IBM Db2 are planned/provider-dependent.
+- Local mode SQLite; shared PostgreSQL and Microsoft SQL Server first; MySQL, MariaDB, Oracle and IBM Db2 [are not supported yet](docs/database-support.md).
 - Immutable Docker images, customer-provided TLS/ingress and file storage, controlled per-provider migrations.
 - Dated API contracts such as `X-API-Version: 2026-12`, separate from API/client builds.
 - Customer can retain a working purchased deployment without upgrading. New API builds may enforce minimum compatible client builds.
@@ -52,6 +52,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - [Writing your own reports](docs/reports.md)
 - [Install and run a server](docs/deployment.md)
 - [Administrator guide](docs/administrator.md)
+- [Database support](docs/database-support.md)
 - [Back up and restore a server](docs/backup.md)
 - [Standalone mode](docs/standalone.md)
 - [Security and privacy](docs/security.md)

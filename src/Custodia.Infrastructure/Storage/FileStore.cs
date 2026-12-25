@@ -46,6 +46,13 @@ public sealed class FileSystemStore(string root) : IFileStore
         return Task.CompletedTask;
     }
 
+    /// <summary>Throws when the folder itself cannot be read, such as a network share that is offline. One bad file does not.</summary>
+    public void RequireReadable()
+    {
+        try { _ = Directory.EnumerateFileSystemEntries(Path.Combine(_root, "attachments")).Any(); }
+        catch (Exception e) when (e is UnauthorizedAccessException or (IOException and not DirectoryNotFoundException)) { throw new StorageException("The server cannot read it.", e); }
+    }
+
     private string Resolve(string key)
     {
         var path = Path.GetFullPath(Path.Combine(_root, key));
