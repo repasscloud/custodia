@@ -239,6 +239,25 @@ public sealed class AttachmentTests(ApiFixture api) : IClassFixture<ApiFixture>,
             var after = await Check();
             Assert.Equal(["gone.jpg is missing.", "changed.jpg has changed since it was added.", "the small copy of small.jpg is missing."], after.Problems.Select(p => p[(p.IndexOf(": ", StringComparison.Ordinal) + 2)..]));
             Assert.Equal(before.Checked, after.Checked);
+
+            if (!OperatingSystem.IsWindows())
+            {
+                // One file that cannot be read is a problem with that file. A whole folder, such as a share that is offline, is not.
+                var folder = Path.Combine(api.Files, "attachments");
+                var mode = File.GetUnixFileMode(At(small));
+                File.SetUnixFileMode(At(small), UnixFileMode.None);
+                try { Assert.Contains((await Check()).Problems, p => p.EndsWith("small.jpg cannot be read.", StringComparison.Ordinal)); }
+                finally { File.SetUnixFileMode(At(small), mode); }
+                mode = File.GetUnixFileMode(folder);
+                File.SetUnixFileMode(folder, UnixFileMode.None);
+                try
+                {
+                    var offline = await Check();
+                    Assert.Empty(offline.Problems);
+                    Assert.Equal((0, before.Checked), (offline.Checked, Assert.Single(offline.Unreachable).Value));
+                }
+                finally { File.SetUnixFileMode(folder, mode); }
+            }
         }
         finally
         {

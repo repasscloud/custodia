@@ -48,6 +48,10 @@ public sealed class FileCheck(CustodiaDbContext db, FileStorage storage)
             return sha256 is null || found == sha256 ? null : "has changed since it was added.";
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return "is missing."; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "cannot be read."; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            (store as FileSystemStore)?.RequireReadable();
+            return "cannot be read.";
+        }
     }
 }
