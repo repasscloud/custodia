@@ -151,6 +151,23 @@ public sealed class MoveRegisterTests(ApiFixture api) : IClassFixture<ApiFixture
     }
 
     [Fact]
+    public async Task Values_from_an_earlier_category_move_too()
+    {
+        var register = Register();
+        var (desk, ram) = (register.Assets![1], register.Fields![0]);
+        var earlier = new MovedNode(Guid.NewGuid(), $"{_p} Earlier");
+        var changed = desk with { Asset = desk.Asset with { Fields = new Dictionary<Guid, string?> { [ram.Id] = "8" } } };
+        var result = await Move(With(register, changed) with { Categories = [.. register.Categories!, earlier], Fields = [ram with { CategoryId = earlier.Id }] });
+        Assert.Empty(result.Problems);
+        await using var db = api.Database.Open();
+        Assert.Equal("8", (await db.CustomFieldValues.SingleAsync(v => v.AssetId == changed.Id, Ct)).Display);
+
+        // Typing in a field that does not apply is still refused.
+        var typed = changed.Asset with { Tag = $"{_p}-5", CategoryId = (await db.Assets.SingleAsync(a => a.Id == changed.Id, Ct)).CategoryId, StatusId = (await db.AssetStatuses.FirstAsync(Ct)).Id, LocationId = null, DepartmentId = null, CustodianId = null, SupplierId = null, ParentId = null };
+        Assert.Contains("does not apply to this category", await (await _admin.PostAsJsonAsync("/api/assets", typed, Ct)).Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
     public async Task A_move_is_undone_like_an_import_and_photos_can_follow_it()
     {
         var register = Register();
