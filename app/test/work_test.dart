@@ -193,6 +193,46 @@ void main() {
     expect(jsonDecode(post.body)['name'], 'Depot');
   });
 
+  final undoing = FakeServer()..permissions = const ['assets.read', 'structure.read', 'assets.import', 'assets.archive'];
+  undoing.replies.addAll({
+    'GET /api/imports': (_) => [
+      {
+        'id': 'i9',
+        'fileName': 'april.csv',
+        'createdBy': 'Sam',
+        'createdAt': '2026-04-01T00:00:00Z',
+        'committedAt': '2026-04-01T00:00:00Z',
+        'status': 'Committed',
+        'created': 2,
+        'updated': 41,
+        'skipped': 0,
+      },
+    ],
+    'POST /api/imports/i9/undo': (_) => {
+      'restored': 40,
+      'archived': 2,
+      'skipped': 1,
+      'problems': [
+        {'tag': 'IT-7', 'message': 'Changed since the import.'},
+      ],
+    },
+  });
+  screenTest('undoing an import says what will happen, and does it only after a yes', importPage(), undoing, (tester) async {
+    List<String> calls() => [
+      for (final r in undoing.requests)
+        if (r.url.path.endsWith('/undo')) r.url.query,
+    ];
+    await press(tester, 'Undo');
+    expect(find.textContaining('IT-7'), findsOneWidget);
+    expect(find.textContaining('earlier values back: 40.'), findsOneWidget);
+    await press(tester, 'Cancel');
+    expect(calls(), ['check=true']);
+    await press(tester, 'Undo');
+    await press(tester, 'Undo import');
+    expect(calls(), ['check=true', 'check=true', '']);
+    expect(find.textContaining('40 put back, 2 archived, 1 left as they are'), findsOneWidget);
+  });
+
   Map<String, Object?> category(String name, bool isNew, Map<String, bool> fields) => {
     'name': name,
     'isNew': isNew,

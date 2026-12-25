@@ -16,6 +16,10 @@ public sealed record ImportRowError(int Row, string? Tag, string? Column, string
 public sealed record ImportPreviewRow(int Row, string Tag, string Name, string Action);
 public sealed record ImportResult(Guid Id, string Status, int Created, int Updated, int Unchanged, int Invalid,
     IReadOnlyList<ImportRowError> Errors, IReadOnlyList<ImportPreviewRow> Sample, IReadOnlyList<string> WillCreate);
+/// <summary>Restored had their earlier values put back. Skipped were left as they are.</summary>
+public sealed record ImportUndoResult(int Restored, int Archived, int Skipped, IReadOnlyList<ImportUndoProblem> Problems);
+/// <param name="Tag">Null for an asset the user may not see.</param>
+public sealed record ImportUndoProblem(string? Tag, string Message);
 public sealed record ImportJobDto(Guid Id, string FileName, string CreatedBy, DateTimeOffset CreatedAt, string Status, int Created,
     int Updated, int Skipped, DateTimeOffset? CommittedAt);
 public sealed record ImportPresetDto(Guid Id, int Version, string Name, ImportOptions Options);
