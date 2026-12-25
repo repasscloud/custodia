@@ -205,6 +205,48 @@ public sealed class EmailApiTests
     public async Task Resend_problems_say_what_to_fix(int status, string body, string expected) =>
         Assert.Contains(expected, await Problem(Resend(), new Provider((HttpStatusCode)status, body)));
 
+    private static EmailSettings Smtp2Go(string region = "Global") => new()
+    { Method = EmailMethod.Api, Provider = EmailProvider.Smtp2Go, Region = region, Secret = Key, From = "Custodia <custodia@example.com>" };
+
+    [Theory]
+    [InlineData("Global", "api.smtp2go.com", "mail.smtp2go.com")]
+    [InlineData("AU", "au-api.smtp2go.com", "mail-au.smtp2go.com")]
+    [InlineData("eu2", "eu2-api.smtp2go.com", "mail-eu2.smtp2go.com")]
+    public async Task SMTP2GO_uses_the_region_and_returns_its_message_id(string region, string api, string smtp)
+    {
+        var provider = new Provider(HttpStatusCode.OK, """{"request_id":"r1","data":{"succeeded":2,"failed":0,"failures":[],"email_id":"1er8bV-6Tw0Mi-7h"}}""");
+        Assert.Equal("1er8bV-6Tw0Mi-7h", await Send(Smtp2Go(region), provider));
+        Assert.Equal(($"https://{api}/v3/email/send", Key), (provider.Request.RequestUri!.AbsoluteUri, provider.Request.Headers.GetValues("X-Smtp2go-Api-Key").Single()));
+        var sent = JsonDocument.Parse(provider.Body).RootElement;
+        Assert.Equal(2, sent.GetProperty("to").GetArrayLength());
+        Assert.Contains("custodia@example.com", sent.GetProperty("sender").GetString());
+        Assert.Equal(("Überfällig", "Line one\nLine two"), (sent.GetProperty("subject").GetString(), sent.GetProperty("text_body").GetString()));
+        Assert.Equal((smtp, "someone"), ((Smtp2Go(region) with { Method = EmailMethod.Smtp, UserName = "someone" }).Checked() is var mail ? (mail.Host, mail.UserName) : default));
+    }
+
+    [Theory]
+    [InlineData(1, 1, Failure.Unknown)] // some people have it, so it must never be sent again
+    [InlineData(0, 2, Failure.Refused)]
+    public async Task SMTP2GO_says_whether_anybody_got_it(int succeeded, int failed, Failure expected)
+    {
+        var answer = JsonSerializer.Serialize(new { data = new { succeeded, failed, failures = new[] { "no" }, email_id = "1" } });
+        Assert.Equal(expected, (await Assert.ThrowsAsync<IntegrationException>(() => Send(Smtp2Go(), new Provider(HttpStatusCode.OK, answer)))).Failure);
+    }
+
+    [Theory]
+    [InlineData(200, """{"data":{"succeeded":1,"failed":1,"failures":["bob@example.com is blocked"],"email_id":"1"}}""", "refused 1 of them. It said: bob@example.com is blocked")]
+    [InlineData(200, """{"data":{"succeeded":0,"failed":2,"failures":["Sender not verified"],"email_id":"1"}}""", "domain or address is verified there. It said: Sender not verified")]
+    [InlineData(400, """{"data":{"error_code":"E_ApiResponseCodes.ENDPOINT_PERMISSION_DENIED","error":"No permission"}}""", "/email/send permission")]
+    [InlineData(400, """{"error":"Bad key-very-secret","error_code":"E_ApiResponseCodes.NON_VALIDATING_IN_PAYLOAD"}""", "It said: Bad (hidden)")]
+    [InlineData(401, "", "refused the API key")]
+    [InlineData(403, "", "/email/send permission")]
+    [InlineData(429, "", "limiting")]
+    [InlineData(500, "", "may still have been sent")]
+    [InlineData(503, "", "Try again later")]
+    [InlineData(200, "<html>a login page</html>", "refused the message (200)")]
+    public async Task SMTP2GO_problems_say_what_to_fix(int status, string body, string expected) =>
+        Assert.Contains(expected, await Problem(Smtp2Go(), new Provider((HttpStatusCode)status, body)));
+
     [Fact]
     public async Task A_provider_that_cannot_be_reached_or_does_not_answer_is_explained()
     {

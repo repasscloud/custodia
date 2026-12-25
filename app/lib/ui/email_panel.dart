@@ -6,7 +6,7 @@ import 'server_page.dart';
 import 'table.dart';
 import 'theme.dart';
 
-const _names = {'AmazonSes': 'Amazon SES', 'Microsoft365': 'Microsoft 365', 'Custom': 'Another mail server'};
+const _names = {'AmazonSes': 'Amazon SES', 'Smtp2Go': 'SMTP2GO', 'Microsoft365': 'Microsoft 365', 'Custom': 'Another mail server'};
 String _name(Object? provider) => _names[provider] ?? '$provider';
 
 String _way(Object? provider, Object? method) => switch (method) {
@@ -179,7 +179,7 @@ class EmailPanel extends StatelessWidget {
               ? 'Secret access key'
               : name == 'Mailgun' && api
               ? 'Domain sending key'
-              : name == 'SendGrid' || name == 'Resend'
+              : name == 'SendGrid' || name == 'Resend' || name == 'Smtp2Go' && api
               ? 'API key'
               : postmark
               ? (api ? 'Server API token' : 'Server API token, or the secret key')
