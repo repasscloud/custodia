@@ -209,14 +209,28 @@ class LocalServer extends http.BaseClient {
     };
   }
 
-  /// Photos and documents without their contents. Each asset's main photo comes first, because a server shows the first one it was given.
-  List<Json> files() => [
-    for (final f in _db.select(
-      'SELECT f.id, f.assetId, a.tag, f.uploadId, f.kind, f.caption, f.fileName FROM attachments f JOIN assets a ON a.id = f.assetId '
-      'ORDER BY a.tagKey, f.id IS NOT a.mainPhotoId, f.createdAt, f.id',
-    ))
-      {...f},
-  ];
+  /// Photos and documents without their contents, the photo that each asset shows first. It is marked when the asset has other photos to confuse it with.
+  List<Json> files() {
+    final found = [
+      for (final f in _db.select(
+        "SELECT f.id, f.assetId, a.tag, f.uploadId, f.kind, f.caption, f.fileName, f.contentType LIKE 'image/%' AS isPhoto FROM attachments f "
+        'JOIN assets a ON a.id = f.assetId ORDER BY a.tagKey, isPhoto DESC, f.id IS NOT a.mainPhotoId, f.createdAt, f.id',
+      ))
+        _out(f),
+    ];
+    return [
+      for (final (i, f) in found.indexed)
+        {
+          ...f,
+          'isMain':
+              f['isPhoto'] &&
+              (i == 0 || found[i - 1]['assetId'] != f['assetId']) &&
+              i + 1 < found.length &&
+              found[i + 1]['assetId'] == f['assetId'] &&
+              found[i + 1]['isPhoto'],
+        },
+    ];
+  }
 
   /// The whole register as a spreadsheet file. Text that a spreadsheet would run as a formula is made harmless.
   Uint8List exportCsv() {

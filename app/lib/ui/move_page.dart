@@ -60,12 +60,14 @@ class _MovePageState extends State<MovePage> {
     }
     final session = context.session;
     await _run(() async {
+      // First, because the copy of the next backup takes its place.
+      _register?.close();
+      _register = null;
       final register = await session.registerToMove(bytes);
       if (register == null) {
         throw const ApiError(0, 'none', 'There is no register on this computer. Choose a backup from the computer that has it.');
       }
       if (!mounted) return register.close();
-      _register?.close();
       _register = register;
       _contents = register.toMove();
       _files = register.files();
@@ -103,12 +105,16 @@ class _MovePageState extends State<MovePage> {
     for (final (i, file) in files.indexed) {
       if (!mounted) return;
       try {
-        await api.upload(
+        final kept = await api.upload(
           '/api/assets/${file['assetId']}/attachments',
           files: {'file': (file['fileName'], _register!.picture(file['id']))},
           // The server keeps one copy however often the same upload arrives.
           fields: {'kind': file['kind'], 'uploadId': file['uploadId'], 'caption': ?file['caption']},
         );
+        // Sent out of order after a failure, another photo could take its place. Version 1 means that nobody has chosen or changed it on the server.
+        if (file['isMain'] && (kept as Json)['version'] == 1) {
+          await api.post('/api/attachments/${kept['id']}/main', const <String, Object?>{}, 1);
+        }
         if (mounted) setState(() => _sent++);
       } on ApiError catch (e) {
         _failed.add((file, e.message));

@@ -217,15 +217,18 @@ public sealed partial class AssetImporter
         var here = await db.CustomFields.AsNoTracking().ToListAsync(ct);
         var parents = await db.AssetCategories.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.ParentId, ct);
         var (map, unfinished) = (new Dictionary<Guid, Guid>(), new List<MovedField>());
-        foreach (var field in (from.Fields ?? []).Where(f => f.IsActive || used.Contains(f.Id)))
+        var moving = (from.Fields ?? []).DistinctBy(f => f.Id).Where(f => f.IsActive || used.Contains(f.Id)).ToList();
+        // An asset can have two fields with the same name, one of them from a category above. Each needs its own field here, or a value would be lost.
+        var taken = here.Select(f => f.Id).Intersect(moving.Select(f => f.Id)).ToHashSet();
+        foreach (var field in moving)
         {
             var category = Mapped(categories, field.CategoryId, "category");
             var type = AssetWriter.ParseEnum<CustomFieldType>(field.Type, "Type");
             var name = Guard.Normalise(Guard.Required(field.Name, "Field name", 100));
-            bool Covers(CustomFieldDefinition f) => f.IsActive && f.Type == type && Guard.Normalise(f.Name) == name
+            bool Covers(CustomFieldDefinition f) => !taken.Contains(f.Id) && f.IsActive && f.Type == type && Guard.Normalise(f.Name) == name
                 && (f.CategoryId is not { } limit || (category is { } c && TreeQueries.SelfAndAncestors(parents, c).Contains(limit)))
                 && (field.Options ?? []).All(o => f.Options.Contains(o, StringComparer.OrdinalIgnoreCase));
-            if ((here.Find(f => f.Id == field.Id) ?? here.Find(Covers)) is { } match) { map[field.Id] = match.Id; continue; }
+            if ((here.Find(f => f.Id == field.Id) ?? here.Find(f => f.CategoryId == category && Covers(f)) ?? here.Find(Covers)) is { } match) { taken.Add(map[field.Id] = match.Id); continue; }
 
             if (!canAdd) throw new DomainException($"The custom field '{field.Name}' is not here, and your role cannot add it. Ask someone who can change custom fields.", "Fields");
             var clash = here.Exists(f => Guard.Normalise(f.Name) == name);
@@ -236,7 +239,7 @@ public sealed partial class AssetImporter
             made.KeepId(field.Id);
             db.Add(made);
             here.Add(made);
-            map[field.Id] = made.Id;
+            taken.Add(map[field.Id] = made.Id);
             if (!field.IsActive || field.IsRequired) unfinished.Add(field);
             added.Add($"Custom field: {made.Name}");
         }

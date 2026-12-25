@@ -59,7 +59,7 @@ void main() {
     expect({for (final a in assets) a['asset']['tag']: a['isArchived']}, {'IT-1': false, 'IT-2': true});
     expect((assets.first['asset']['fields'] as Json).values, ['Red']);
     expect((sent['fields'] as List).single, containsPair('isActive', true));
-    expect(copy.files().map((f) => f['fileName']), ['main.png', 'old.png', 'other.png']);
+    expect({for (final f in copy.files()) f['fileName']: f['isMain']}, {'main.png': true, 'old.png': false, 'other.png': false});
     copy.close();
     expect(folder.listSync().where((f) => f.path.contains('copy.move')), isEmpty);
     expect(() => LocalServer.openBackup(path, utf8.encode('not a register')), throwsA(isA<ApiError>()));
@@ -107,12 +107,21 @@ void main() {
     };
     return FakeServer()
       ..permissions = const ['assets.read', 'structure.read', 'structure.write', 'assets.import']
-      ..replies['POST /api/imports/register'] = (r) => reply(!r.url.queryParameters.containsKey('check'));
+      ..replies['POST /api/imports/register'] = ((r) => reply(!r.url.queryParameters.containsKey('check')))
+      ..replies.addAll({
+        for (final id in [first, second])
+          'POST /api/assets/$id/attachments': (r) => {
+            'id': 'server-${RegExp('filename="([^"]+)"').firstMatch(latin1.decode(r.bodyBytes))![1]}',
+            'version': 1,
+          },
+      });
   }
 
   Iterable<String> uploads(FakeServer server) => server.requests
       .where((r) => r.url.path.endsWith('/attachments'))
       .map((r) => RegExp('filename="([^"]+)"').firstMatch(latin1.decode(r.bodyBytes))![1]!);
+
+  Iterable<String> mains(FakeServer server) => server.requests.where((r) => r.url.path.endsWith('/main')).map((r) => r.url.path);
 
   testWidgets('a register is checked, moved, and its photos follow with the main one first', (tester) async {
     final server = serverWith(const []);
@@ -127,6 +136,7 @@ void main() {
       expect(find.textContaining('3 of 3 photos'), findsOneWidget);
     });
     expect(uploads(server), ['main.png', 'old.png', 'other.png']);
+    expect(mains(server), ['/api/attachments/server-main.png/main']);
     expect(server.requests.firstWhere((r) => r.url.path.endsWith('/attachments')).url.path, '/api/assets/$first/attachments');
     expect(Directory('${folder.path}/app').listSync(), isEmpty); // the copy is gone
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
@@ -155,7 +165,7 @@ void main() {
     final server = serverWith(const []);
     var full = true;
     server.replies['POST /api/assets/$first/attachments'] = (_) =>
-        full ? FakeServer.refuse(409, 'seats_full', 'All seats are in use.') : <String, Object?>{};
+        full ? FakeServer.refuse(409, 'seats_full', 'All seats are in use.') : {'id': 'x', 'version': 2};
     await show(tester, server, (settle) async {
       await tester.tap(find.text('Choose a backup'));
       await settle();
@@ -166,6 +176,23 @@ void main() {
       expect(uploads(server), ['main.png']); // the others would have failed too
       full = false;
       await tester.tap(find.text('Try these again'));
+      await settle();
+      expect(find.textContaining('3 of 3 photos'), findsOneWidget);
+    });
+    expect(mains(server), isEmpty); // version 2: someone already chose on the server
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('another backup can be chosen after the first', (tester) async {
+    final server = serverWith(const []);
+    await show(tester, server, (settle) async {
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('Choose a backup'));
+        await settle();
+        expect(find.text('Move 2 assets'), findsOneWidget);
+        if (i == 0) await tester.tap(find.text('Choose another register'));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Move 2 assets'));
       await settle();
       expect(find.textContaining('3 of 3 photos'), findsOneWidget);
     });

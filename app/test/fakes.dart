@@ -39,7 +39,7 @@ class FakeServer {
   http.Client client() => MockClient((request) async {
     requests.add(request);
     final path = request.url.path, key = '${request.method} $path';
-    final Object? body = switch (key) {
+    Object? body = switch (key) {
       _ when replies.containsKey(key) => replies[key]!(request),
       'GET /api/system/capabilities' => {
         'supportedApiVersions': ['2026-12'],
@@ -92,6 +92,7 @@ class FakeServer {
       'GET /api/assets' => _page(request.url.queryParameters),
       _ => <Object>[],
     };
+    if (body is Future) body = await body;
     if (body is http.Response) return body;
     return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
   });

@@ -133,6 +133,24 @@ public sealed class MoveRegisterTests(ApiFixture api) : IClassFixture<ApiFixture
     }
 
     [Fact]
+    public async Task Two_fields_with_one_name_on_one_asset_both_keep_their_values()
+    {
+        var register = Register();
+        var (desk, ram) = (register.Assets![1], register.Fields![0]);
+        var everywhere = ram with { Id = Guid.NewGuid(), CategoryId = null };
+        var both = desk with { Asset = desk.Asset with { Fields = new Dictionary<Guid, string?> { [ram.Id] = "8", [everywhere.Id] = "64" } } };
+        // The first time both are new. The second time another computer's register finds them here.
+        await Move(With(register, both) with { Fields = [ram, everywhere] });
+        var (ram2, everywhere2, again) = (ram with { Id = Guid.NewGuid() }, everywhere with { Id = Guid.NewGuid() }, Guid.NewGuid());
+        var second = both with { Id = again, Asset = both.Asset with { Tag = $"{_p}-4", Fields = new Dictionary<Guid, string?> { [ram2.Id] = "8", [everywhere2.Id] = "64" } } };
+        var result = await Move(With(register, second) with { Fields = [ram2, everywhere2] });
+        Assert.True(result.WillCreate.Count <= 1, string.Join(", ", result.WillCreate));
+        await using var db = api.Database.Open();
+        foreach (var id in new[] { both.Id, again })
+            Assert.Equal(["64", "8"], (await db.CustomFieldValues.Where(v => v.AssetId == id).Select(v => v.Display).ToListAsync(Ct)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task A_move_is_undone_like_an_import_and_photos_can_follow_it()
     {
         var register = Register();

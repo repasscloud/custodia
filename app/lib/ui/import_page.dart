@@ -28,8 +28,11 @@ class _ImportPageState extends State<ImportPage> {
   List<Json> _layouts = [];
   String? _layout;
 
+  /// What the last check used. The import sends the same, even if someone changed an option while the check ran.
+  Json? _checked;
+
   Json get _options => {
-    'mapping': _mapping,
+    'mapping': {..._mapping},
     'mode': _mode,
     'createMissing': _create,
     'dateFormat': _dates,
@@ -174,13 +177,15 @@ class _ImportPageState extends State<ImportPage> {
   }
 
   Future<void> _check() => _run(() async {
-    _result = await context.session.api.post('/api/imports/${_upload!['id']}/preview', _options);
+    final options = _options;
+    _result = await context.session.api.post('/api/imports/${_upload!['id']}/preview', options);
+    _checked = options;
     _step = 2;
   });
 
   Future<void> _commit() => _run(() async {
     final session = context.session;
-    _result = await session.api.post('/api/imports/${_upload!['id']}/commit', _options);
+    _result = await session.api.post('/api/imports/${_upload!['id']}/commit', {..._checked!, 'skipInvalidRows': _skip});
     _step = 3;
     await session.refreshLookups();
   });
@@ -481,7 +486,7 @@ class _ImportPageState extends State<ImportPage> {
             action: isDesktop
                 ? TextButton(
                     onPressed: () => attempt(context, () async {
-                      final csv = await context.session.api.raw('POST', '/api/imports/${_upload!['id']}/errors.csv', body: _options);
+                      final csv = await context.session.api.raw('POST', '/api/imports/${_upload!['id']}/errors.csv', body: _checked);
                       if (mounted) await saveFile(context, 'import-problems.csv', csv);
                     }),
                     child: const Text('Save as CSV'),
