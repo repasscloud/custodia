@@ -168,6 +168,20 @@ public sealed class MoveRegisterTests(ApiFixture api) : IClassFixture<ApiFixture
     }
 
     [Fact]
+    public async Task Dropdown_choices_that_were_removed_later_move_too()
+    {
+        var register = Register();
+        var desk = register.Assets![1];
+        var one = new MovedField(Guid.NewGuid(), $"{_p} Grade", "Select", Options: ["A", "B"]);
+        var many = one with { Id = Guid.NewGuid(), Name = $"{_p} Extras", Type = "MultiSelect" };
+        var old = desk with { Asset = desk.Asset with { Fields = new Dictionary<Guid, string?> { [one.Id] = "Old", [many.Id] = "Gone; B" } } };
+        Assert.Empty((await Move(With(register, old) with { Fields = [one, many] })).Problems);
+        await using var db = api.Database.Open();
+        Assert.Equal(["B; Gone", "Old"], (await db.CustomFieldValues.Where(v => v.AssetId == old.Id).Select(v => v.Display).ToListAsync(Ct)).Order(StringComparer.Ordinal));
+        Assert.Equal(["A", "B"], (await db.CustomFields.SingleAsync(f => f.Id == one.Id, Ct)).Options); // the choice itself does not come back
+    }
+
+    [Fact]
     public async Task A_move_is_undone_like_an_import_and_photos_can_follow_it()
     {
         var register = Register();

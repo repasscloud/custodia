@@ -237,8 +237,9 @@ public sealed partial class AssetImporter(CustodiaDbContext db, AssetWriter writ
             fields.Count == 0 ? null : fields, "Spreadsheet import");
     }
 
+    /// <summary>Only finds the key. Whether the value is allowed is for the writer to say.</summary>
     private static string? UniqueKey(Dictionary<Guid, CustomFieldDefinition> fields, Guid id, string? text) =>
-        text is not null && fields.GetValueOrDefault(id) is { IsUnique: true } field ? Guard.Normalise(field.Parse(text).Display) : null;
+        text is not null && fields.GetValueOrDefault(id) is { IsUnique: true } field ? Guard.Normalise(field.Parse(text, kept: true).Display) : null;
 
     private async Task<Dictionary<(Guid, string), Guid>> UniqueOwnersAsync(CancellationToken ct) =>
         (await (from v in db.CustomFieldValues where v.UniqueKey != null select new { v.FieldId, v.UniqueKey, v.AssetId }).ToListAsync(ct))

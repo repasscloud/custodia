@@ -106,7 +106,7 @@ public sealed class AssetWriter(CustodiaDbContext db, IActor actor, TimeProvider
             else if (existing is not null) existing.Set(field, text);
             else
             {
-                var value = new CustomFieldValue(asset.Id, field, text);
+                var value = new CustomFieldValue(asset.Id, field, text, kept: moved);
                 db.Add(value);
                 values.Add(value);
             }
