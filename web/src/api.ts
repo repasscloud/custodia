@@ -142,7 +142,11 @@ export type Status = { id: string; name: string; isActive: boolean; kind: string
 export type Field = { id: string; name: string; type: string; categoryId?: string; options: string[]; isRequired: boolean; isActive: boolean };
 export type Report = { slug: string; name: string; description?: string; parameters: { name: string; label: string; type: string; default?: string; required: boolean }[] };
 export type ReportData = { columns: { label: string; type: string }[]; rows: (string | null)[][]; truncated: boolean };
-export type User = { displayName: string; role: string; permissions: string[] };
+export type User = { id: string; displayName: string; role: string; permissions: string[]; departmentScopeId?: string; singleSignOn?: boolean };
+export type Account = { id: string; version: number; userName: string; displayName: string; roleId: string; roleName: string; departmentScopeId?: string; isActive: boolean; isLocked: boolean; singleSignOn: boolean };
+export type Role = { id: string; version: number; name: string; isBuiltIn: boolean; permissions: string[] };
+export type Licence = { isValid: boolean; problem?: string; organisation?: string; maxConcurrentUsers?: number; expiresAt?: string; isDemoBuild: boolean };
+export type Seat = { userId: string; displayName: string; lastActivityAt: string };
 export type Lookups = { locations: Node[]; departments: Node[]; categories: Node[]; suppliers: Node[]; statuses: Status[]; fields: Field[] };
 
 export async function loadLookups(): Promise<Lookups> {

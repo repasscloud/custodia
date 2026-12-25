@@ -26,7 +26,7 @@ public static class WebApp
     /// <summary>Addresses the web app handles itself. Printed labels open /a/{id}. Anything else stays a plain 404.</summary>
     public static void MapWebApp(this IEndpointRouteBuilder app)
     {
-        foreach (var path in new[] { "/", "/a/{id}", "/import", "/maintenance", "/maintenance/plans", "/people", "/places/{list}", "/reports", "/reports/{slug}" })
+        foreach (var path in new[] { "/", "/a/{id}", "/account", "/import", "/maintenance", "/maintenance/plans", "/people", "/users", "/places/{list}", "/reports", "/reports/{slug}" })
             app.MapGet(path, Page).AllowAnonymous().ExcludeFromDescription();
     }
 
