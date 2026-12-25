@@ -79,8 +79,9 @@ export function ImportPage({ lookups, can, changed }: { lookups: Lookups; can: C
           <Earlier canUndo={can('assets.archive')} />
         </>
       )}
+      {/* Locked while the file is checked, so that what is imported later is what was checked. */}
       {step === 1 && upload && options && (
-        <>
+        <fieldset className="plain" disabled={busy}>
           <section><h2>{upload.fileName}: {upload.rows} rows</h2>
             <div className="filters">
               {layouts.length > 0 && <label>Saved layout<select value={layout?.id ?? ''} onChange={(e) => apply(layouts.find((l) => l.id === e.target.value))}><option value="">None</option>{layouts.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
@@ -109,7 +110,7 @@ export function ImportPage({ lookups, can, changed }: { lookups: Lookups; can: C
             {can('structure.write') && <label className="check full"><input type="checkbox" checked={options.createMissing} onChange={(e) => change({ createMissing: e.target.checked })} />Add categories, locations, departments, suppliers and people that are missing</label>}
           </div></section>
           <div className="row"><button disabled={busy} onClick={() => setStep(0)}>Choose another file</button><button className="main" disabled={busy} onClick={() => void act('preview')}>Check the file</button></div>
-        </>
+        </fieldset>
       )}
       {step === 2 && result && options && (
         <>
@@ -119,7 +120,7 @@ export function ImportPage({ lookups, can, changed }: { lookups: Lookups; can: C
               <ul>{result.errors.slice(0, 20).map((e, i) => <li key={i}>Row {e.row}{e.tag && ` (${e.tag})`}: {e.message}</li>)}</ul>
               {result.errors.length > 20 && <p className="quiet">and {result.errors.length - 20} more</p>}
               <button disabled={busy} onClick={() => void run(async () => save(await file(`/api/imports/${upload!.id}/errors.csv`, { method: 'POST', body: options }), 'import-problems.csv'))}>Save as CSV</button>
-              <label className="check"><input type="checkbox" checked={options.skipInvalidRows} onChange={(e) => change({ skipInvalidRows: e.target.checked })} />Leave these rows out and import the rest</label>
+              <label className="check"><input type="checkbox" disabled={busy} checked={options.skipInvalidRows} onChange={(e) => change({ skipInvalidRows: e.target.checked })} />Leave these rows out and import the rest</label>
             </section>
           )}
           {result.willCreate.length > 0 && <section><h2>New list entries</h2><ul>{result.willCreate.slice(0, 40).map((name) => <li key={name}>{name}</li>)}</ul>{result.willCreate.length > 40 && <p className="quiet">and {result.willCreate.length - 40} more</p>}</section>}

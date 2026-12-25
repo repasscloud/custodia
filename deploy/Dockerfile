@@ -13,8 +13,11 @@ COPY src/ src/
 COPY reports/ reports/
 # Demo images accept the sample licence and sample accounts. Never set this for a customer release.
 ARG DEMO=false
-RUN dotnet publish src/Custodia.Api -c Release -o /out/api -p:CustodiaDemo=$DEMO \
- && dotnet publish src/Custodia.Migrator -c Release -o /out/migrator -p:CustodiaDemo=$DEMO
+# Only for the platform of this image: without a runtime, the libraries for Windows, macOS and others add about 1 GB.
+ARG TARGETARCH
+RUN RUNTIME=linux-$(echo $TARGETARCH | sed 's/amd64/x64/') \
+ && dotnet publish src/Custodia.Api -c Release -o /out/api -r $RUNTIME --self-contained false -p:CustodiaDemo=$DEMO \
+ && dotnet publish src/Custodia.Migrator -c Release -o /out/migrator -r $RUNTIME --self-contained false -p:CustodiaDemo=$DEMO
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app

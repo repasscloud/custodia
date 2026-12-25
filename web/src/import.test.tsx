@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { App } from './App';
 import { change, server } from './test-server';
 
@@ -79,4 +79,20 @@ test('without the permission to add places, that option is neither shown nor sen
   await screen.findByText('What will happen');
   expect(change().body.createMissing).toBe(false);
   await waitFor(() => expect(screen.queryByLabelText('Undo old.csv')).toBeNull());
+});
+
+test('nothing can be changed while the file is checked, so what is imported is what was checked', async () => {
+  let answer = () => {};
+  const wait = new Promise<void>((ok) => { answer = ok; });
+  render(<App />);
+  await choose();
+  await screen.findByText('assets.csv: 2 rows');
+  const quick = globalThis.fetch;
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => { if (path.endsWith('/preview')) await wait; return quick(path, init); });
+  await userEvent.click(screen.getByText('Check the file'));
+  await userEvent.selectOptions(screen.getByLabelText('Dates are written as'), 'dd/MM/yyyy');
+  await userEvent.selectOptions(screen.getByLabelText('Saved layout'), '');
+  expect(screen.getByLabelText<HTMLSelectElement>('Dates are written as').value).toBe('yyyy-MM-dd');
+  answer();
+  await screen.findByText(/The date is wrong/);
 });
