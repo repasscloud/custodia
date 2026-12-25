@@ -23,10 +23,10 @@ def check(name, ok, detail=""):
     failed |= not ok
 
 
-def compose(*args, data=None, binary=False):
+def compose(*args, data=None, binary=False, code=0):
     files = ["-f", "compose.yaml"] + (["-f", "smb.yaml"] if STORAGE == "SMB" else [])
     done = subprocess.run(["docker", "compose", *files, "--profile", "*", *args], input=data, capture_output=True)
-    if done.returncode: sys.exit(f"FAIL  {' '.join(args)[:200]}\n{done.stderr.decode()[-1500:]}")
+    if done.returncode != code: sys.exit(f"FAIL  {' '.join(args)[:200]}\n{done.stderr.decode()[-1500:]}")
     return done.stdout if binary else done.stdout.decode()
 
 
@@ -203,11 +203,20 @@ in_data("-xf", "-", "-C", "/data", data=keys)
 compose("up", "--detach", "--force-recreate", "--wait", "api")
 sign_in()
 check("with the key, the photo is the same", content(photo)[1] == picture)
+found = compose("run", "--rm", "--no-deps", "api", "api/Custodia.Api.dll", "check-files") # fails if any file is missing or changed
+check("the file check agrees", "All are there and unchanged" in found, found[-300:])
 with ThreadPoolExecutor(4) as pool: opened = list(pool.map(lambda r: readable(r[1]), sent))
 check(f"all {PHOTOS} other photos open", all(opened), opened.count(False))
 s, b = email_works(); check("and saved passwords work", s == 200, (s, b))
-s, b = upload(); check("and new photos can be added", s == 201, b)
+s, extra = upload(); check("and new photos can be added", s == 201, extra)
 
 s, b = call("DELETE", f"/api/attachments/{photo['id']}", headers={"If-Match": '"1"'}); check("delete the photo", s == 204, (s, b))
 check("its files are gone from the storage", stored(photo) == 0, stored(photo))
+
+# A file that is lost without Custodia knowing.
+name = extra["id"].replace("-", "")
+if STORAGE == "SMB": compose("exec", "-T", "smb", "find", "/share", "-name", name, "-delete")
+else: aws("s3", "rm", "s3://custodia/" + next(line.split()[-1] for line in aws("s3", "ls", "--recursive", "s3://custodia/").splitlines() if line.endswith(name)))
+found = compose("run", "--rm", "--no-deps", "api", "api/Custodia.Api.dll", "check-files", code=1)
+check("a lost file is named", "p.png is missing." in found and "Problems were found" in found, found[-300:])
 sys.exit(failed)

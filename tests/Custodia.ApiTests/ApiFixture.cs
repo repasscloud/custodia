@@ -68,6 +68,9 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
         return client;
     }
 
+    /// <summary>The server's own services, for commands that have no address.</summary>
+    public AsyncServiceScope Scope() => _factory.Services.CreateAsyncScope();
+
     /// <summary>Like a web browser following links: no version header, and redirects are left for the test to check.</summary>
     public HttpClient Browser() => _factory.CreateClient(new() { AllowAutoRedirect = false });
 

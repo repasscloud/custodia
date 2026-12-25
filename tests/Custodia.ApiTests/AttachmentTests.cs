@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using Custodia.Contracts;
+using Microsoft.Extensions.DependencyInjection;
+using Custodia.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
 using Xunit;
@@ -212,6 +214,37 @@ public sealed class AttachmentTests(ApiFixture api) : IClassFixture<ApiFixture>,
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/attachments/{id}/main");
         request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
         return (await client.SendAsync(request, Ct)).StatusCode;
+    }
+
+    [Fact]
+    public async Task A_check_finds_every_file_that_is_missing_or_changed()
+    {
+        async Task<FileCheckResult> Check()
+        {
+            await using var scope = api.Scope();
+            return await scope.ServiceProvider.GetRequiredService<FileCheck>().RunAsync(Ct);
+        }
+        AttachmentDto gone = await Uploaded(Photo(), name: "gone.jpg"), changed = await Uploaded(Photo(), name: "changed.jpg"), small = await Uploaded(Photo(), name: "small.jpg");
+        var before = await Check();
+        Assert.True(before.IsComplete, string.Join("\n", before.Problems));
+        Assert.True(before.Checked >= 3);
+
+        string At(AttachmentDto file) => Path.Combine(api.Files, "attachments", $"{file.Id:N}");
+        var (first, second, third) = (await File.ReadAllBytesAsync(At(gone), Ct), await File.ReadAllBytesAsync(At(changed), Ct), await File.ReadAllBytesAsync(At(small) + "-thumbnail", Ct));
+        File.Delete(At(gone));
+        await File.WriteAllBytesAsync(At(changed), [.. second[..^1], (byte)~second[^1]], Ct); // the same size
+        File.Delete(At(small) + "-thumbnail");
+        try
+        {
+            var after = await Check();
+            Assert.Equal(["gone.jpg is missing.", "changed.jpg has changed since it was added.", "the small copy of small.jpg is missing."], after.Problems.Select(p => p[(p.IndexOf(": ", StringComparison.Ordinal) + 2)..]));
+            Assert.Equal(before.Checked, after.Checked);
+        }
+        finally
+        {
+            foreach (var (path, bytes) in new[] { (At(gone), first), (At(changed), second), (At(small) + "-thumbnail", third) }) await File.WriteAllBytesAsync(path, bytes, Ct);
+        }
+        Assert.True((await Check()).IsComplete);
     }
 
     [Fact]
