@@ -46,7 +46,9 @@ public sealed class EngineTests(DatabaseServer server)
     {
         var database = await server.CreateAsync();
         await using var db = database.Open();
-        foreach (var name in new[] { "Zoe", "Zoë", "資産", "📷", "🎥" }) db.Add(new ImportPreset(database.OrganisationId, name, "{}"));
+        // SQL Server's usual rules know neither emoji, so names of one emoji each are the same to it.
+        string[] names = ["Zoe", "Zoë", "資産", "📷", .. database.Provider == DatabaseSetup.SqlServer ? Array.Empty<string>() : ["🎥"]];
+        foreach (var name in names) db.Add(new ImportPreset(database.OrganisationId, name, "{}"));
         await db.SaveChangesAsync(Ct);
         db.Add(new Person(database.OrganisationId, "Éloïse 🎥"));
         await db.SaveChangesAsync(Ct);

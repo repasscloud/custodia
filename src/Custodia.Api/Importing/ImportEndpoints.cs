@@ -131,7 +131,8 @@ public static class ImportEndpoints
                 : throw new DomainException("This import has already been completed.");
 
         using var buffer = new MemoryStream();
-        await using (var stored = await (await storage.AtAsync(job.StoredIn, ct)).OpenAsync(job.StorageKey, ct)) await stored.CopyToAsync(buffer, ct);
+        try { await using var stored = await (await storage.AtAsync(job.StoredIn, ct)).OpenAsync(job.StorageKey, ct); await stored.CopyToAsync(buffer, ct); }
+        catch (FileNotFoundException) { throw ApiException.Conflict(); } // somebody else has just finished this import
         var sheet = SpreadsheetReader.Read(buffer.ToArray());
         var scope = await x.ScopeAsync(ct);
         x.Current.Source = job.AuditSource;

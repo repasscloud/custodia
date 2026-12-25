@@ -77,6 +77,7 @@ public sealed class AppAccountTests(DatabaseServer server)
                 ($"GRANT DELETE ON `{name}`.* TO {account}", $"REVOKE DELETE ON `{name}`.* FROM {account}"),
                 ($"GRANT ALTER ON `{name![..12]}%`.* TO {account}", $"REVOKE ALTER ON `{name[..12]}%`.* FROM {account}"),
                 ($"GRANT CREATE ON *.* TO {account}", $"REVOKE CREATE ON *.* FROM {account}"),
+                .. database.Provider == DatabaseSetup.MySql ? new[] { ($"GRANT ROLE_ADMIN ON *.* TO {account}", $"REVOKE ROLE_ADMIN ON *.* FROM {account}") } : [],
                 ($"CREATE ROLE {other}; GRANT {other} TO {account}", $"DROP ROLE {other}"),
                 // The same name from another place is another account, and the server chooses between them.
                 ($"CREATE USER {account}@'10.0.0.1'; GRANT DELETE ON AuditEvents TO {account}@'10.0.0.1'", $"DROP USER {account}@'10.0.0.1'"),
