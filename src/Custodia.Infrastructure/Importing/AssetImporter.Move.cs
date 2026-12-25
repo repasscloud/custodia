@@ -19,6 +19,7 @@ public sealed partial class AssetImporter
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("A move needs a transaction.");
         var assets = from.Assets ?? [];
         if (assets.Count > SpreadsheetReader.MaxRows) throw new DomainException($"A register can have at most {SpreadsheetReader.MaxRows} assets.");
+        if (assets.Any(a => a?.Asset is null)) throw new DomainException("The register has an asset without details.");
         if (assets.DistinctBy(a => a.Id).Count() != assets.Count) throw new DomainException("Two assets have the same ID.");
         var added = new List<string>();
         var organisation = scope.OrganisationId;

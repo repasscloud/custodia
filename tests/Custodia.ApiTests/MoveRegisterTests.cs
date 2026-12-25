@@ -177,6 +177,7 @@ public sealed class MoveRegisterTests(ApiFixture api) : IClassFixture<ApiFixture
         async Task Refused(RegisterMove bad) => Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(bad)).StatusCode);
         await Refused(With(register, laptop, desk with { Asset = desk.Asset with { ParentId = laptop.Id } }));
         await Refused(With(register, desk, desk));
+        await Refused(With(register, desk with { Asset = null! }));
         await Refused(With(register, desk with { Id = Guid.Empty }));
         await Refused(With(register, desk with { Asset = desk.Asset with { LocationId = Guid.NewGuid() } }));
         await Refused(register with { Locations = [register.Locations![0]] }); // its parent is missing
