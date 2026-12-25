@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubGlobal('scrollTo', () => {});
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     const url = new URL(path, 'https://example.com');
-    const call = { method: init.method!, path: url.pathname, query: url.searchParams, headers: init.headers as Record<string, string>, body: init.body ? JSON.parse(init.body as string) : undefined };
+    const call = { method: init.method!, path: url.pathname, query: url.searchParams, headers: init.headers as Record<string, string>, body: init.body instanceof FormData ? init.body : init.body ? JSON.parse(init.body as string) : undefined };
     server.calls.push(call);
     const { status = 200, body = [] } = server.replies[`${call.method} ${call.path}`]?.(call) ?? {};
     return new Response(JSON.stringify(body), { status });
