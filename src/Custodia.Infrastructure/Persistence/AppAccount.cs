@@ -44,13 +44,20 @@ public static partial class AppAccount
         var history = names.DelimitIdentifier(HistoryRepository.DefaultTableName);
         await Run($"REVOKE {everything} ON {history} FROM {user}");
         await Run($"GRANT SELECT ON {history} TO {user}");
+        // Rights can also come from PUBLIC, another role or a single column, which taking them from this account's own list does not change.
+        // SQL Server needs no check, because DENY wins over all of those.
         if (postgres)
             foreach (var table in tables.Where(t => t.Value).Select(t => t.Key).Append(history))
-                // Rights can also come from PUBLIC or another role, which taking them from this account does not change.
-                if (await db.Database.SqlQuery<bool>($"SELECT has_table_privilege({account}, {table}, 'UPDATE, DELETE, TRUNCATE') AS \"Value\"").SingleAsync(ct))
-                    throw new DomainException($"The database account '{account}' can still change {table}, through PUBLIC or another role. Take that right away, then run the migrator again.");
+                if (await CanChangeAsync(db, account, table, ct))
+                    throw new DomainException($"The database account '{account}' can still change {table}, through PUBLIC, another role or one column. Take that right away, then run the migrator again.");
         await transaction.CommitAsync(ct);
     }
+
+    // Every role that the account belongs to counts, itself included. Even one it does not inherit from can be used, with SET ROLE.
+    private static Task<bool> CanChangeAsync(CustodiaDbContext db, string account, string table, CancellationToken ct) => db.Database.SqlQuery<bool>($"""
+        SELECT EXISTS (SELECT 1 FROM pg_roles r WHERE pg_has_role({account}, r.oid, 'MEMBER')
+            AND (has_table_privilege(r.oid, {table}, 'DELETE, TRUNCATE') OR has_any_column_privilege(r.oid, {table}, 'UPDATE'))) AS "Value"
+        """).SingleAsync(ct);
 
     private static async Task CheckPostgreSqlAsync(CustodiaDbContext db, string account, CancellationToken ct)
     {
@@ -58,7 +65,7 @@ public static partial class AppAccount
         // Whoever owns the database, the schema or a table can change it, whichever account runs the migrator. pg_has_role is
         // also true for every superuser. Databases made before PostgreSQL 15 let every account create tables.
         if (await db.Database.SqlQuery<bool>($"""
-                SELECT has_schema_privilege({account}, 'public', 'CREATE') OR EXISTS (
+                SELECT EXISTS (SELECT 1 FROM pg_roles r WHERE pg_has_role({account}, r.oid, 'MEMBER') AND has_schema_privilege(r.oid, 'public', 'CREATE')) OR EXISTS (
                     SELECT 1 FROM (
                         SELECT datdba AS owner FROM pg_database WHERE datname = current_database()
                         UNION SELECT nspowner FROM pg_namespace WHERE nspname = 'public'

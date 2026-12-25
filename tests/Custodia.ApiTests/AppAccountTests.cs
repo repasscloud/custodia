@@ -82,15 +82,23 @@ public sealed class AppAccountTests(DatabaseServer server)
                 ($"ALTER TABLE \"Loans\" OWNER TO {account}", "ALTER TABLE \"Loans\" OWNER TO CURRENT_USER"),
                 ("GRANT CREATE ON SCHEMA public TO PUBLIC", "REVOKE CREATE ON SCHEMA public FROM PUBLIC"),
                 ("GRANT TRUNCATE ON \"AuditEvents\" TO PUBLIC", "REVOKE ALL ON \"AuditEvents\" FROM PUBLIC"),
+                ("GRANT UPDATE (\"ActorName\") ON \"AuditEvents\" TO PUBLIC", "REVOKE ALL (\"ActorName\") ON \"AuditEvents\" FROM PUBLIC"),
+                // Not inherited, but the account can switch to the role and use it.
+                ($"CREATE ROLE {database.AppAccount}_w; GRANT DELETE ON \"AuditEvents\" TO {database.AppAccount}_w; GRANT {database.AppAccount}_w TO {account} WITH INHERIT FALSE, SET TRUE",
+                    $"REVOKE {database.AppAccount}_w FROM {account}"),
+                ($"CREATE ROLE {database.AppAccount}_c; GRANT CREATE ON SCHEMA public TO {database.AppAccount}_c; GRANT {database.AppAccount}_c TO {account} WITH INHERIT FALSE, SET TRUE",
+                    $"REVOKE {database.AppAccount}_c FROM {account}"),
             ];
+        var accepted = new List<string>();
         foreach (var (give, take) in ways)
         {
             await owner.Database.ExecuteSqlRawAsync(give, Ct);
             var error = await Record.ExceptionAsync(() => AppAccount.GrantAsync(owner, database.AppAccount, Ct));
-            Assert.True(error is DomainException, $"Accepted after: {give}");
+            if (error is not DomainException) accepted.Add(give);
             await owner.Database.ExecuteSqlRawAsync(take, Ct);
             await AppAccount.GrantAsync(owner, database.AppAccount, Ct);
         }
+        Assert.True(accepted.Count == 0, "Accepted after:\n" + string.Join("\n", accepted));
     }
 
     [Fact]
