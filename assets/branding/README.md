@@ -4,7 +4,8 @@ The gold C wraps around a single asset. Use the SVG files as originals. The text
 
 | Asset | Use |
 | --- | --- |
-| `custodia-mark` | Square avatar or favicon |
+| `custodia-mark` | Rounded avatar or favicon |
+| `custodia-mark-square` | Full square for platforms that apply their own corner mask |
 | `custodia-logo` | Mark and name together |
 | `custodia-wordmark` | Name alone |
 | `custodia-social-preview.png` | GitHub social preview at 1280 × 640 |
