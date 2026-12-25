@@ -108,7 +108,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     public async Task Every_listed_provider_and_method_can_be_saved_and_nothing_else()
     {
         var providers = (await Get()).EmailProviders;
-        Assert.Equal(["Mailgun", "SendGrid", "AmazonSes", "Postmark", "Resend", "Smtp2Go", "Microsoft365", "Custom"], providers.Select(p => p.Provider));
+        Assert.Equal(["Mailgun", "SendGrid", "AmazonSes", "Postmark", "Resend", "Smtp2Go", "Brevo", "SparkPost", "Mailjet", "Microsoft365", "GoogleWorkspace", "Custom"], providers.Select(p => p.Provider));
         var version = 0;
         foreach (var provider in providers)
             foreach (var method in new[] { "Smtp", "Api", "Microsoft365" })
@@ -149,12 +149,16 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
     [InlineData("smtp.postmarkapp.com", "Postmark")]
     [InlineData("smtp.resend.com", "Resend")]
     [InlineData("mail-au.smtp2go.com", "Smtp2Go")]
+    [InlineData("smtp-relay.brevo.com", "Brevo")]
+    [InlineData("smtp.sparkpostmail.com", "SparkPost")]
+    [InlineData("in-v3.mailjet.com", "Mailjet")]
+    [InlineData("smtp-relay.gmail.com", "GoogleWorkspace")]
     [InlineData("email-smtp.evil.example.com", "Custom")]
     [InlineData("smtp.mailgun.org.example.com", "Custom")]
     public async Task Settings_from_before_providers_keep_working(string host, string provider)
     {
         // An older app sends no provider, and an older server saved none.
-        var older = Mailgun with { Host = host, UserName = provider switch { "SendGrid" => "apikey", "Resend" => "resend", _ => Mailgun.UserName } };
+        var older = Mailgun with { Host = host, UserName = provider switch { "SendGrid" => "apikey", "Resend" => "resend", "SparkPost" => "SMTP_Injection", _ => Mailgun.UserName } };
         Assert.Equal(204, (await Put("email", older, 0)).Status);
         await using var db = api.Database.Open();
         var values = System.Text.Json.Nodes.JsonNode.Parse(await db.ServerSettings.Select(s => s.Values).SingleAsync(Ct))!.AsObject();
@@ -166,7 +170,7 @@ public sealed class SettingsTests(ApiFixture api, S3Server s3) : IClassFixture<A
         Assert.Equal((provider, "Smtp", host, true), (email.Provider, email.Method, email.Host, email.HasSecret));
         // Both an older and a newer app can change something else and keep the password.
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 8 }, 1)).Status);
-        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider switch { "SendGrid" => "Global", "Smtp2Go" => "AU", "Postmark" => "Transactional", "AmazonSes" => "ap-southeast-2", _ => "US" } }, 2)).Status);
+        Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 9, Provider = provider, Region = host.Contains("EU") ? "EU" : provider switch { "SendGrid" => "Global", "Smtp2Go" => "AU", "GoogleWorkspace" => "Relay", "Postmark" => "Transactional", "AmazonSes" => "ap-southeast-2", _ => "US" } }, 2)).Status);
         Assert.Equal(204, (await Put("email", older with { Secret = null, Hour = 10 }, 3)).Status);
         Assert.True((await Get()).Email.HasSecret);
     }

@@ -20,7 +20,7 @@ public sealed class DeliveryTests
         [new("list.csv", "text/csv", "tag,name"u8.ToArray())]);
 
     /// <summary>Signs in to Microsoft, then answers everything else as told.</summary>
-    private sealed class Web(int status = 200, string body = """{"id":"1","MessageId":"1","MessageID":"1","ErrorCode":0,"data":{"succeeded":1,"failed":0,"failures":[],"email_id":"1"}}""", Exception? failure = null, int? wait = null) : HttpMessageHandler
+    private sealed class Web(int status = 200, string body = """{"id":"1","MessageId":"1","MessageID":"1","ErrorCode":0,"data":{"succeeded":1,"failed":0,"failures":[],"email_id":"1"},"messageId":"1","Messages":[{"Status":"success","To":[{"MessageID":1}]}]}""", Exception? failure = null, int? wait = null) : HttpMessageHandler
     {
         public string Body = "";
         public int Calls;
@@ -43,6 +43,8 @@ public sealed class DeliveryTests
         "Mailgun" => Base with { Provider = EmailProvider.Mailgun, Region = "US", Domain = "mg.example.com" },
         "SendGrid" => Base with { Provider = EmailProvider.SendGrid, Region = "Global" },
         "Resend" => Base with { Provider = EmailProvider.Resend },
+        "Mailjet" => Base with { Provider = EmailProvider.Mailjet, UserName = "public" },
+        "Brevo" => Base with { Provider = EmailProvider.Brevo },
         "Smtp2Go" => Base with { Provider = EmailProvider.Smtp2Go, Region = "AU" },
         "Postmark" => Base with { Provider = EmailProvider.Postmark },
         "AmazonSes" => Base with { Provider = EmailProvider.AmazonSes, Region = "us-east-1", UserName = "test-key-id" },
@@ -73,6 +75,8 @@ public sealed class DeliveryTests
     [InlineData("SendGrid", "personalizations.0.cc.0.email", "personalizations.0.bcc.0.email", "reply_to.email", "content.1.value", "attachments.0.content")]
     [InlineData("Postmark", "Cc", "Bcc", "ReplyTo", "HtmlBody", "Attachments.0.Content")]
     [InlineData("Resend", "cc.0", "bcc.0", "reply_to", "html", "attachments.0.content")]
+    [InlineData("Mailjet", "Messages.0.Cc.0.Email", "Messages.0.Bcc.0.Email", "Messages.0.ReplyTo.Email", "Messages.0.HTMLPart", "Messages.0.Attachments.0.Base64Content")]
+    [InlineData("Brevo", "cc.0.email", "bcc.0.email", "replyTo.email", "htmlContent", "attachment.0.content")]
     [InlineData("Smtp2Go", "cc.0", "bcc.0", "custom_headers.0.value", "html_body", "attachments.0.fileblob")]
     [InlineData("AmazonSes", "Destination.CcAddresses.0", "Destination.BccAddresses.0", "ReplyToAddresses.0", "Content.Simple.Body.Html.Data", "Content.Simple.Attachments.0.RawContent")]
     [InlineData("Microsoft365", "message.ccRecipients.0.emailAddress.address", "message.bccRecipients.0.emailAddress.address", "message.replyTo.0.emailAddress.address", "message.body.content", "message.attachments.0.contentBytes")]
@@ -105,7 +109,7 @@ public sealed class DeliveryTests
     {
         var route = EmailProviders.Find(provider, EmailMethod.Smtp)!;
         var plain = Base with { Provider = provider, Method = EmailMethod.Smtp, Secret = "p", UserName = "someone@example.com", Host = "mail.example.com", TenantId = "contoso.example.com", ClientId = "11111111-2222-3333-4444-555555555555" };
-        var (user, secret) = provider switch { EmailProvider.SendGrid => ("apikey", "p"), EmailProvider.Resend => ("resend", "p"), _ => ("someone@example.com", "p") };
+        var (user, secret) = provider switch { EmailProvider.SendGrid => ("apikey", "p"), EmailProvider.Resend => ("resend", "p"), EmailProvider.SparkPost => ("SMTP_Injection", "p"), _ => ("someone@example.com", "p") };
         foreach (var region in route.Regions ?? [new("", route.Host ?? "mail.example.com")])
             foreach (var port in route.Ports ?? [new(587, SecureSocketOptions.StartTls), new(465, SecureSocketOptions.SslOnConnect)])
             {

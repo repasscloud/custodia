@@ -6,7 +6,13 @@ import 'server_page.dart';
 import 'table.dart';
 import 'theme.dart';
 
-const _names = {'AmazonSes': 'Amazon SES', 'Smtp2Go': 'SMTP2GO', 'Microsoft365': 'Microsoft 365', 'Custom': 'Another mail server'};
+const _names = {
+  'AmazonSes': 'Amazon SES',
+  'Smtp2Go': 'SMTP2GO',
+  'Microsoft365': 'Microsoft 365',
+  'GoogleWorkspace': 'Google Workspace',
+  'Custom': 'Another mail server',
+};
 String _name(Object? provider) => _names[provider] ?? '$provider';
 
 String _way(Object? provider, Object? method) => switch (method) {
@@ -97,7 +103,11 @@ class EmailPanel extends StatelessWidget {
   List<Ask> _details(String name, Json method, bool same, bool Function(Json) chosen, String? sender) {
     final needs = (method['required'] as List).cast<String>(), takes = {...needs, ...(method['optional'] as List).cast<String>()};
     final regions = (method['regions'] as List).cast<Json>(), ports = (method['ports'] as List).cast<Json>();
-    final api = method['method'] == 'Api', amazon = name == 'AmazonSes', postmark = name == 'Postmark', microsoft = name == 'Microsoft365';
+    final api = method['method'] == 'Api',
+        amazon = name == 'AmazonSes',
+        postmark = name == 'Postmark',
+        microsoft = name == 'Microsoft365',
+        google = name == 'GoogleWorkspace';
     Object? was(String key) => same ? now[key] : null;
     final keep = same && now['hasSecret'] == true ? ' (blank keeps the saved one)' : '';
     Ask text(String key, String label, {bool secret = false, bool? required, bool Function(Json)? when}) => Ask.text(
@@ -115,13 +125,19 @@ class EmailPanel extends StatelessWidget {
       if (regions.isNotEmpty)
         Ask.choice(
           'region',
-          postmark ? 'Kind of stream' : 'Region',
+          postmark
+              ? 'Kind of stream'
+              : google
+              ? 'Google server'
+              : 'Region',
           [
             for (final r in regions)
               (
                 r['region'],
                 switch (r['region']) {
                   'Broadcast' => 'Broadcast (not for reminders)',
+                  'Relay' => 'SMTP relay (recommended)',
+                  'Gmail' => 'Gmail, with one account',
                   final String code => _places[code] == null ? code : '${_places[code]} ($code)',
                   _ => '',
                 },
@@ -164,6 +180,10 @@ class EmailPanel extends StatelessWidget {
               ? 'Access key (only if the stream has its own)'
               : microsoft
               ? 'Mailbox that signs in, if it is another one'
+              : name == 'Mailjet'
+              ? 'API key'
+              : google
+              ? "Google account (blank if the relay allows this server's address)"
               : needs.contains('userName')
               ? 'SMTP user name'
               : 'User name (blank if none)',
@@ -179,10 +199,14 @@ class EmailPanel extends StatelessWidget {
               ? 'Secret access key'
               : name == 'Mailgun' && api
               ? 'Domain sending key'
-              : name == 'SendGrid' || name == 'Resend' || name == 'Smtp2Go' && api
+              : name == 'SendGrid' || name == 'Resend' || name == 'SparkPost' || (name == 'Smtp2Go' || name == 'Brevo') && api
               ? 'API key'
               : postmark
               ? (api ? 'Server API token' : 'Server API token, or the secret key')
+              : name == 'Mailjet'
+              ? 'Secret key'
+              : google
+              ? 'App password'
               : needs.contains('userName')
               ? 'SMTP password'
               : 'Password'}$keep',
@@ -255,7 +279,8 @@ class EmailPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final off = now['method'] == 'Off', managed = now['managedByServer'] == true, to = now['to'] as String?, provider = now['provider'];
     final custom = provider == 'Custom', role = provider == 'AmazonSes' && now['method'] == 'Api' && now['userName'] == null;
-    final saved = now['hasSecret'] == true, open = custom && now['userName'] == null;
+    // These two may know the server by its address, with no user name or password.
+    final saved = now['hasSecret'] == true, open = (custom || provider == 'GoogleWorkspace') && now['userName'] == null;
     return Panel(
       title: 'Email',
       child: Column(

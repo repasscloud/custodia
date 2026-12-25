@@ -19,7 +19,7 @@ No version has been released yet, so this is everything so far.
 - **Access:** roles and permissions, concurrent seats with an offline licence check, single sign-on with groups mapped to roles, and importing people from Entra ID. (#45, #47, #77, #78)
 - **Server settings** for email and storage in the app, each with a test and encrypted passwords. (#76)
 - **File storage** in a server folder, a mounted network share, or S3 and compatible services. (#75)
-- **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Microsoft 365 or another mail server. (#90, #93 to #96, #99 to #101, #104)
+- **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Resend, SMTP2GO, Brevo, SparkPost, Mailjet, Microsoft 365, Google Workspace or another mail server. (#90, #93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
 - **Guides** for installing a server with HTTPS and for looking after it, with a tested Caddy example. (#38)
 - **Sample organisations:** the demo can also be a university or a construction company. (#39)
