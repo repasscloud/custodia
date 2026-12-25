@@ -1,3 +1,4 @@
+using Custodia.Domain.Access;
 using Custodia.Domain.Assets;
 using Custodia.Domain.Common;
 using Custodia.Domain.CustomFields;
@@ -156,5 +157,38 @@ public sealed class PersistenceTests(DatabaseServer server) : IAsyncLifetime
         var user = await db.Users.SingleAsync(Ct);
         Assert.True(PasswordHasher.Verify(ApiFixture.Password, user.PasswordHash));
         await Assert.ThrowsAsync<DomainException>(() => FirstAdministrator.CreateAsync(db, "Second", ApiFixture.Password, Ct));
+    }
+
+    [Fact]
+    public async Task A_locked_out_administrator_gets_a_new_password_on_the_server_and_nobody_else_does()
+    {
+        const string changed = "another-long-password";
+        await using var db = _database.Open();
+        await FirstAdministrator.CreateAsync(db, "First-Admin", ApiFixture.Password, Ct);
+        var user = await db.Users.SingleAsync(Ct);
+        user.RecordFailedSignIn(DateTimeOffset.UtcNow, 1, TimeSpan.FromHours(1));
+        db.Add(new UserSession(user.Id, new string('x', 64), "Lost laptop", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1)));
+        var viewer = new User(user.OrganisationId, "viewer", "Viewer", PasswordHasher.Hash(ApiFixture.Password)) { RoleId = (await db.Roles.SingleAsync(r => r.Name == "Read-only User", Ct)).Id };
+        var external = User.FromProvider(user.OrganisationId, "external", "External", "https://id.example.com", "1");
+        external.RoleId = user.RoleId;
+        db.AddRange(viewer, external);
+        await db.SaveChangesAsync(Ct);
+
+        await Assert.ThrowsAsync<DomainException>(() => FirstAdministrator.ResetPasswordAsync(db, "first-admin", "short", Ct));
+        foreach (var refused in new[] { "viewer", "external", "nobody" })
+            await Assert.ThrowsAsync<DomainException>(() => FirstAdministrator.ResetPasswordAsync(db, refused, changed, Ct));
+        db.ChangeTracker.Clear();
+        await FirstAdministrator.ResetPasswordAsync(db, "first-admin", changed, Ct);
+
+        await using var after = _database.Open();
+        user = await after.Users.SingleAsync(u => u.UserName == "First-Admin", Ct);
+        Assert.True(PasswordHasher.Verify(changed, user.PasswordHash));
+        Assert.False(user.IsLocked(DateTimeOffset.UtcNow));
+        Assert.False(await after.UserSessions.AnyAsync(Ct));
+        Assert.True(await after.AuditEvents.AnyAsync(e => e.Action == "password_reset_on_server" && e.RecordId == user.Id, Ct));
+
+        user.IsActive = false;
+        await after.SaveChangesAsync(Ct);
+        await Assert.ThrowsAsync<DomainException>(() => FirstAdministrator.ResetPasswordAsync(after, "First-Admin", changed, Ct));
     }
 }
