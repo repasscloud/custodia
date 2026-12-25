@@ -21,6 +21,7 @@ No version has been released yet, so this is everything so far.
 - **File storage** in a server folder, a mounted network share, or S3 and compatible services. (#75)
 - **Email** through Mailgun, SendGrid, Amazon SES, Postmark, Microsoft 365 or another mail server. (#93 to #96, #99 to #101, #104)
 - **Docker** deployment on PostgreSQL or SQL Server, and a guide to backing up and restoring a server. (#47, #103)
+- **Guides** for installing a server with HTTPS and for looking after it, with a tested Caddy example. (#38)
 - **Web app:** search, add and change people, locations, departments, categories and suppliers, and see what someone holds. (#31)
 - **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
 - **Web app:** plan maintenance, report repairs, and record finished work. (#31)
@@ -36,6 +37,7 @@ No version has been released yet, so this is everything so far.
 - The example deployment limits the number of processes, and its database container cannot gain privileges. (#34)
 
 ### Fixed
+- **Sign-in limit behind a reverse proxy:** it counted everyone together, so 20 sign-ins a minute could shut out the rest. The example deployment now counts each address. In your own Compose file, add `ASPNETCORE_FORWARDEDHEADERS_ENABLED: 'true'`, [if only the proxy can reach Custodia](docs/deployment.md#https). (#38)
 - The Docker container stops when the server crashes, instead of hanging at full CPU. (#109)
 - Files for Amazon S3 always go to Amazon, even if the server has `AWS_ENDPOINT_URL` or an `endpoint_url` in its AWS profile. [Check this before upgrading](docs/deployment.md#file-storage). (#107)
 - The app no longer shows or returns the Postmark token. (#99)

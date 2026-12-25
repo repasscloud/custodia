@@ -1,31 +1,53 @@
-# Customer-hosted deployment and operations
+# Install and run a server
+Custodia runs on your own server. For one person on one computer, use [standalone mode](standalone.md) instead. Day-to-day work is in the [administrator guide](administrator.md).
 
-## Supported patterns
-1. [Standalone](standalone.md): Flutter desktop with one SQLite file, photos included. Backups are the user's job. No API required.
-2. Shared quick start: Docker Compose running Custodia API, PostgreSQL, customer-owned files volume and controlled migration job.
-3. Shared enterprise: Docker Custodia API with customer-hosted SQL Server or another tested provider, and mounted network storage or S3-compatible object store.
-4. Browser webapp: included in the API image and served from the same address.
-5. Mobile app: points at customer's HTTPS API via configured instance URL or managed enrolment; no vendor proxy of customer data.
+> No release image has been published yet, and licences for customers are not issued yet. Until then, use the [demo](#docker-implemented). See [status](status.md).
 
-## Config (illustrative, no deployed implementation)
-```json
-{
-  "Database": { "Provider": "PostgreSQL", "ConnectionString": "<injected-secret>" },
-  "Storage": { "Provider": "FileSystem", "RootPath": "/data/files" },
-  "Licence": { "FilePath": "/config/custodia.lic" },
-  "Api": { "MinimumClientBuild": 13 }
-}
-```
+## What you need
+- **A Linux server with Docker** and the Compose plugin. The image is tested on x64 and Arm.
+- **A name and HTTPS,** such as `https://assets.example.com`. Without HTTPS, others on the network could read passwords.
+- **A database:** the PostgreSQL in the example, or your own PostgreSQL or SQL Server.
+- **Space for photos and backups.** In tests, 100,000 assets used less than 1 GB of memory for Custodia and PostgreSQL together.
 
-## Deployment rules
-- Immutable versioned images, explicit release tags and checksums; never patch a running container.
-- Secrets by external secret store/environment/mount, TLS terminated by customer's ingress; document firewall, health checks and secure default settings.
-- Database migrations via dedicated command/job, run once with backups, verification, provider-specific migration packages. API runtime should not require DDL privileges.
-- Preserve `/data` and `/config` through image upgrades; coordinated restore of DB, files and config.
-- Customer decides when to upgrade. Publish compatibility matrix and migration/rollback notes. Schema rollback may require restore, not downgrading.
-- Docker Linux images target supported CPU architectures; document rootless and filesystem permission considerations.
-- Provide silent/unattended deployment and service/monitoring documentation for enterprise environments.
-- No RePass Cloud customer-data service, monitoring telemetry or mandatory licence phone-home.
+## Install
+1. **Copy** the `deploy/examples` folder to the server, and `.env.example` to `.env`. Fill it in, and let only administrators read it: `chmod 600 .env`.
+2. **Make the data folders.** Custodia runs as user 1654 and must be able to write to them.
+   ```sh
+   mkdir -p config data/files data/reports data/keys && sudo chown 1654 data/files data/reports data/keys
+   ```
+3. **Install the licence:** save the file you received as `config/licence.json`.
+4. **Prepare the database** and make the first administrator. There is no default password. Type yours when asked; at least 12 characters.
+   ```sh
+   docker compose run --rm migrate
+   read -rs CUSTODIA_ADMIN_PASSWORD && export CUSTODIA_ADMIN_PASSWORD
+   docker compose run --rm -e CUSTODIA_ADMIN_PASSWORD migrate migrator/Custodia.Migrator.dll create-admin <user name>
+   unset CUSTODIA_ADMIN_PASSWORD
+   ```
+5. **Turn on [HTTPS](#https),** then start: `docker compose up -d --wait`.
+6. **Check:** `https://your-server/health/ready` says `Healthy`. Sign in, and follow [the first day](administrator.md#first-day).
+
+## HTTPS
+Custodia itself listens only on the server's own address, `127.0.0.1:8080`. A reverse proxy in front adds HTTPS.
+
+**With Caddy (included).** In `.env`, set `CUSTODIA_HOST` and `COMPOSE_FILE` as the example shows. Caddy gets a free public certificate and renews it, if the name points to this server and ports 80 and 443 can be reached from the internet. For an internal server, use your own certificate with `CUSTODIA_TLS`. Phones and computers must trust its authority.
+
+**With your own proxy.** Send everything to `http://127.0.0.1:8080`, and set these. Only Caddy was tested.
+
+| Setting | Why |
+| --- | --- |
+| Allow requests of 25 MB | Photos and spreadsheets can be 20 MB. Nginx allows only 1 MB unless you set `client_max_body_size` |
+| Wait up to 10 minutes for an answer | A large import or move takes time. In nginx, `proxy_read_timeout` |
+| Send `X-Forwarded-For` with the person's address | Without it, everyone shares one limit of 20 sign-ins a minute |
+| A host name of its own | Custodia does not work under a path such as `/custodia` |
+
+Custodia believes `X-Forwarded-For` because of `ASPNETCORE_FORWARDEDHEADERS_ENABLED` in the Compose file. Remove that setting if anyone can reach Custodia without going through the proxy.
+
+**Firewall.** Let people in on 443, and 80 for Caddy's certificates. Never open 8080 or the database port. Going out, Custodia needs only the services you set up: email, S3, or your sign-in provider.
+
+## Watch it
+- `/health/ready` answers 200 when Custodia and its database work. `/health/live` answers 200 while the program runs. Neither needs a sign-in.
+- The log is `docker compose logs api`. Docker keeps it all unless you [limit it](https://docs.docker.com/engine/logging/configure/).
+- Watch the disk space for photos, the database and backups.
 
 ## Migrator (implemented)
 `Custodia.Migrator` applies migrations and seeds the default statuses and roles. `Custodia.Migrator status` reports without changing anything.
@@ -44,8 +66,6 @@ First administrator (there are no default credentials): set `CUSTODIA_ADMIN_PASS
 - **SQL Server or an existing database:** remove the `db` service and set `Database__Provider` and `Database__ConnectionString`.
 - **If the server cannot start,** for example because of a wrong setting, the container stops with an error code and `docker compose logs api` gives the reason. With `restart: unless-stopped`, Docker keeps trying.
 - **Seats:** `Seats__HeartbeatTimeoutMinutes` (5, allowed 2 to 30) and `Seats__IdleTimeoutMinutes` (30, allowed 5 to 240).
-
-No release image has been published yet.
 
 ## File storage
 Photos, PDFs and uploaded spreadsheets go to one of these. Choose in the app under **Server settings**, or with the settings below. Changing it affects **new files only**: each file remembers where it is, so older ones keep opening while their storage is still set up.
