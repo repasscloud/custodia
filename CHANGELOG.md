@@ -37,6 +37,7 @@ No version has been released yet, so this is everything so far.
 - **Web app:** add photos and PDFs to an asset, caption them, choose the main photo, and delete them. (#142)
 
 ### Changed
+- **The Custodia logo** is on the sign-in page and in the navigation of the apps and the web app, and on the start screen of the iPhone and Android apps.
 - Uploaded spreadsheets are deleted once imported, or after 7 days if they never were. They used to be kept. Those left from earlier imports are deleted too. (#33)
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
 - A daily email is tried again only when it certainly was not sent. (#105)
@@ -47,6 +48,8 @@ No version has been released yet, so this is everything so far.
 - The example deployment limits the number of processes, and its database container cannot gain privileges. (#34)
 
 ### Fixed
+- **Phone and tablet keyboard:** a tap outside a text field closes it. (#137)
+- **Choosing from a list or a calendar** no longer jumps back to the last text field and opens the keyboard again. (#138)
 - **Sign-in limit behind a reverse proxy:** it counted everyone together, so 20 sign-ins a minute could shut out the rest. The example deployment now counts each address. In your own Compose file, add `ASPNETCORE_FORWARDEDHEADERS_ENABLED: 'true'`, [if only the proxy can reach Custodia](docs/deployment.md#https). (#38)
 - The Docker container stops when the server crashes, instead of hanging at full CPU. (#109)
 - Files for Amazon S3 always go to Amazon, even if the server has `AWS_ENDPOINT_URL` or an `endpoint_url` in its AWS profile. [Check this before upgrading](docs/deployment.md#file-storage). (#107)

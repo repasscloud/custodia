@@ -32,7 +32,8 @@ label > * { font-size: .95rem; width: 100%; }
 label.check { display: flex; align-items: center; gap: .5rem; padding-bottom: .5rem; }
 label.check input { width: auto; }
 .sign-in { max-width: 23rem; margin: 12vh auto 0; padding: 1.5rem; display: grid; gap: .9rem; }
-.sign-in .tag { justify-self: start; }
+.logo, .logo img { display: block; height: 2.1rem; }
+.sign-in .logo { height: 3rem; }
 .filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-bottom: .75rem; }
 .filters label { flex: 0 1 12rem; }
 .filters .wide { flex: 1 1 18rem; }
