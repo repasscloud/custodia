@@ -77,13 +77,48 @@ class _ShellState extends State<Shell> {
         ],
       ),
     );
+    void go(int i) => setState(() => _at = i);
+    if (sideStrip(context) case (:final width, :final left)) {
+      final menu = Drawer(
+        width: _Sidebar.width + width,
+        shape: const RoundedRectangleBorder(),
+        child: Builder(
+          builder: (context) => _Sidebar(
+            shown: shown,
+            at: at,
+            go: (i) {
+              Navigator.pop(context);
+              go(i);
+            },
+          ),
+        ),
+      );
+      final strip = SizedBox(
+        width: width,
+        child: _Strip(shown: shown, at: at, go: go, left: left),
+      );
+      final page = Expanded(
+        child: MediaQuery.removePadding(context: context, removeLeft: left, removeRight: !left, child: body),
+      );
+      return Scaffold(
+        drawer: left ? menu : null,
+        endDrawer: left ? null : menu,
+        body: Row(children: left ? [strip, page] : [page, strip]),
+      );
+    }
     if (isWide(context)) {
       return Scaffold(
         body: Row(
           children: [
-            _Sidebar(shown: shown, at: at, go: (i) => setState(() => _at = i)),
+            MediaQuery.removePadding(
+              context: context,
+              removeRight: true,
+              child: _Sidebar(shown: shown, at: at, go: go),
+            ),
             const VerticalDivider(),
-            Expanded(child: body),
+            Expanded(
+              child: MediaQuery.removePadding(context: context, removeLeft: true, child: body),
+            ),
           ],
         ),
       );
@@ -135,12 +170,13 @@ class _Sidebar extends StatelessWidget {
   final List<Destination> shown;
   final int at;
   final ValueChanged<int> go;
+  static const width = 208.0;
 
   @override
   Widget build(BuildContext context) {
-    final user = context.session.user!;
+    final user = context.session.user!, beside = MediaQuery.paddingOf(context);
     return Container(
-      width: 208,
+      width: width + beside.left + beside.right,
       color: Palette.panel,
       child: SafeArea(
         child: Column(
@@ -200,6 +236,73 @@ class _Sidebar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Navigation in the free strip of an iPhone Duo: as many pages as fit under the clock, and a menu with all of them.
+class _Strip extends StatelessWidget {
+  const _Strip({required this.shown, required this.at, required this.go, required this.left});
+  final List<Destination> shown;
+  final int at;
+  final ValueChanged<int> go;
+  final bool left;
+
+  /// The clock, signal and battery end above this, folded and open. iOS tells an app only how wide the strip is.
+  static const clock = 172.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final label = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.4), each = 44 + label.scale(16);
+      final bottom = MediaQuery.viewPaddingOf(context).bottom;
+      final fit = ((box.maxHeight - clock - bottom) / each).floor() - 1;
+      Widget button(IconData icon, String name, VoidCallback onTap, {bool selected = false}) => Semantics(
+        button: true,
+        selected: selected,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: each,
+            width: double.infinity,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  decoration: BoxDecoration(color: selected ? Palette.raised : null, borderRadius: BorderRadius.circular(16)),
+                  child: Icon(icon, size: 22, color: selected ? Palette.text : Palette.quiet),
+                ),
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: label,
+                  style: TextStyle(fontSize: 11, color: selected ? Palette.text : Palette.quiet),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return Material(
+        color: Colors.transparent,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: bottom),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              for (final (i, d) in shown.take(fit < 0 ? 0 : fit).indexed) button(d.icon, d.name, () => go(i), selected: i == at),
+              button(
+                Icons.menu,
+                'Menu',
+                () => left ? Scaffold.of(context).openDrawer() : Scaffold.of(context).openEndDrawer(),
+                selected: at >= fit,
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _SeatBanner extends StatelessWidget {

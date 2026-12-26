@@ -22,6 +22,16 @@ abstract final class Palette {
 const wideLayout = 900.0;
 bool isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= wideLayout;
 
+/// The strip that iOS keeps free on one side of an iPhone Duo, with the clock at its top. Null on other devices: a phone on
+/// its side keeps both sides free.
+({double width, bool left})? sideStrip(BuildContext context) {
+  final free = MediaQuery.viewPaddingOf(context);
+  if (Theme.of(context).platform != TargetPlatform.iOS) return null;
+  if (free.right >= 60 && free.left == 0) return (width: free.right, left: false);
+  if (free.left >= 60 && free.right == 0) return (width: free.left, left: true);
+  return null;
+}
+
 const _corner = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(6)));
 
 ThemeData buildTheme() {
