@@ -65,6 +65,7 @@ function CustomInput({ field, value }: { field: Field; value?: string }) {
 function Editor({ asset, lookups, close }: { asset: AssetDetail; lookups: Lookups; close: (saved: boolean) => void }) {
   const a = asset.summary;
   const [chosen, setChosen] = useState<Record<string, string | undefined>>({ categoryId: a.categoryId, locationId: a.locationId, departmentId: a.departmentId, supplierId: asset.supplierId });
+  const [outOfDate, setOutOfDate] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pick = (key: string) => ({ value: chosen[key], onChange: (v: string) => setChosen((old) => ({ ...old, [key]: v || undefined })) });
@@ -88,6 +89,7 @@ function Editor({ asset, lookups, close }: { asset: AssetDetail; lookups: Lookup
       });
       close(true);
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'conflict') setOutOfDate(true);
       setError(e instanceof ApiError && e.code === 'conflict' ? 'Someone else changed this asset while you were editing. Copy anything you need, cancel, and open it again.' : messageOf(e));
       setBusy(false);
     }
@@ -117,7 +119,7 @@ function Editor({ asset, lookups, close }: { asset: AssetDetail; lookups: Lookup
         <label className="full">Description<textarea name="description" rows={3} defaultValue={asset.description} /></label>
         <label className="full">Notes<textarea name="notes" rows={3} defaultValue={asset.notes} /></label>
       </div>
-      <div className="row"><button className="main" disabled={busy}>Save changes</button><button type="button" onClick={() => close(false)}>Cancel</button></div>
+      <div className="row"><button className="main" disabled={busy}>Save changes</button><button type="button" onClick={() => close(outOfDate)}>Cancel</button></div>
     </form>
   );
 }

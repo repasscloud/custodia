@@ -74,16 +74,23 @@ test('another photo is made the main one', async () => {
 test('a caption is changed, and a change by someone else is not overwritten', async () => {
   server.replies['PUT /api/attachments/p2'] = () => ({ status: 409, body: { code: 'conflict', title: 'Changed' } });
   await userEvent.click(await screen.findByRole('button', { name: 'The back' }));
-  await userEvent.click(screen.getByText('Change or delete'));
+  await userEvent.click(screen.getByText('Change'));
   await userEvent.clear(screen.getByLabelText('Caption'));
   await userEvent.click(screen.getByText('Save'));
   expect((await screen.findByRole('alert')).textContent).toContain('Someone else changed this');
   expect(change()).toMatchObject({ path: '/api/attachments/p2', headers: { 'If-Match': '"5"' }, body: { kind: 'Photo', caption: null } });
+  // Cancelling reads it again, so the next try is made from what is there now.
+  server.replies['GET /api/assets/a1/attachments'] = () => ({ body: [photo, { ...second, version: 6, caption: 'Their caption' }] });
+  await userEvent.click(screen.getByText('Cancel'));
+  await screen.findByRole('button', { name: 'Their caption' });
+  await userEvent.click(screen.getByText('Change'));
+  expect(screen.getByLabelText<HTMLInputElement>('Caption').value).toBe('Their caption');
+  await userEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(change().headers['If-Match']).toBe('"6"'));
 });
 
 test('deleting asks first', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'The back' }));
-  await userEvent.click(screen.getByText('Change or delete'));
   await userEvent.click(screen.getByText('Delete'));
   expect(server.calls.some((c) => c.method === 'DELETE')).toBe(false);
   await userEvent.click(screen.getByText('Yes, delete'));

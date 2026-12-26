@@ -21,6 +21,9 @@ export function Link({ to, go, children, className, current }: { to: string; go:
 }
 
 /** Loads when the key changes, and ignores answers that arrive after a newer question. */
+/** Sent when a record turned out to have been changed by someone else, so everything on screen is read again. */
+export const outdated = 'custodia-outdated';
+
 export function useLoad<T>(key: string, load: () => Promise<T>) {
   const [state, setState] = useState<{ data?: T; error?: string; key?: string; stale?: boolean }>({});
   const latest = useRef(load);
@@ -37,6 +40,7 @@ export function useLoad<T>(key: string, load: () => Promise<T>) {
     }
   }, [key]);
   useEffect(() => { void reload(); return () => { run.current++; }; }, [reload]);
+  useEffect(() => { addEventListener(outdated, reload); return () => removeEventListener(outdated, reload); }, [reload]);
   // Stale: what is shown may be out of date, because it is being read again or that failed.
   return { ...state, reload, loading: state.key !== key, stale: state.key !== key || !!state.stale };
 }
@@ -83,6 +87,13 @@ export function App() {
     if (stage !== 'ready') return;
     const timer = setInterval(() => void heartbeat(), 60_000);
     return () => clearInterval(timer);
+  }, [stage]);
+
+  useEffect(() => {
+    if (stage !== 'ready') return;
+    const read = () => void loadLookups().then(setLookups, () => {}); // the page that asked shows its own errors
+    addEventListener(outdated, read);
+    return () => removeEventListener(outdated, read);
   }, [stage]);
 
   if (stage === 'starting') return <p className="centre">Loading…</p>;

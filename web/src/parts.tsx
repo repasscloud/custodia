@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api, query, type Page, type Person } from './api';
-import { messageOf, useLoad } from './App';
+import { messageOf, outdated, useLoad } from './App';
 
 /** Filters live in the address, so a search can be bookmarked, shared, and survives Back. */
 export function useFilter(path: string) {
@@ -54,6 +54,7 @@ export function RecordForm({ title, action, save, close, children, remove }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
+  const conflict = useRef(false);
   async function attempt(work: () => Promise<unknown>) {
     setBusy(true);
     setError('');
@@ -61,6 +62,7 @@ export function RecordForm({ title, action, save, close, children, remove }: {
       await work();
       close(true);
     } catch (e) {
+      conflict.current ||= e instanceof ApiError && e.code === 'conflict';
       setError(e instanceof ApiError && e.code === 'conflict' ? 'Someone else changed this while you were editing. Copy anything you need, cancel, and open it again.' : e instanceof ApiError ? e.message : e instanceof Error && e.name === 'Error' ? e.message : messageOf(e));
       setBusy(false);
       setAsking(false);
@@ -79,7 +81,7 @@ export function RecordForm({ title, action, save, close, children, remove }: {
       <div className="form">{children}</div>
       <div className="row">
         <button className="main" disabled={busy}>{action}</button>
-        <button type="button" disabled={busy} onClick={() => close(false)}>Cancel</button>
+        <button type="button" disabled={busy} onClick={() => { close(false); if (conflict.current) dispatchEvent(new Event(outdated)); }}>Cancel</button>
         {remove && (asking
           ? <><span>Delete it for good?</span><button type="button" disabled={busy} onClick={() => void attempt(remove)}>Yes, delete</button><button type="button" disabled={busy} onClick={() => setAsking(false)}>Keep it</button></>
           : <button type="button" disabled={busy} onClick={() => setAsking(true)}>Delete</button>)}

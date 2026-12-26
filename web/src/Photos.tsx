@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, file, hex, type Attachment } from './api';
+import { ApiError, api, file, hex, type Attachment } from './api';
 import { messageOf, useLoad } from './App';
 import { save } from './AssetPage';
 import { Picture } from './AssetsPage';
@@ -72,26 +72,31 @@ const Kind = ({ value = 'Photo' }: { value?: string }) => <label>Type<select nam
 const Caption = ({ value }: { value?: string }) => <label>Caption<input name="caption" defaultValue={value} maxLength={500} /></label>;
 
 function Open({ item, isMain, canChange, canDelete, close, done }: { item: Attachment; isMain: boolean; canChange: boolean; canDelete: boolean; close: () => void; done: () => Promise<void> }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<'change' | 'delete'>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function run(work: () => Promise<unknown>) {
     setBusy(true);
     setError('');
-    try { await work(); } catch (e) { setError(messageOf(e)); }
+    try { await work(); } catch (e) {
+      setError(messageOf(e));
+      if (e instanceof ApiError && e.code === 'conflict') await done();
+    }
     setBusy(false);
   }
   const path = `/api/attachments/${item.id}`;
-  if (editing) {
-    return (
-      <RecordForm title={`Change ${nameOf(item)}`} action="Save" close={(saved) => { setEditing(false); if (saved) void done(); }}
-        save={(read) => api(path, { method: 'PUT', version: item.version, body: { kind: read('kind'), caption: read('caption') } })}
-        remove={canDelete ? () => api(path, { method: 'DELETE', version: item.version }) : undefined}>
-        <Kind value={item.kind} />
-        <Caption value={item.caption} />
-      </RecordForm>
-    );
-  }
+  const closeForm = (saved: boolean) => { setEditing(undefined); if (saved) void done(); };
+  if (editing === 'delete') return (
+    <RecordForm title={`Delete ${nameOf(item)}?`} action="Yes, delete" close={closeForm} save={() => api(path, { method: 'DELETE', version: item.version })}>
+      <p className="full">This cannot be undone.</p>
+    </RecordForm>
+  );
+  if (editing) return (
+    <RecordForm title={`Change ${nameOf(item)}`} action="Save" close={closeForm} save={(read) => api(path, { method: 'PUT', version: item.version, body: { kind: read('kind'), caption: read('caption') } })}>
+      <Kind value={item.kind} />
+      <Caption value={item.caption} />
+    </RecordForm>
+  );
   return (
     <div className="open-photo">
       {item.hasThumbnail && <Picture id={item.id} alt={nameOf(item)} full />}
@@ -100,7 +105,8 @@ function Open({ item, isMain, canChange, canDelete, close, done }: { item: Attac
       <div className="row">
         {canChange && item.hasThumbnail && !isMain && <button disabled={busy} onClick={() => void run(async () => { await api(`${path}/main`, { method: 'POST', version: item.version }); await done(); })}>Make main photo</button>}
         <button disabled={busy} onClick={() => void run(async () => save(await file(`${path}/content`), item.fileName))}>Save a copy</button>
-        {canChange && <button disabled={busy} onClick={() => setEditing(true)}>Change or delete</button>}
+        {canChange && <button disabled={busy} onClick={() => setEditing('change')}>Change</button>}
+        {canDelete && <button disabled={busy} onClick={() => setEditing('delete')}>Delete</button>}
         <button onClick={close}>Close</button>
       </div>
     </div>
