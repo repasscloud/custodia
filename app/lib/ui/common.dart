@@ -210,6 +210,36 @@ String words(String code) {
   return spaced.isEmpty ? spaced : spaced[0].toUpperCase() + spaced.substring(1);
 }
 
+/// Opens a picker. It takes the focus first: when a dialog closes, Flutter gives the focus back to whatever had it, and
+/// a text field would scroll the form to itself and open the keyboard again.
+class PickerTap extends StatefulWidget {
+  const PickerTap({super.key, required this.onTap, required this.child});
+  final VoidCallback onTap;
+  final Widget child;
+  @override
+  State<PickerTap> createState() => _PickerTapState();
+}
+
+class _PickerTapState extends State<PickerTap> {
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    focusNode: _focus,
+    onTap: () {
+      _focus.requestFocus();
+      widget.onTap();
+    },
+    child: widget.child,
+  );
+}
+
 class DateField extends StatelessWidget {
   const DateField({super.key, required this.label, required this.value, required this.onChanged, this.required = false});
   final String label;
@@ -220,7 +250,7 @@ class DateField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FormField<String>(
     validator: (_) => required && value == null ? '$label is required' : null,
-    builder: (state) => InkWell(
+    builder: (state) => PickerTap(
       onTap: () async {
         final picked = await showDatePicker(
           context: context,
@@ -266,7 +296,7 @@ class ChoiceField extends StatelessWidget {
     final current = choices.where((c) => c.$1 == value).firstOrNull?.$2;
     return FormField<String>(
       validator: (_) => required && value == null ? 'Choose a ${label.toLowerCase()}' : null,
-      builder: (state) => InkWell(
+      builder: (state) => PickerTap(
         onTap: () async {
           final picked = await showDialog<(String?,)>(
             context: context,
@@ -309,7 +339,7 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
         child: Column(
           children: [
             TextField(
-              autofocus: true,
+              autofocus: isDesktop, // on a phone the keyboard would cover the list
               decoration: const InputDecoration(hintText: 'Search', prefixIcon: Icon(Icons.search)),
               onChanged: (v) => setState(() => _search = v),
               onSubmitted: (_) => found.length == 1 ? Navigator.pop(context, (found.single.$1,)) : null,
