@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, query, type Asset, type CountResult, type Lookups, type Page, type Stocktake, type StocktakeItem } from './api';
 import { Link, messageOf, useLoad, type Go } from './App';
 import { Choice, conditions, showDate } from './AssetsPage';
@@ -60,6 +60,7 @@ export function StocktakePage({ id, lookups, canApprove, go }: { id: string; loo
   const [show, setShow] = useState('discrepancies');
   const [page, setPage] = useState(1);
   const [result, setResult] = useState('');
+  const [sending, setSending] = useState(false);
   const path = `/api/stocktakes/${id}`;
   const { data: s, error, reload } = useLoad(id, () => api<Stocktake>(path));
   const url = query(`${path}/items`, { show, page, pageSize: size });
@@ -69,7 +70,8 @@ export function StocktakePage({ id, lookups, canApprove, go }: { id: string; loo
   if (!s) return <>{back}{error ? <Failure error={error} retry={reload} /> : <p>Loading…</p>}</>;
   const close = (saved: boolean) => { setDoing(undefined); if (saved) void refresh(); };
   const p = s.progress, counting = s.status === 'InProgress';
-  if (doing === 'approve') return (
+  let form: ReactNode;
+  if (doing === 'approve') form = (
     <RecordForm title={`Approve ${s.name}`} action="Approve and update assets" close={close} save={async (read) => {
       const done = await api<{ locationsUpdated: number; conditionsUpdated: number; markedMissing: number; changedSinceCount: number }>(`${path}/complete`, {
         method: 'POST', version: s.version, body: { updateLocations: read('locations') === 'on', updateConditions: read('conditions') === 'on', markMissing: read('missing') === 'on' },
@@ -81,18 +83,19 @@ export function StocktakePage({ id, lookups, canApprove, go }: { id: string; loo
       <label className="check full"><input type="checkbox" name="missing" defaultChecked />Mark assets not seen as missing ({p.remaining})</label>
     </RecordForm>
   );
-  if (typeof doing === 'object') return (
+  else if (typeof doing === 'object') form = (
     <RecordForm title={`Remove the count of ${doing.remove.tag ?? doing.remove.code}?`} action="Remove the count" close={close} save={() => api(`${path}/items/${doing.remove.id}/count`, { method: 'DELETE' })}>
       <p className="full">{doing.remove.isExpected ? 'It goes back to not seen yet.' : 'It is taken off this stocktake.'}</p>
     </RecordForm>
   );
-  if (doing) return (
+  else if (doing) form = (
     <RecordForm title={`${steps[doing][0]}: ${s.name}`} action={steps[doing][0]} dismiss="Go back" close={close} save={() => api(`${path}/${doing}`, { method: 'POST', version: s.version })}>
       <p className="full">{doing === 'review' && p.remaining > 0 ? `${p.remaining} not seen yet. ` : ''}{steps[doing][1]}</p>
     </RecordForm>
   );
+  // Hidden and not removed, so the place, condition and results of a count are still there afterwards.
   return (
-    <>
+    <>{form}<div hidden={!!form}>
       {back}
       <h1>{s.name}</h1>
       <p className="quiet">{scope(s)}, {state(s).toLowerCase()}</p>
@@ -100,9 +103,9 @@ export function StocktakePage({ id, lookups, canApprove, go }: { id: string; loo
       <Failure error={error} retry={reload} />
       <p><progress max={100} value={p.percentComplete} aria-label="Counted" /> {p.percentComplete}%</p>
       <p>{[`Expected ${p.expected}`, `seen ${p.verified}`, `not seen ${p.remaining}`, p.locationDiscrepancies && `in another place ${p.locationDiscrepancies}`, p.conditionChanges && `condition changed ${p.conditionChanges}`, p.unexpected && `not on the list ${p.unexpected}`, p.unknown && `unknown labels ${p.unknown}`].filter(Boolean).join(', ')}.</p>
-      {counting && <Count path={path} lookups={lookups} counted={refresh} />}
+      {counting && <Count path={path} lookups={lookups} counted={refresh} busy={setSending} />}
       <div className="row">
-        {counting && <button onClick={() => setDoing('review')}>Send for review</button>}
+        {counting && <button disabled={sending} onClick={() => setDoing('review')}>Send for review</button>}
         {s.status === 'Review' && <>{canApprove && <button className="main" onClick={() => setDoing('approve')}>Approve</button>}<button onClick={() => setDoing('reopen')}>Keep counting</button></>}
         {(counting || s.status === 'Review') && <button onClick={() => setDoing('cancel')}>Cancel stocktake</button>}
       </div>
@@ -118,7 +121,7 @@ export function StocktakePage({ id, lookups, canApprove, go }: { id: string; loo
         </table></div>
       )}
       {items.data && <Pager page={page} total={items.data.total} size={size} set={(to) => setPage(Number(to.page) || 1)} />}
-    </>
+    </div></>
   );
 }
 
@@ -137,7 +140,7 @@ function found(i: StocktakeItem) {
 type Entry = { key: number; text: string; bad?: boolean; choices?: Asset[]; body?: object };
 
 /** Counts one label after another. A scanner types faster than the server answers, so scans wait their turn and none is dropped. */
-function Count({ path, lookups, counted }: { path: string; lookups: Lookups; counted: () => Promise<unknown> }) {
+function Count({ path, lookups, counted, busy }: { path: string; lookups: Lookups; counted: () => Promise<unknown>; busy: (yes: boolean) => void }) {
   const [place, setPlace] = useState('');
   const [condition, setCondition] = useState('');
   const [log, setLog] = useState<Entry[]>([]);
@@ -149,6 +152,7 @@ function Count({ path, lookups, counted }: { path: string; lookups: Lookups; cou
     const put = (entry: Omit<Entry, 'key'>) => setLog((all) => [{ key, ...entry }, ...all.filter((e) => e.key !== key)].sort((a, b) => b.key - a.key).slice(0, 8));
     put({ text: `${label}…` });
     waiting.current++;
+    busy(true);
     queue.current = queue.current.then(async () => {
       try {
         const reply = await api<CountResult>(`${path}/counts`, { method: 'POST', body });
@@ -156,7 +160,7 @@ function Count({ path, lookups, counted }: { path: string; lookups: Lookups; cou
         else if (reply.item) put(outcome(reply.item, reply.countedBefore));
       } catch (e) { put({ text: `${label} was not counted. ${messageOf(e)}`, bad: true }); }
       // Once the scanner pauses, not after every label.
-      if (--waiting.current === 0) await counted();
+      if (--waiting.current === 0) { busy(false); await counted(); }
     });
   }
   function submit(e: FormEvent<HTMLFormElement>) {

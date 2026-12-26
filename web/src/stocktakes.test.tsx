@@ -66,9 +66,13 @@ test('a serial number that two assets share asks which one', async () => {
 
 test('a wrong count is taken back after a question', async () => {
   open();
+  await box();
+  await userEvent.selectOptions(screen.getByLabelText('Where you are standing'), 'Lobby');
   await userEvent.click(await screen.findByLabelText('Remove the count of IT-0001'));
   await userEvent.click(screen.getByText('Remove the count'));
-  await box();
+  await screen.findByRole('button', { name: 'Send for review' });
+  // Still standing in the same place, so the next scan is not recorded without one.
+  expect(screen.getByLabelText<HTMLSelectElement>('Where you are standing').value).toBe('g1');
   expect(change()).toMatchObject({ method: 'DELETE', path: `${at}/items/t1/count` });
 });
 
