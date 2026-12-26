@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test } from 'vitest';
 import { App } from './App';
@@ -106,4 +106,19 @@ test('when the kits cannot be read, the reason is shown with a way back', async 
   await screen.findByRole('alert');
   await userEvent.click(screen.getByText('Back'));
   await screen.findByText('1 found');
+});
+
+test('equipment can be collected from someone who has left, and only active people are onboarded', async () => {
+  server.replies['GET /api/people'] = () => ({ body: { items: last('/api/people').query.get('includeInactive') ? [{ id: 'p9', version: 1, name: 'Lee Gone', isActive: false }] : [], total: 0 } });
+  open();
+  await userEvent.click(await screen.findByText('Collect equipment'));
+  await userEvent.type(await screen.findByLabelText('Person'), 'lee');
+  await userEvent.click(await screen.findByRole('button', { name: /Lee Gone.*inactive/s }));
+  await userEvent.click(screen.getByText('Start checklist'));
+  await waitFor(() => expect(change()).toMatchObject({ path: '/api/checklists', body: { kind: 'Return', personId: 'p9' } }));
+  cleanup();
+  open();
+  await userEvent.click(await screen.findByText('Onboard someone'));
+  await userEvent.type(await screen.findByLabelText('Person'), 'lee');
+  await screen.findByText('No one matches.');
 });

@@ -62,7 +62,7 @@ class _ChecklistsTabState extends State<_ChecklistsTab> {
       if (!await attempt(context, () async => kits = listOf(await api.get('/api/kits'), Kit.new)) || !mounted) return;
       if (kits.isEmpty) return say(context, 'Add a kit first, on the Kits tab. It lists what a new starter receives.');
     }
-    final person = await pickPerson(context);
+    final person = await pickPerson(context, leavers: returning);
     if (person == null || !mounted) return;
     String? id;
     final saved = await askAndSave(
