@@ -57,7 +57,7 @@ function Start({ kind, go, close }: { kind: 'Onboarding' | 'Return'; go: Go; clo
       started = await api<Checklist>('/api/checklists', { method: 'POST', body: { kind, personId: person.id, kitId: read('kitId'), due: read('due') } });
     }}>
       {returning && <p className="full">The list is everything this person holds.</p>}
-      <PersonPicker label="Person" value={person} onChange={setPerson} />
+      <PersonPicker label="Person" leavers={returning} value={person} onChange={setPerson} />
       {!returning && <label>Kit<select name="kitId" required>{kits.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></label>}
       <label>Due<input type="date" name="due" /></label>
     </RecordForm>

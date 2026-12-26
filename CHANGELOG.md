@@ -51,6 +51,7 @@ No version has been released yet, so this is everything so far.
 - The example deployment limits the number of processes, and its database container cannot gain privileges. (#34)
 
 ### Fixed
+- **Collecting equipment** from someone already marked inactive: they can now be found. (#144)
 - **Web app:** after someone else changed the same record, cancelling and opening it again showed the old one, so saving failed until the page was reloaded. It is now read again. (#142)
 - **Phone and tablet keyboard:** a tap outside a text field closes it. (#137)
 - **Choosing from a list or a calendar** no longer jumps back to the last text field and opens the keyboard again. (#138)
