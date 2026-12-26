@@ -128,6 +128,12 @@ export type Loan = {
   id: string; version: number; status: string; isOverdue: boolean; assetId: string; assetTag: string; assetName: string; personId: string; person: string; from: string; due: string;
   note?: string; lentAt?: string; confirmedAt?: string; returnedAt?: string;
 };
+export type Kit = { id: string; version: number; name: string; items: { description: string; categoryId?: string }[] };
+export type ChecklistSummary = {
+  id: string; kind: string; status: string; personId: string; person: string; title: string; due?: string; isOverdue: boolean; done: number; total: number; createdAt: string;
+};
+export type ChecklistItem = { id: string; description: string; categoryId?: string; assetId?: string; assetTag?: string; isDone: boolean; skipReason?: string; doneBy?: string };
+export type Checklist = { id: string; kind: string; status: string; person: string; title: string; due?: string; done: number; total: number; items: ChecklistItem[] };
 export type ImportOptions = {
   mapping: Record<string, string>; mode: string; createMissing: boolean; dateFormat: string; defaultCategoryId?: string | null; defaultStatusId?: string | null; skipInvalidRows: boolean;
 };

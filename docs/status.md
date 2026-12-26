@@ -26,7 +26,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Photos with a main photo per asset, PDFs, scanning, QR and barcode labels | API and app; thumbnails in the web list |
 | Stocktakes, reminders, daily email | API and app |
 | Loans and reservations as a searchable, filtered table | API, app and web |
-| Checklists and kits as searchable, filtered tables | API and app |
+| Onboarding and return checklists, and kits | API, app and web |
 | Maintenance plans and work | API, apps and web |
 | Single sign-on with OpenID Connect, with groups mapped to roles | API, desktop, mobile and web |
 | People imported from Entra ID groups, with a preview and an optional nightly run | API and app |
@@ -70,4 +70,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Languages other than English; Importing people from Okta; [Oracle and Db2](database-support.md); offline phone edits; moving history from standalone to a server; server settings, stocktakes, checklists, custom fields and adding photos on the web.
+Languages other than English; Importing people from Okta; [Oracle and Db2](database-support.md); offline phone edits; moving history from standalone to a server; server settings, stocktakes, custom fields and adding photos on the web.

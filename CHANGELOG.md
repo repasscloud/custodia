@@ -29,6 +29,7 @@ No version has been released yet, so this is everything so far.
 - **Move a standalone register to a server** from the desktop app, with its people, places and photos. It is checked first and can be undone. (#35)
 - **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
 - **Web app:** lend, reserve, hand over, extend and return assets, from the list of loans or the asset. (#143)
+- **Web app:** onboarding and return checklists, and the kits they start from. (#144)
 - **Web app:** plan maintenance, report repairs, and record finished work. (#31)
 - **Web app:** import a spreadsheet with a check before anything is saved, use saved layouts, and undo an import. (#31)
 - **Web app:** manage users, roles and seats, and change your own password. Signing out returns to the start page. (#31)
