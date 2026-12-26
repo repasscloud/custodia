@@ -31,6 +31,7 @@ No version has been released yet, so this is everything so far.
 - **Web app:** lend, reserve, hand over, extend and return assets, from the list of loans or the asset. (#143)
 - **Web app:** onboarding and return checklists, and the kits they start from. (#144)
 - **Web app:** start, count, review and approve a stocktake. A USB scanner can count as fast as you scan. (#145)
+- **Web app:** add and change custom fields, and add the ready-made sets. (#146)
 - **Web app:** plan maintenance, report repairs, and record finished work. (#31)
 - **Web app:** import a spreadsheet with a check before anything is saved, use saved layouts, and undo an import. (#31)
 - **Web app:** manage users, roles and seats, and change your own password. Signing out returns to the start page. (#31)

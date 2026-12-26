@@ -13,6 +13,11 @@ export const lists = {
 export type List = keyof typeof lists;
 const kinds = ['Site', 'Building', 'Floor', 'Room', 'Storage', 'Transit', 'Other'];
 
+export const ListTabs = ({ current, go }: { current: List | 'fields'; go: Go }) => (
+  <nav aria-label="Lists">{(Object.keys(lists) as List[]).map((l) => <Link key={l} to={`/places/${l}`} go={go} current={l === current}>{lists[l].title}</Link>)}
+    <Link to="/places/fields" go={go} current={current === 'fields'}>Custom fields</Link></nav>
+);
+
 /** Every record under its parent, with its depth. A record whose parent is missing, or in a loop, still shows. */
 export function inOrder(nodes: Node[]): { node: Node; depth: number }[] {
   const found: { node: Node; depth: number }[] = [], seen = new Set<string>(), ids = new Set(nodes.map((n) => n.id));
@@ -37,7 +42,7 @@ export function PlacesPage({ list, lookups, canEdit, go, changed }: { list: List
   if (editing) return <Editor list={list} node={editing} nodes={nodes} close={async (saved) => { if (saved) await refresh(); setEditing(undefined); }} />;
   return (
     <>
-      <nav aria-label="Lists">{(Object.keys(lists) as List[]).map((l) => <Link key={l} to={`/places/${l}`} go={go} current={l === list}>{lists[l].title}</Link>)}</nav>
+      <ListTabs current={list} go={go} />
       <div className="row"><h1>{title}</h1>{canEdit && <button className="main" onClick={() => setEditing({})}>Add {one}</button>}</div>
       <Failure error={stale} retry={refresh} />
       {nodes.length === 0 && <p>None yet.</p>}

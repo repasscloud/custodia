@@ -72,4 +72,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Languages other than English; Importing people from Okta; [Oracle and Db2](database-support.md); offline phone edits; moving history from standalone to a server; server settings and custom fields on the web.
+Languages other than English; Importing people from Okta; [Oracle and Db2](database-support.md); offline phone edits; moving history from standalone to a server; server settings on the web.
