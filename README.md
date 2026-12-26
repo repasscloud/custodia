@@ -46,6 +46,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - [Data model](docs/data-model.md)
 - [API contract and compatibility](docs/api-contract.md)
 - [Deployment](docs/deployment.md)
+- [Put the app on an iPhone or Mac, and use Tailscale](docs/run-on-devices.md)
 - [Security and privacy](docs/security.md)
 - [Roadmap](docs/roadmap.md)
 - [Commercial model](docs/commercial.md)
