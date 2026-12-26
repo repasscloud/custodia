@@ -98,3 +98,12 @@ test('someone who cannot assign assets is not offered checklists', async () => {
   await screen.findByRole('link', { name: 'Loans' });
   expect(screen.queryByRole('link', { name: 'Checklists' })).toBeNull();
 });
+
+test('when the kits cannot be read, the reason is shown with a way back', async () => {
+  server.replies['GET /api/kits'] = () => ({ status: 403, body: { code: 'forbidden', title: 'You do not have permission.' } });
+  open();
+  await userEvent.click(await screen.findByText('Onboard someone'));
+  await screen.findByRole('alert');
+  await userEvent.click(screen.getByText('Back'));
+  await screen.findByText('1 found');
+});
