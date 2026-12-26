@@ -54,3 +54,5 @@ No version has been released yet, so this is everything so far.
 - Files for Amazon S3 always go to Amazon, even if the server has `AWS_ENDPOINT_URL` or an `endpoint_url` in its AWS profile. [Check this before upgrading](docs/deployment.md#file-storage). (#107)
 - The app no longer shows or returns the Postmark token. (#99)
 - Lists sorted by time keep the same order when two records have the same time. (#32)
+- **iPhone Duo:** the pages are in the free strip beside the content, under the clock, folded and open. Its menu has them all, and its labels no longer break across lines. (#136)
+- **Phones and tablets with a wide screen:** the search box has a row to itself, away from the filter buttons. (#136)
