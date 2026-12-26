@@ -7,6 +7,8 @@ import { Failure, Headings, Pager, useFilter } from './parts';
 const size = 50;
 const columns = [['Tag', 'tag'], ['Name', 'name'], ['Status', 'status'], ['Location', 'location'], ['Held by', 'custodian'], ['Category', 'category'], ['Serial number', ''], ['Warranty ends', 'warranty']] as const;
 
+export const conditions = ['New', 'Good', 'Fair', 'Poor', 'Broken'];
+
 export const showDate = (iso?: string | null) => (iso ? new Date(iso.length > 10 ? iso : `${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
 export function Choice({ label, value, nodes, onChange, all = 'Any', required, exclude }: { label: string; value?: string; nodes: Node[]; onChange: (v: string) => void; all?: string; required?: boolean; exclude?: Set<string | undefined> }) {

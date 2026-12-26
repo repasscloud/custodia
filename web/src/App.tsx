@@ -4,6 +4,7 @@ import { AssetPage } from './AssetPage';
 import { AssetsPage } from './AssetsPage';
 import { AccountPage, UsersPage } from './UsersPage';
 import { ImportPage } from './ImportPage';
+import { LoansPage } from './LoansPage';
 import { MaintenancePage } from './MaintenancePage';
 import { PeoplePage } from './PeoplePage';
 import { PlacesPage, lists, type List } from './PlacesPage';
@@ -104,7 +105,7 @@ export function App() {
   const list = places && places in lists ? (places as List) : undefined;
   const users = path === '/users', account = path === '/account';
   const importing = path === '/import';
-  const people = path === '/people';
+  const people = path === '/people', loans = path === '/loans';
   const maintenance = /^\/maintenance(\/plans)?$/.exec(path);
   const report = /^\/reports(?:\/([a-z0-9-]+))?$/.exec(path);
   return (
@@ -112,7 +113,8 @@ export function App() {
       <header>
         <Link to="/" go={go} className="logo"><img src="/logo.svg" alt="Custodia" /></Link>
         <nav>
-          <Link to="/" go={go} current={!report && !people && !list && !maintenance && !importing && !users && !account}>Assets</Link>
+          <Link to="/" go={go} current={!report && !loans && !people && !list && !maintenance && !importing && !users && !account}>Assets</Link>
+          {can('assets.read') && <Link to="/loans" go={go} current={loans}>Loans</Link>}
           {can('assets.read') && <Link to="/maintenance" go={go} current={!!maintenance}>Maintenance</Link>}
           {can('structure.read') && <Link to="/people" go={go} current={people}>People</Link>}
           {can('structure.read') && <Link to="/places/locations" go={go} current={!!list}>Places and lists</Link>}
@@ -125,7 +127,8 @@ export function App() {
       </header>
       {seatProblem && <p role="status" className="banner">{seatProblem}</p>}
       <main>
-        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} canAttach={can('attachments.write')} canMaintain={can('maintenance.write')} go={go} />
+        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} canAttach={can('attachments.write')} canMaintain={can('maintenance.write')} canAssign={can('assets.assign')} go={go} />
+          : loans ? <LoansPage key={visit} lookups={lookups} canAssign={can('assets.assign')} go={go} />
           : report ? <ReportsPage slug={report[1]} go={go} />
           : maintenance ? <MaintenancePage key={`${path} ${visit}`} plans={!!maintenance[1]} lookups={lookups} canMaintain={can('maintenance.write')} go={go} />
           : users ? <UsersPage key={visit} me={user} lookups={lookups} changed={async () => setUser(await api<User>('/api/auth/me'))} />

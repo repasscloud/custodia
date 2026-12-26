@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, api, query, type Page, type Person } from './api';
+import { ApiError, api, query, type Asset, type Page, type Person } from './api';
 import { messageOf, outdated, useLoad } from './App';
 
 /** Filters live in the address, so a search can be bookmarked, shared, and survives Back. */
@@ -48,8 +48,8 @@ export const Failure = ({ error, retry }: { error?: string; retry?: () => unknow
 export type Read = (name: string) => string | null;
 
 /** A form that stays open, with everything typed, until the server accepts it. */
-export function RecordForm({ title, action, save, close, children, remove }: {
-  title: string; action: string; save: (read: Read, exact: Read) => Promise<unknown>; close: (saved: boolean) => void; children: ReactNode; remove?: () => Promise<unknown>;
+export function RecordForm({ title, action, dismiss = 'Cancel', save, close, children, remove }: {
+  title: string; action: string; dismiss?: string; save: (read: Read, exact: Read) => Promise<unknown>; close: (saved: boolean) => void; children: ReactNode; remove?: () => Promise<unknown>;
 }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,7 +81,7 @@ export function RecordForm({ title, action, save, close, children, remove }: {
       <div className="form">{children}</div>
       <div className="row">
         <button className="main" disabled={busy}>{action}</button>
-        <button type="button" disabled={busy} onClick={() => { close(false); if (conflict.current) dispatchEvent(new Event(outdated)); }}>Cancel</button>
+        <button type="button" disabled={busy} onClick={() => { close(false); if (conflict.current) dispatchEvent(new Event(outdated)); }}>{dismiss}</button>
         {remove && (asking
           ? <><span>Delete it for good?</span><button type="button" disabled={busy} onClick={() => void attempt(remove)}>Yes, delete</button><button type="button" disabled={busy} onClick={() => setAsking(false)}>Keep it</button></>
           : <button type="button" disabled={busy} onClick={() => setAsking(true)}>Delete</button>)}
@@ -90,19 +90,26 @@ export function RecordForm({ title, action, save, close, children, remove }: {
   );
 }
 
-/** Finds one person by typing, because a university may have tens of thousands. */
-export function PersonPicker({ label, value, onChange }: { label: string; value?: Person; onChange: (person?: Person) => void }) {
+type Finder<T> = { label: string; value?: T; onChange: (found?: T) => void };
+
+/** Finds one record by typing, because there may be tens of thousands. */
+function Picker<T extends { id: string }>({ label, value, onChange, path, hint, other, none, name, more }: Finder<T> & { path: string; hint: string; other: string; none: string; name: (found: T) => string; more: (found: T) => string | undefined }) {
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => { const wait = setTimeout(() => setSearch(typed.trim()), 250); return () => clearTimeout(wait); }, [typed]);
-  const { data, error } = useLoad(search, async () => (search ? api<Page<Person>>(query('/api/people', { search, pageSize: 8 })) : undefined));
-  if (value) return <div className="full picked">{label}: <strong>{value.name}</strong> <button type="button" onClick={() => onChange(undefined)}>Choose someone else</button></div>;
+  const { data, error } = useLoad(search, async () => (search ? api<Page<T>>(query(path, { search, pageSize: 8 })) : undefined));
+  if (value) return <div className="full picked">{label}: <strong>{name(value)}</strong> <button type="button" onClick={() => onChange(undefined)}>{other}</button></div>;
   return (
     <div className="full">
-      <label>{label}<input type="search" value={typed} placeholder="Type a name, email or number" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} /></label>
+      <label>{label}<input type="search" value={typed} placeholder={hint} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} /></label>
       {error && <p className="bad">{error}</p>}
-      {data && <div className="row">{data.items.map((p) => <button type="button" key={p.id} onClick={() => onChange(p)}>{p.name}{p.email && <span className="quiet"> {p.email}</span>}</button>)}
-        {data.total === 0 && <span className="quiet">No one matches.</span>}{data.total > data.items.length && <span className="quiet">and {data.total - data.items.length} more. Type more to narrow it.</span>}</div>}
+      {data && <div className="row">{data.items.map((found) => <button type="button" key={found.id} onClick={() => onChange(found)}>{name(found)}{more(found) && <span className="quiet"> {more(found)}</span>}</button>)}
+        {data.total === 0 && <span className="quiet">{none}</span>}{data.total > data.items.length && <span className="quiet">and {data.total - data.items.length} more. Type more to narrow it.</span>}</div>}
     </div>
   );
 }
+
+export const PersonPicker = (props: Finder<Person>) =>
+  <Picker {...props} path="/api/people" hint="Type a name, email or number" other="Choose someone else" none="No one matches." name={(p) => p.name} more={(p) => p.email} />;
+export const AssetPicker = (props: Finder<Asset>) =>
+  <Picker {...props} path="/api/assets" hint="Scan or type a tag, name or serial number" other="Choose another asset" none="No assets match." name={(a) => a.tag} more={(a) => a.name} />;

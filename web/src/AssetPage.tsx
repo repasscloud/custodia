@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, api, fieldsFor, pathOf, type AssetDetail, type Field, type History, type Lookups } from './api';
 import { Link, messageOf, useLoad, type Go } from './App';
-import { Choice, Mark, showDate } from './AssetsPage';
+import { Choice, conditions, Mark, showDate } from './AssetsPage';
+import { AssetLoans } from './LoansPage';
 import { AssetMaintenance } from './MaintenancePage';
 import { Photos } from './Photos';
 
-type Props = { id: string; lookups: Lookups; canEdit: boolean; canAttach: boolean; canMaintain: boolean; go: Go };
+type Props = { id: string; lookups: Lookups; canEdit: boolean; canAttach: boolean; canMaintain: boolean; canAssign: boolean; go: Go };
 
-export function AssetPage({ id, lookups, canEdit, canAttach, canMaintain, go }: Props) {
+export function AssetPage({ id, lookups, canEdit, canAttach, canMaintain, canAssign, go }: Props) {
   const [editing, setEditing] = useState(false);
   const { data, error, reload } = useLoad(id, () => api<AssetDetail>(`/api/assets/${id}`));
   const back = <p><Link to="/" go={go}>All assets</Link></p>;
@@ -29,7 +30,7 @@ export function AssetPage({ id, lookups, canEdit, canAttach, canMaintain, go }: 
       <h1>{a.name}</h1>
       <div className="columns">
         <section><h2>Details</h2><dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></section>
-        <div><Photos id={a.id} mainId={a.photoId} canAdd={canAttach} canDelete={canEdit} changed={reload} /><AssetMaintenance asset={a} lookups={lookups} canMaintain={canMaintain && !a.isArchived} changed={reload} /><Recent id={a.id} version={a.version} /></div>
+        <div><Photos id={a.id} mainId={a.photoId} canAdd={canAttach} canDelete={canEdit} changed={reload} /><AssetLoans asset={a} lookups={lookups} canAssign={canAssign && !a.isArchived} changed={reload} /><AssetMaintenance asset={a} lookups={lookups} canMaintain={canMaintain && !a.isArchived} changed={reload} /><Recent id={a.id} version={a.version} /></div>
       </div>
     </>
   );
@@ -104,7 +105,7 @@ function Editor({ asset, lookups, close }: { asset: AssetDetail; lookups: Lookup
         {input('name', 'Name', a.name, { required: true })}
         <Choice label="Category" nodes={lookups.categories} all="Choose" required {...pick('categoryId')} />
         <label>Status<select name="statusId" defaultValue={a.statusId}>{lookups.statuses.filter((s) => s.isActive || s.id === a.statusId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <label>Condition<select name="condition" defaultValue={a.condition}>{['New', 'Good', 'Fair', 'Poor', 'Broken'].map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label>Condition<select name="condition" defaultValue={a.condition}>{conditions.map((c) => <option key={c}>{c}</option>)}</select></label>
         <Choice label="Location" nodes={lookups.locations} all="None" {...pick('locationId')} />
         <Choice label="Department" nodes={lookups.departments} all="None" {...pick('departmentId')} />
         {input('serialNumber', 'Serial number', a.serialNumber)}
