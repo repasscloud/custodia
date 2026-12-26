@@ -22,7 +22,7 @@ export function setToken(value: string | null) {
 }
 
 const attemptKey = 'custodia-sign-in';
-const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+export const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** Leaves for the sign-in provider. The secret stays in this tab, so a copied link is no use to anyone else. */
 export async function startSingleSignOn(leave = (to: string) => location.assign(to)) {
@@ -115,7 +115,7 @@ export type AssetDetail = {
   fields: { fieldId: string; name: string; type: string; value: string }[];
 };
 export type History = { at: string; actor: string; action: string };
-export type Attachment = { id: string; kind: string; caption?: string; fileName: string; hasThumbnail: boolean };
+export type Attachment = { id: string; version: number; kind: string; caption?: string; fileName: string; hasThumbnail: boolean; addedBy?: string; createdAt: string };
 export type Plan = {
   id: string; version: number; assetId: string; assetTag: string; assetName: string; kind: string; name: string; nextDue: string; isOverdue: boolean; intervalMonths?: number;
   supplierId?: string; supplier?: string; isActive: boolean;

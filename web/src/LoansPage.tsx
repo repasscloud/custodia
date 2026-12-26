@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, query, type Asset, type Loan, type Lookups, type Page, type Person } from './api';
 import { Link, useLoad, type Go } from './App';
 import { Choice, conditions, showDate } from './AssetsPage';
-import { AssetPicker, Failure, Headings, Pager, PersonPicker, RecordForm, today, useFilter } from './parts';
+import { AssetPicker, Failure, Headings, Pager, PersonPicker, RecordForm, useFilter } from './parts';
 
 const size = 50;
 const shows = [['open', 'Open'], ['onloan', 'On loan'], ['overdue', 'Overdue'], ['duesoon', 'Due in 7 days'], ['reserved', 'Reserved'], ['returned', 'Returned'], ['all', 'All']] as const;
@@ -92,6 +92,7 @@ function Do({ what, lookups, close }: { what: Doing; lookups: Lookups; close: (s
   );
 }
 
+/** The server checks the dates, because its day may differ from the browser's. */
 function Lend({ on, close }: { on?: Asset; close: (saved: boolean) => void }) {
   const [asset, setAsset] = useState(on);
   const [person, setPerson] = useState<Person>();
@@ -105,8 +106,8 @@ function Lend({ on, close }: { on?: Asset; close: (saved: boolean) => void }) {
       {!on && <AssetPicker label="Asset" value={asset} onChange={(a) => { setAsset(a); if (a) setLater(!!a.custodianId); }} />}
       <PersonPicker label="Person" value={person} onChange={setPerson} />
       <label>When<select value={later ? 'later' : 'now'} onChange={(e) => setLater(e.target.value === 'later')}><option value="now">Hand it over now</option><option value="later">Reserve it</option></select></label>
-      {later && <label>From<input type="date" name="from" defaultValue={today()} min={today()} required /></label>}
-      <label>Due back<input type="date" name="due" min={today()} required /></label>
+      {later && <label>From<input type="date" name="from" title="Blank for today" /></label>}
+      <label>Due back<input type="date" name="due" required /></label>
       <label className="full">Note<input name="note" /></label>
       {asset?.custodian && <p className="full quiet">{asset.custodian} holds it now, so it can only be reserved until it is returned.</p>}
     </RecordForm>
