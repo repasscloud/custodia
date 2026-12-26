@@ -134,3 +134,12 @@ test('the single sign-on button shows only when offered, and a refusal is explai
   expect((await screen.findByRole('alert')).textContent).toContain('not in a group');
   await screen.findByRole('button', { name: 'Sign in with Microsoft' });
 });
+
+test('the logo is the one in assets/branding, and leads back to the assets', async () => {
+  const files = import.meta.glob<string>(['../public/*.svg', '../../assets/branding/*.svg'], { query: '?raw', import: 'default', eager: true });
+  expect(files['../public/logo.svg']).toContain('<svg');
+  expect(files['../public/logo.svg']).toBe(files['../../assets/branding/custodia-logo-dark.svg']);
+  expect(files['../public/icon.svg']).toBe(files['../../assets/branding/custodia-mark.svg']);
+  render(<App />);
+  expect((await screen.findByRole('link', { name: 'Custodia' })).getAttribute('href')).toBe('/');
+});

@@ -146,3 +146,19 @@ class StatusMark extends StatelessWidget {
     ],
   );
 }
+
+/// The mark and name. The original is in assets/branding.
+class Logo extends StatelessWidget {
+  const Logo({super.key, this.height = 34});
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/custodia-logo-dark.png',
+    height: height,
+    fit: BoxFit.contain,
+    alignment: Alignment.centerLeft,
+    filterQuality: FilterQuality.medium,
+    semanticLabel: 'Custodia',
+  );
+}

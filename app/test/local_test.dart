@@ -347,7 +347,7 @@ void main() {
     await tester.tap(find.text('IT-1'));
     await settle();
     expect(find.textContaining('needs a Custodia server'), findsNothing);
-    expect(find.byType(Image), findsNWidgets(3)); // in the list, at the top of the asset and among its photos
+    expect(find.byType(Image), findsNWidgets(4)); // the logo, then in the list, at the top of the asset and among its photos
     expect(find.text('Main'), findsOneWidget);
     expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
     expect(find.text('Lend'), findsNothing);

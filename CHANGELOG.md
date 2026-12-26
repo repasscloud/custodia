@@ -36,6 +36,7 @@ No version has been released yet, so this is everything so far.
 - **MySQL 8.4 and MariaDB 11.8** as databases for a server, with example files, and guides to backing up, restoring and recovering from an upgrade that stops halfway. [What is tested](docs/database-support.md). (#32)
 
 ### Changed
+- **The Custodia logo** is on the sign-in page and in the navigation of the apps and the web app, and on the start screen of the iPhone and Android apps.
 - Uploaded spreadsheets are deleted once imported, or after 7 days if they never were. They used to be kept. Those left from earlier imports are deleted too. (#33)
 - `POST /api/settings/email/test` answers 200 with the result and message ID, instead of an empty 204. (#105)
 - A daily email is tried again only when it certainly was not sent. (#105)
