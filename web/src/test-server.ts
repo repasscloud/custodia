@@ -28,6 +28,9 @@ beforeEach(() => {
     'GET /api/assets/a1': () => ({ body: { summary: asset(), fields: [{ fieldId: 'f1', name: 'RAM', type: 'Integer', value: '16' }] } }),
   };
   vi.stubGlobal('scrollTo', () => {});
+  // The pretend browser cannot turn a file into a picture.
+  URL.createObjectURL = () => 'blob:pretend';
+  URL.revokeObjectURL = () => {};
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     const url = new URL(path, 'https://example.com');
     const call = { method: init.method!, path: url.pathname, query: url.searchParams, headers: init.headers as Record<string, string>, body: init.body instanceof FormData ? init.body : init.body ? JSON.parse(init.body as string) : undefined };

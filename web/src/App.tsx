@@ -114,7 +114,7 @@ export function App() {
       </header>
       {seatProblem && <p role="status" className="banner">{seatProblem}</p>}
       <main>
-        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} canMaintain={can('maintenance.write')} go={go} />
+        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} canAttach={can('attachments.write')} canMaintain={can('maintenance.write')} go={go} />
           : report ? <ReportsPage slug={report[1]} go={go} />
           : maintenance ? <MaintenancePage key={`${path} ${visit}`} plans={!!maintenance[1]} lookups={lookups} canMaintain={can('maintenance.write')} go={go} />
           : users ? <UsersPage key={visit} me={user} lookups={lookups} changed={async () => setUser(await api<User>('/api/auth/me'))} />

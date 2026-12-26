@@ -1,6 +1,6 @@
 # Custodia web app
 
-A small React app for people without the desktop app: sign in, search, view and edit assets, and run reports. The API serves it from its own address, so there is nothing extra to deploy.
+A small React app for people without the desktop app: sign in, search, view and edit assets with their photos, and run reports. The API serves it from its own address, so there is nothing extra to deploy.
 
 ```sh
 npm ci
