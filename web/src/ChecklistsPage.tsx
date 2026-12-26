@@ -47,7 +47,7 @@ function Start({ kind, go, close }: { kind: 'Onboarding' | 'Return'; go: Go; clo
   const returning = kind === 'Return';
   const [person, setPerson] = useState<Person>();
   const { data: kits, error, reload } = useLoad(kind, async () => (returning ? [] : api<Kit[]>('/api/kits')));
-  if (error) return <Failure error={error} retry={reload} />;
+  if (error) return <><h1>Onboard someone</h1><Failure error={error} retry={reload} /><button onClick={close}>Back</button></>;
   if (!kits) return <p>Loading…</p>;
   if (!returning && kits.length === 0) return <><h1>Onboard someone</h1><p>Add a kit first, under Kits. It lists what a new starter receives.</p><button onClick={close}>Back</button></>;
   let started: Checklist;
