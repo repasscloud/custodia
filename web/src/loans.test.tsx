@@ -66,8 +66,8 @@ test('an asset somebody holds is reserved from its own page, and a clash is expl
   await userEvent.type(screen.getByLabelText('Due back'), '2099-01-31');
   await userEvent.click(screen.getByRole('button', { name: 'Reserve' }));
   expect((await screen.findByRole('alert')).textContent).toContain('It is already reserved for those dates.');
-  expect(change().body).toMatchObject({ assetId: 'a1', lendNow: false });
-  expect(change().body.from).toMatch(/^\d{4}-\d\d-\d\d$/);
+  // Without a start date the server uses its own today.
+  expect(change().body).toMatchObject({ assetId: 'a1', lendNow: false, from: null });
 });
 
 test('a reservation is handed over, moved or cancelled, each after a question', async () => {

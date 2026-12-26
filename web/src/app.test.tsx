@@ -62,6 +62,9 @@ test('a conflicting change keeps what was typed', async () => {
   await userEvent.click(screen.getByText('Save changes'));
   expect((await screen.findByRole('alert')).textContent).toContain('Someone else changed this asset');
   expect((screen.getByLabelText('Model') as HTMLInputElement).value).toBe('Mark 2');
+  const reads = () => server.calls.filter((c) => c.method === 'GET' && c.path === '/api/assets/a1').length, before = reads();
+  await userEvent.click(screen.getByText('Cancel'));
+  await waitFor(() => expect(reads()).toBe(before + 1));
 });
 
 test('read-only users are not offered changes or reports they cannot run', async () => {
