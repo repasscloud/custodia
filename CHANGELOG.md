@@ -52,6 +52,8 @@ No version has been released yet, so this is everything so far.
 - The example deployment limits the number of processes, and its database container cannot gain privileges. (#34)
 
 ### Fixed
+- **iPhone Duo, typing:** the side bar shrinks to the Menu button while the keyboard is open, and no longer slides up behind the clock. Menu closes the keyboard and lists every page. (#153)
+- **iPhone Duo, an open asset:** Edit, Actions and Close are large icons in the side bar. Actions pops out the rest, such as Return and Change status. Loans, checklists and maintenance have Close there too. (#152)
 - **Collecting equipment** from someone already marked inactive: they can now be found. (#144)
 - **Web app:** after someone else changed the same record, cancelling and opening it again showed the old one, so saving failed until the page was reloaded. It is now read again. (#142)
 - **Phone and tablet keyboard:** a tap outside a text field closes it. (#137)
