@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import 'common.dart';
+import 'side_bar.dart';
 import 'theme.dart';
 
 /// The pages fetched so far. Only pages scrolled into view are requested, so a list of any size opens quickly.
@@ -162,16 +163,24 @@ Future<bool> openDetail(BuildContext context, String id, DetailBuilder detail) a
   await Navigator.push(
     context,
     MaterialPageRoute<void>(
-      builder: (context) => Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: detail(context, id, () async => changed = true, () => Navigator.pop(context)),
+      builder: (context) {
+        final page = detail(context, id, () async => changed = true, () => Navigator.pop(context)), strip = sideStrip(context);
+        // On an iPhone Duo, DetailFrame puts its buttons in the strip. The keyboard is only ever for a dialog above this page,
+        // so they stay where they are.
+        if (strip != null) {
+          return Scaffold(
+            resizeToAvoidBottomInset: false,
+            body: SafeArea(left: !strip.left, right: strip.left, child: page),
+          );
+        }
+        return Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: page),
             ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
   return changed;
@@ -185,32 +194,94 @@ Future<void> openRow<T>(BuildContext context, RowList<T> list, String id, Detail
   if (await openDetail(context, id, detail) && context.mounted) await list.reload();
 }
 
-/// The heading and close button above a row's details.
+/// The heading and buttons of a row's details. On an iPhone Duo the buttons are in the strip, in easy reach: at most Edit,
+/// Actions and Close.
 class DetailFrame extends StatelessWidget {
-  const DetailFrame({super.key, required this.heading, required this.onClose, required this.children, this.action});
+  const DetailFrame({
+    super.key,
+    required this.heading,
+    required this.onClose,
+    required this.children,
+    this.action,
+    this.onEdit,
+    this.actions = const [],
+  });
   final Widget heading;
   final Widget? action;
   final VoidCallback onClose;
+  final VoidCallback? onEdit;
+
+  /// Listed under Actions on an iPhone Duo. Elsewhere, show them with [ActionButtons] among the [children].
+  final List<RecordAction> actions;
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
-        child: Row(
+  Widget build(BuildContext context) {
+    final strip = sideStrip(context);
+    final page = Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(alignment: Alignment.centerLeft, child: heading),
+              ),
+              ?action,
+              if (strip == null) ...[
+                if (onEdit != null)
+                  TextButton.icon(onPressed: onEdit, icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit')),
+                IconButton(tooltip: 'Close', onPressed: onClose, icon: const Icon(Icons.close)),
+              ],
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: children),
+        ),
+      ],
+    );
+    if (strip == null) return page;
+    final buttons = SizedBox(
+      width: strip.width,
+      child: Material(
+        color: Colors.transparent,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Expanded(
-              child: Align(alignment: Alignment.centerLeft, child: heading),
-            ),
-            ?action,
-            IconButton(tooltip: 'Close', onPressed: onClose, icon: const Icon(Icons.close)),
+            if (onEdit != null) SideButton(Icons.edit_outlined, 'Edit', onEdit!),
+            if (actions.isNotEmpty) SideButton(Icons.bolt_outlined, 'Actions', () => popOutActions(context, actions, left: strip.left)),
+            SideButton(Icons.close, 'Close', onClose),
           ],
         ),
       ),
-      Expanded(
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: children),
+    );
+    final beside = Expanded(
+      child: MediaQuery.removePadding(
+        context: context,
+        removeLeft: strip.left,
+        removeRight: !strip.left,
+        child: Center(
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: page),
+        ),
       ),
+    );
+    return Row(children: strip.left ? [buttons, beside] : [beside, buttons]);
+  }
+}
+
+/// The same actions as ordinary buttons. Leave it out on an iPhone Duo, where [DetailFrame] lists them under Actions.
+class ActionButtons extends StatelessWidget {
+  const ActionButtons(this.actions, {super.key});
+  final List<RecordAction> actions;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final a in actions)
+        a.main ? FilledButton(onPressed: a.run, child: Text(a.name)) : OutlinedButton(onPressed: a.run, child: Text(a.name)),
     ],
   );
 }

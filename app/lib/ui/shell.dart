@@ -12,6 +12,7 @@ import 'maintenance_page.dart';
 import 'reports_page.dart';
 import 'scan.dart';
 import 'server_page.dart';
+import 'side_bar.dart';
 import 'stocktakes_page.dart';
 import 'theme.dart';
 
@@ -95,7 +96,7 @@ class _ShellState extends State<Shell> {
       );
       final strip = SizedBox(
         width: width,
-        child: _Strip(shown: shown, at: at, go: go, left: left),
+        child: _Strip(shown: shown, at: at, go: go, left: left, typing: MediaQuery.viewInsetsOf(context).bottom > 0),
       );
       final page = Expanded(
         child: MediaQuery.removePadding(context: context, removeLeft: left, removeRight: !left, child: body),
@@ -240,63 +241,33 @@ class _Sidebar extends StatelessWidget {
 
 /// Navigation in the free strip of an iPhone Duo: as many pages as fit under the clock, and a menu with all of them.
 class _Strip extends StatelessWidget {
-  const _Strip({required this.shown, required this.at, required this.go, required this.left});
+  const _Strip({required this.shown, required this.at, required this.go, required this.left, required this.typing});
   final List<Destination> shown;
   final int at;
   final ValueChanged<int> go;
   final bool left;
 
-  /// The clock, signal and battery end above this, folded and open. iOS tells an app only how wide the strip is.
-  static const clock = 172.0;
+  /// Only the menu, because the keyboard leaves no room under the clock for more.
+  final bool typing;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final label = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.4), each = 44 + label.scale(16);
       final bottom = MediaQuery.viewPaddingOf(context).bottom;
-      final fit = ((box.maxHeight - clock - bottom) / each).floor() - 1;
-      Widget button(IconData icon, String name, VoidCallback onTap, {bool selected = false}) => Semantics(
-        button: true,
-        selected: selected,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            height: each,
-            width: double.infinity,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  decoration: BoxDecoration(color: selected ? Palette.raised : null, borderRadius: BorderRadius.circular(16)),
-                  child: Icon(icon, size: 22, color: selected ? Palette.text : Palette.quiet),
-                ),
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textScaler: label,
-                  style: TextStyle(fontSize: 11, color: selected ? Palette.text : Palette.quiet),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+      final room = ((box.maxHeight - underClock - bottom) / sideButtonHeight(context)).floor() - 1, fit = typing || room < 0 ? 0 : room;
       return Material(
         color: Colors.transparent,
         child: Padding(
-          padding: EdgeInsets.only(bottom: bottom),
+          padding: EdgeInsets.only(bottom: typing ? 0 : bottom),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              for (final (i, d) in shown.take(fit < 0 ? 0 : fit).indexed) button(d.icon, d.name, () => go(i), selected: i == at),
-              button(
-                Icons.menu,
-                'Menu',
-                () => left ? Scaffold.of(context).openDrawer() : Scaffold.of(context).openEndDrawer(),
-                selected: at >= fit,
-              ),
+              for (final (i, d) in shown.take(fit).indexed) SideButton(d.icon, d.name, () => go(i), selected: i == at),
+              SideButton(Icons.menu, 'Menu', () {
+                // Otherwise the keyboard would cover half of the list.
+                FocusManager.instance.primaryFocus?.unfocus();
+                left ? Scaffold.of(context).openDrawer() : Scaffold.of(context).openEndDrawer();
+              }, selected: at >= fit),
             ],
           ),
         ),
