@@ -22,6 +22,9 @@ export function Link({ to, go, children, className, current }: { to: string; go:
 }
 
 /** Loads when the key changes, and ignores answers that arrive after a newer question. */
+/** Sent when a record turned out to have been changed by someone else, so everything on screen is read again. */
+export const outdated = 'custodia-outdated';
+
 export function useLoad<T>(key: string, load: () => Promise<T>) {
   const [state, setState] = useState<{ data?: T; error?: string; key?: string; stale?: boolean }>({});
   const latest = useRef(load);
@@ -38,6 +41,7 @@ export function useLoad<T>(key: string, load: () => Promise<T>) {
     }
   }, [key]);
   useEffect(() => { void reload(); return () => { run.current++; }; }, [reload]);
+  useEffect(() => { addEventListener(outdated, reload); return () => removeEventListener(outdated, reload); }, [reload]);
   // Stale: what is shown may be out of date, because it is being read again or that failed.
   return { ...state, reload, loading: state.key !== key, stale: state.key !== key || !!state.stale };
 }
@@ -86,6 +90,13 @@ export function App() {
     return () => clearInterval(timer);
   }, [stage]);
 
+  useEffect(() => {
+    if (stage !== 'ready') return;
+    const read = () => void loadLookups().then(setLookups, () => {}); // the page that asked shows its own errors
+    addEventListener(outdated, read);
+    return () => removeEventListener(outdated, read);
+  }, [stage]);
+
   if (stage === 'starting') return <p className="centre">Loading…</p>;
   if (stage === 'signedOut' || !user || !lookups) return <SignIn notice={notice} enter={enter} />;
   const can = (permission: string) => user.permissions.includes(permission);
@@ -116,7 +127,7 @@ export function App() {
       </header>
       {seatProblem && <p role="status" className="banner">{seatProblem}</p>}
       <main>
-        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} canMaintain={can('maintenance.write')} canAssign={can('assets.assign')} go={go} />
+        {asset ? <AssetPage key={asset} id={asset} lookups={lookups} canEdit={can('assets.write')} canAttach={can('attachments.write')} canMaintain={can('maintenance.write')} canAssign={can('assets.assign')} go={go} />
           : loans ? <LoansPage key={visit} lookups={lookups} canAssign={can('assets.assign')} go={go} />
           : report ? <ReportsPage slug={report[1]} go={go} />
           : maintenance ? <MaintenancePage key={`${path} ${visit}`} plans={!!maintenance[1]} lookups={lookups} canMaintain={can('maintenance.write')} go={go} />

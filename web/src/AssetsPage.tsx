@@ -89,13 +89,13 @@ export function AssetsPage({ lookups, can, go }: { lookups: Lookups; can: (permi
 }
 
 /** Pictures need the sign-in header, so they are fetched here and not by the browser's image loader. */
-export function Picture({ id, alt }: { id: string; alt: string }) {
+export function Picture({ id, alt, full = false }: { id: string; alt: string; full?: boolean }) {
   const [url, setUrl] = useState('');
   useEffect(() => {
     let made = '', gone = false;
-    file(`/api/attachments/${id}/thumbnail`).then((b) => { if (!gone) setUrl((made = URL.createObjectURL(b))); }, () => {});
+    file(`/api/attachments/${id}/${full ? 'content' : 'thumbnail'}`).then((b) => { if (!gone) setUrl((made = URL.createObjectURL(b))); }, () => {});
     return () => { gone = true; if (made) URL.revokeObjectURL(made); };
-  }, [id]);
+  }, [id, full]);
   return url ? <img src={url} alt={alt} /> : <>{alt}</>;
 }
 
