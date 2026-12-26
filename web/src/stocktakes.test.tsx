@@ -97,3 +97,23 @@ test('someone who may only count cannot approve, and the list can be narrowed', 
   await userEvent.selectOptions(screen.getByLabelText('Show'), 'Not seen yet');
   await waitFor(() => expect(last(`${at}/items`).query.get('show')).toBe('Pending'));
 });
+
+test('a failed scan and an open question stay however much is scanned after them, and hold up the review', async () => {
+  const code = () => counts().at(-1)!.body.code as string | undefined;
+  let down = true;
+  server.replies[`POST ${at}/counts`] = () => (code() === 'BAD' && down ? { status: 503, body: { title: 'Try again later.' } }
+    : { body: code() === 'TWICE' ? { countedBefore: false, choices: [asset(), { ...asset(), id: 'a2', tag: 'IT-0002' }] } : { item: { ...item, tag: code() ?? 'IT-0002', outcome: 'Verified' }, countedBefore: false, choices: [] } });
+  open();
+  await userEvent.type(await box(), `BAD{Enter}TWICE{Enter}${Array.from({ length: 12 }, (_, i) => `A-${i}{Enter}`).join('')}`);
+  await screen.findByText('A-11 is where it should be.');
+  expect(screen.queryByText('A-0 is where it should be.')).toBeNull();
+  const review = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send for review' });
+  expect(review().disabled).toBe(true);
+  down = false;
+  await userEvent.click(screen.getByLabelText('Try BAD again'));
+  await screen.findByText('BAD is where it should be.');
+  expect(review().disabled).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: /IT-0002/ }));
+  await screen.findByText('IT-0002 is where it should be.');
+  await waitFor(() => expect(review().disabled).toBe(false));
+});

@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, query, type Asset, type CountResult, type Lookups, type Page, type Stocktake, type StocktakeItem } from './api';
 import { Link, messageOf, useLoad, type Go } from './App';
 import { Choice, conditions, showDate } from './AssetsPage';
@@ -105,7 +105,7 @@ export function StocktakePage({ id, lookups, canApprove, go }: { id: string; loo
       <p>{[`Expected ${p.expected}`, `seen ${p.verified}`, `not seen ${p.remaining}`, p.locationDiscrepancies && `in another place ${p.locationDiscrepancies}`, p.conditionChanges && `condition changed ${p.conditionChanges}`, p.unexpected && `not on the list ${p.unexpected}`, p.unknown && `unknown labels ${p.unknown}`].filter(Boolean).join(', ')}.</p>
       {counting && <Count path={path} lookups={lookups} counted={refresh} busy={setSending} />}
       <div className="row">
-        {counting && <button disabled={sending} onClick={() => setDoing('review')}>Send for review</button>}
+        {counting && <button disabled={sending} title={sending ? 'Wait for the scans above, or settle those that were not counted' : undefined} onClick={() => setDoing('review')}>Send for review</button>}
         {s.status === 'Review' && <>{canApprove && <button className="main" onClick={() => setDoing('approve')}>Approve</button>}<button onClick={() => setDoing('reopen')}>Keep counting</button></>}
         {(counting || s.status === 'Review') && <button onClick={() => setDoing('cancel')}>Cancel stocktake</button>}
       </div>
@@ -137,7 +137,11 @@ function found(i: StocktakeItem) {
   }
 }
 
-type Entry = { key: number; text: string; bad?: boolean; choices?: Asset[]; body?: object };
+/** `open` means nothing was recorded yet: it failed, or someone has to choose. */
+type Entry = { key: number; text: string; bad?: boolean; open?: { choices: Asset[]; label: string; what: What; where: object } };
+type What = { code: string } | { assetId: string };
+/** Everything open stays, first, however much is scanned after it. Of the rest, only the latest 8. */
+const tidy = (log: Entry[]) => { const sorted = [...log].sort((a, b) => b.key - a.key); return [...sorted.filter((e) => e.open), ...sorted.filter((e) => !e.open).slice(0, 8)]; };
 
 /** Counts one label after another. A scanner types faster than the server answers, so scans wait their turn and none is dropped. */
 function Count({ path, lookups, counted, busy }: { path: string; lookups: Lookups; counted: () => Promise<unknown>; busy: (yes: boolean) => void }) {
@@ -146,23 +150,27 @@ function Count({ path, lookups, counted, busy }: { path: string; lookups: Lookup
   const [log, setLog] = useState<Entry[]>([]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const next = useRef(0), waiting = useRef(0);
+  const [sending, setSending] = useState(false);
+  const unsettled = sending || log.some((e) => e.open);
+  useEffect(() => busy(unsettled), [unsettled]);
 
-  function send(what: { code: string } | { assetId: string }, where: object, label: string) {
+  function send(what: What, where: object, label: string) {
     const key = ++next.current, body = { ...what, ...where };
-    const put = (entry: Omit<Entry, 'key'>) => setLog((all) => [{ key, ...entry }, ...all.filter((e) => e.key !== key)].sort((a, b) => b.key - a.key).slice(0, 8));
+    const put = (entry: Omit<Entry, 'key'>) => setLog((all) => tidy([{ key, ...entry }, ...all.filter((e) => e.key !== key)]));
     put({ text: `${label}…` });
     waiting.current++;
-    busy(true);
+    setSending(true);
     queue.current = queue.current.then(async () => {
       try {
         const reply = await api<CountResult>(`${path}/counts`, { method: 'POST', body });
-        if (reply.choices.length > 0) put({ text: `${label} matches more than one asset. Which one is it?`, choices: reply.choices, body: where });
+        if (reply.choices.length > 0) put({ text: `${label} matches more than one asset. Which one is it?`, open: { choices: reply.choices, label, what, where } });
         else if (reply.item) put(outcome(reply.item, reply.countedBefore));
-      } catch (e) { put({ text: `${label} was not counted. ${messageOf(e)}`, bad: true }); }
+      } catch (e) { put({ text: `${label} was not counted. ${messageOf(e)}`, bad: true, open: { choices: [], label, what, where } }); }
       // Once the scanner pauses, not after every label.
-      if (--waiting.current === 0) { busy(false); await counted(); }
+      if (--waiting.current === 0) { setSending(false); await counted(); }
     });
   }
+  const drop = (key: number) => setLog((all) => all.filter((e) => e.key !== key));
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const box = e.currentTarget.elements.namedItem('code') as HTMLInputElement, code = box.value.trim();
@@ -179,10 +187,15 @@ function Count({ path, lookups, counted, busy }: { path: string; lookups: Lookup
         <button>Count</button>
       </form>
       <ul aria-live="polite">{log.map((entry) => (
-        <li key={entry.key} className={entry.bad ? 'bad' : undefined}>{entry.text}{entry.choices?.map((a) => <span key={a.id}> <button onClick={() => { setLog((all) => all.filter((x) => x.key !== entry.key)); send({ assetId: a.id }, entry.body!, a.tag); }}>{a.tag} {a.name}</button></span>)}</li>))}</ul>
+        <li key={entry.key} className={entry.bad ? 'bad' : undefined}>{entry.text}{entry.open && <Settle entry={entry.open} send={(what, label) => { drop(entry.key); send(what, entry.open!.where, label); }} dismiss={() => drop(entry.key)} />}</li>))}</ul>
     </section>
   );
 }
+
+const Settle = ({ entry, send, dismiss }: { entry: NonNullable<Entry['open']>; send: (what: What, label: string) => void; dismiss: () => void }) => (
+  <>{entry.choices.map((a) => <span key={a.id}> <button onClick={() => send({ assetId: a.id }, a.tag)}>{a.tag} {a.name}</button></span>)}
+    {entry.choices.length === 0 && <> <button aria-label={`Try ${entry.label} again`} onClick={() => send(entry.what, entry.label)}>Try again</button></>} <button aria-label={`Leave out ${entry.label}`} onClick={dismiss}>Leave out</button></>
+);
 
 function outcome(item: StocktakeItem, again: boolean): Omit<Entry, 'key'> {
   const before = again ? ' It had been counted already.' : '';
