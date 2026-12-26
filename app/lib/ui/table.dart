@@ -453,16 +453,12 @@ class _TablePageState<T> extends State<TablePage<T>> {
       decoration: InputDecoration(hintText: widget.searchHint, prefixIcon: const Icon(Icons.search, size: 20)),
     );
     if (isWide(context)) {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          SizedBox(width: 340, child: search),
-          ...widget.filters,
-          ...extra,
-        ],
-      );
+      final buttons = [...widget.filters, ...extra];
+      Widget wrap(List<Widget> children) =>
+          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: children);
+      if (isDesktop) return wrap([SizedBox(width: 340, child: search), ...buttons]);
+      // With fingers, a button beside the search box is easily pressed by mistake.
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [search, if (buttons.isNotEmpty) wrap(buttons)]);
     }
     // One row that slides sideways, so the list keeps most of a phone's screen.
     return Column(
