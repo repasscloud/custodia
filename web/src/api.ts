@@ -134,6 +134,15 @@ export type ChecklistSummary = {
 };
 export type ChecklistItem = { id: string; description: string; categoryId?: string; assetId?: string; assetTag?: string; isDone: boolean; skipReason?: string; doneBy?: string };
 export type Checklist = { id: string; kind: string; status: string; person: string; title: string; due?: string; done: number; total: number; items: ChecklistItem[] };
+export type Stocktake = {
+  id: string; version: number; name: string; status: string; location?: string; department?: string; category?: string; createdBy?: string; createdAt: string;
+  progress: { expected: number; verified: number; remaining: number; locationDiscrepancies: number; conditionChanges: number; unexpected: number; unknown: number; percentComplete: number };
+};
+export type StocktakeItem = {
+  id: string; assetId?: string; tag?: string; name?: string; code?: string; isExpected: boolean; outcome: string; expectedLocation?: string; foundLocation?: string;
+  expectedCondition?: string; foundCondition?: string; countedBy?: string; countedAt?: string; resolution: string;
+};
+export type CountResult = { item?: StocktakeItem; countedBefore: boolean; choices: Asset[] };
 export type ImportOptions = {
   mapping: Record<string, string>; mode: string; createMissing: boolean; dateFormat: string; defaultCategoryId?: string | null; defaultStatusId?: string | null; skipInvalidRows: boolean;
 };

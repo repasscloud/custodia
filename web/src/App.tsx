@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { ApiError, api, finishSingleSignOn, heartbeat, isSignedIn, loadLookups, seat, setOnSignedOut, setToken, startSingleSignOn, takeSignInCode, touched, type Lookups, type User } from './api';
 import { AssetPage } from './AssetPage';
 import { AssetsPage } from './AssetsPage';
+import { StocktakePage, StocktakesPage } from './StocktakesPage';
 import { AccountPage, UsersPage } from './UsersPage';
 import { ImportPage } from './ImportPage';
 import { ChecklistPage, ChecklistsPage, KitsPage } from './ChecklistsPage';
@@ -108,6 +109,7 @@ export function App() {
   const importing = path === '/import';
   const people = path === '/people', loans = path === '/loans';
   const checklists = /^\/checklists(?:\/([0-9a-f-]{36}|kits))?$/i.exec(path);
+  const stocktakes = /^\/stocktakes(?:\/([0-9a-f-]{36}))?$/i.exec(path);
   const maintenance = /^\/maintenance(\/plans)?$/.exec(path);
   const report = /^\/reports(?:\/([a-z0-9-]+))?$/.exec(path);
   return (
@@ -115,9 +117,10 @@ export function App() {
       <header>
         <Link to="/" go={go} className="logo"><img src="/logo.svg" alt="Custodia" /></Link>
         <nav>
-          <Link to="/" go={go} current={!report && !loans && !checklists && !people && !list && !maintenance && !importing && !users && !account}>Assets</Link>
+          <Link to="/" go={go} current={!report && !loans && !checklists && !stocktakes && !people && !list && !maintenance && !importing && !users && !account}>Assets</Link>
           {can('assets.read') && <Link to="/loans" go={go} current={loans}>Loans</Link>}
           {can('assets.assign') && <Link to="/checklists" go={go} current={!!checklists}>Checklists</Link>}
+          {can('stocktake.run') && <Link to="/stocktakes" go={go} current={!!stocktakes}>Stocktakes</Link>}
           {can('assets.read') && <Link to="/maintenance" go={go} current={!!maintenance}>Maintenance</Link>}
           {can('structure.read') && <Link to="/people" go={go} current={people}>People</Link>}
           {can('structure.read') && <Link to="/places/locations" go={go} current={!!list}>Places and lists</Link>}
@@ -135,6 +138,8 @@ export function App() {
           : checklists?.[1] === 'kits' ? <KitsPage key={visit} lookups={lookups} can={can} go={go} />
           : checklists?.[1] ? <ChecklistPage key={`${path} ${visit}`} id={checklists[1]} lookups={lookups} can={can} go={go} />
           : checklists ? <ChecklistsPage key={visit} can={can} go={go} />
+          : stocktakes?.[1] ? <StocktakePage key={`${path} ${visit}`} id={stocktakes[1]} lookups={lookups} canApprove={can('stocktake.approve')} go={go} />
+          : stocktakes ? <StocktakesPage key={visit} lookups={lookups} go={go} />
           : report ? <ReportsPage slug={report[1]} go={go} />
           : maintenance ? <MaintenancePage key={`${path} ${visit}`} plans={!!maintenance[1]} lookups={lookups} canMaintain={can('maintenance.write')} go={go} />
           : users ? <UsersPage key={visit} me={user} lookups={lookups} changed={async () => setUser(await api<User>('/api/auth/me'))} />
