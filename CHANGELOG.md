@@ -39,6 +39,7 @@ No version has been released yet, so this is everything so far.
 - **A separate database account for the API,** which can read and change data but not the tables or the history. The migrator sets its rights after every upgrade. [How to set it up](docs/deployment.md#database-accounts). (#12)
 - **MySQL 8.4 and MariaDB 11.8** as databases for a server, with example files, and guides to backing up, restoring and recovering from an upgrade that stops halfway. [What is tested](docs/database-support.md). (#32)
 - **Web app:** add photos and PDFs to an asset, caption them, choose the main photo, and delete them. (#142)
+- **Guide** for putting the app on an iPhone or Mac with `frk`, and reaching a server with Tailscale. [How to](docs/run-on-devices.md)
 
 ### Changed
 - **The Custodia logo** is on the sign-in page and in the navigation of the apps and the web app, and on the start screen of the iPhone and Android apps.

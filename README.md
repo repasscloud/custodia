@@ -56,6 +56,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - [Bulk import](docs/import.md)
 - [Writing your own reports](docs/reports.md)
 - [Install and run a server](docs/deployment.md)
+- [Put the app on an iPhone or Mac, and use Tailscale](docs/run-on-devices.md)
 - [Administrator guide](docs/administrator.md)
 - [Database support](docs/database-support.md)
 - [Back up and restore a server](docs/backup.md)
