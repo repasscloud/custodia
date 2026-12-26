@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { ApiError, api, fieldsFor, file, pathOf, type AssetDetail, type Attachment, type Field, type History, type Lookups } from './api';
+import { ApiError, api, fieldsFor, pathOf, type AssetDetail, type Field, type History, type Lookups } from './api';
 import { Link, messageOf, useLoad, type Go } from './App';
-import { Choice, Mark, Picture, showDate } from './AssetsPage';
+import { Choice, Mark, showDate } from './AssetsPage';
 import { AssetMaintenance } from './MaintenancePage';
+import { Photos } from './Photos';
 
-type Props = { id: string; lookups: Lookups; canEdit: boolean; canMaintain: boolean; go: Go };
+type Props = { id: string; lookups: Lookups; canEdit: boolean; canAttach: boolean; canMaintain: boolean; go: Go };
 
-export function AssetPage({ id, lookups, canEdit, canMaintain, go }: Props) {
+export function AssetPage({ id, lookups, canEdit, canAttach, canMaintain, go }: Props) {
   const [editing, setEditing] = useState(false);
   const { data, error, reload } = useLoad(id, () => api<AssetDetail>(`/api/assets/${id}`));
   const back = <p><Link to="/" go={go}>All assets</Link></p>;
@@ -28,31 +29,9 @@ export function AssetPage({ id, lookups, canEdit, canMaintain, go }: Props) {
       <h1>{a.name}</h1>
       <div className="columns">
         <section><h2>Details</h2><dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></section>
-        <div><Photos id={a.id} /><AssetMaintenance asset={a} lookups={lookups} canMaintain={canMaintain && !a.isArchived} changed={reload} /><Recent id={a.id} version={a.version} /></div>
+        <div><Photos id={a.id} mainId={a.photoId} canAdd={canAttach} canDelete={canEdit} changed={reload} /><AssetMaintenance asset={a} lookups={lookups} canMaintain={canMaintain && !a.isArchived} changed={reload} /><Recent id={a.id} version={a.version} /></div>
       </div>
     </>
-  );
-}
-
-function Photos({ id }: { id: string }) {
-  const { data, error } = useLoad(id, () => api<Attachment[]>(`/api/assets/${id}/attachments`));
-  return (
-    <section><h2>Photos and documents</h2>
-      {error && <p className="bad">{error}</p>}
-      {data?.length === 0 && <p className="quiet">None yet. Add them from the phone or desktop app.</p>}
-      <div className="photos">{data?.map((a) => <Thumb key={a.id} item={a} />)}</div>
-    </section>
-  );
-}
-
-function Thumb({ item }: { item: Attachment }) {
-  const [error, setError] = useState('');
-  const name = item.caption || item.fileName;
-  return (
-    <button className="thumb" title={error || `Save ${name}`} onClick={() => file(`/api/attachments/${item.id}/content`).then((b) => save(b, item.fileName), (e) => setError(messageOf(e)))}>
-      {item.hasThumbnail ? <Picture id={item.id} alt={name} /> : name}
-      {error && <span className="bad">{error}</span>}
-    </button>
   );
 }
 
@@ -86,6 +65,7 @@ function CustomInput({ field, value }: { field: Field; value?: string }) {
 function Editor({ asset, lookups, close }: { asset: AssetDetail; lookups: Lookups; close: (saved: boolean) => void }) {
   const a = asset.summary;
   const [chosen, setChosen] = useState<Record<string, string | undefined>>({ categoryId: a.categoryId, locationId: a.locationId, departmentId: a.departmentId, supplierId: asset.supplierId });
+  const [outOfDate, setOutOfDate] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pick = (key: string) => ({ value: chosen[key], onChange: (v: string) => setChosen((old) => ({ ...old, [key]: v || undefined })) });
@@ -109,6 +89,7 @@ function Editor({ asset, lookups, close }: { asset: AssetDetail; lookups: Lookup
       });
       close(true);
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'conflict') setOutOfDate(true);
       setError(e instanceof ApiError && e.code === 'conflict' ? 'Someone else changed this asset while you were editing. Copy anything you need, cancel, and open it again.' : messageOf(e));
       setBusy(false);
     }
@@ -138,7 +119,7 @@ function Editor({ asset, lookups, close }: { asset: AssetDetail; lookups: Lookup
         <label className="full">Description<textarea name="description" rows={3} defaultValue={asset.description} /></label>
         <label className="full">Notes<textarea name="notes" rows={3} defaultValue={asset.notes} /></label>
       </div>
-      <div className="row"><button className="main" disabled={busy}>Save changes</button><button type="button" onClick={() => close(false)}>Cancel</button></div>
+      <div className="row"><button className="main" disabled={busy}>Save changes</button><button type="button" onClick={() => close(outOfDate)}>Cancel</button></div>
     </form>
   );
 }

@@ -34,6 +34,7 @@ No version has been released yet, so this is everything so far.
 - **Your own roles:** choose exactly what a role may do, under Users and seats. (#34)
 - **A separate database account for the API,** which can read and change data but not the tables or the history. The migrator sets its rights after every upgrade. [How to set it up](docs/deployment.md#database-accounts). (#12)
 - **MySQL 8.4 and MariaDB 11.8** as databases for a server, with example files, and guides to backing up, restoring and recovering from an upgrade that stops halfway. [What is tested](docs/database-support.md). (#32)
+- **Web app:** add photos and PDFs to an asset, caption them, choose the main photo, and delete them. (#142)
 
 ### Changed
 - **The Custodia logo** is on the sign-in page and in the navigation of the apps and the web app, and on the start screen of the iPhone and Android apps.
@@ -47,6 +48,7 @@ No version has been released yet, so this is everything so far.
 - The example deployment limits the number of processes, and its database container cannot gain privileges. (#34)
 
 ### Fixed
+- **Web app:** after someone else changed the same record, cancelling and opening it again showed the old one, so saving failed until the page was reloaded. It is now read again. (#142)
 - **Phone and tablet keyboard:** a tap outside a text field closes it. (#137)
 - **Choosing from a list or a calendar** no longer jumps back to the last text field and opens the keyboard again. (#138)
 - **Sign-in limit behind a reverse proxy:** it counted everyone together, so 20 sign-ins a minute could shut out the rest. The example deployment now counts each address. In your own Compose file, add `ASPNETCORE_FORWARDEDHEADERS_ENABLED: 'true'`, [if only the proxy can reach Custodia](docs/deployment.md#https). (#38)
