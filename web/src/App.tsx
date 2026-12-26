@@ -99,7 +99,7 @@ export function App() {
   return (
     <>
       <header>
-        <Link to="/" go={go} className="tag large">Custodia</Link>
+        <Link to="/" go={go} className="logo"><img src="/logo.svg" alt="Custodia" /></Link>
         <nav>
           <Link to="/" go={go} current={!report && !people && !list && !maintenance && !importing && !users && !account}>Assets</Link>
           {can('assets.read') && <Link to="/maintenance" go={go} current={!!maintenance}>Maintenance</Link>}
@@ -148,7 +148,7 @@ function SignIn({ notice, enter }: { notice: string; enter: () => Promise<void> 
   }
   return (
     <form className="sign-in" onSubmit={submit}>
-      <span className="tag large">Custodia</span>
+      <img className="logo" src="/logo.svg" alt="Custodia" />
       <h1>Sign in</h1>
       {provider && (
         <>

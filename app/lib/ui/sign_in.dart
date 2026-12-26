@@ -58,7 +58,7 @@ class _EntryState extends State<_Entry> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Align(alignment: Alignment.centerLeft, child: TagLabel('Custodia', large: true)),
+                    const Align(alignment: Alignment.centerLeft, child: Logo(height: 48)),
                     const SizedBox(height: 28),
                     Text(widget.heading, style: Theme.of(context).textTheme.headlineSmall),
                     const SizedBox(height: 6),

@@ -148,7 +148,7 @@ class _Sidebar extends StatelessWidget {
           children: [
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 20, 16, 20),
-              child: Align(alignment: Alignment.centerLeft, child: TagLabel('Custodia', large: true)),
+              child: Align(alignment: Alignment.centerLeft, child: Logo()),
             ),
             Expanded(
               child: Material(
