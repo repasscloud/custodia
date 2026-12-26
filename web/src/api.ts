@@ -158,7 +158,10 @@ export type Page<T> = { items: T[]; total: number };
 export type Node = { id: string; version: number; name: string; parentId?: string; isActive: boolean; kind?: string };
 export type Person = { id: string; version: number; name: string; email?: string; externalId?: string; departmentId?: string; isActive: boolean; fromDirectory: boolean };
 export type Status = { id: string; name: string; isActive: boolean; kind: string };
-export type Field = { id: string; name: string; type: string; categoryId?: string; options: string[]; isRequired: boolean; isActive: boolean };
+export type Field = {
+  id: string; version: number; name: string; type: string; categoryId?: string; options: string[]; isRequired: boolean; isUnique: boolean; isSearchable: boolean; isFilterable: boolean; isActive: boolean; sortOrder: number;
+};
+export type FieldSet = { id: string; name: string; description: string; categories: { name: string; isNew: boolean; fields: { name: string; isNew: boolean }[] }[] };
 export type Report = { slug: string; name: string; description?: string; parameters: { name: string; label: string; type: string; default?: string; required: boolean }[] };
 export type ReportData = { columns: { label: string; type: string }[]; rows: (string | null)[][]; truncated: boolean };
 export type User = { id: string; displayName: string; role: string; permissions: string[]; departmentScopeId?: string; singleSignOn?: boolean };

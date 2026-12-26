@@ -4,6 +4,7 @@ import { AssetPage } from './AssetPage';
 import { AssetsPage } from './AssetsPage';
 import { StocktakePage, StocktakesPage } from './StocktakesPage';
 import { AccountPage, UsersPage } from './UsersPage';
+import { FieldsPage } from './FieldsPage';
 import { ImportPage } from './ImportPage';
 import { ChecklistPage, ChecklistsPage, KitsPage } from './ChecklistsPage';
 import { LoansPage } from './LoansPage';
@@ -105,6 +106,7 @@ export function App() {
   const asset = /^\/a\/([0-9a-f-]+)$/i.exec(path)?.[1];
   const places = /^\/places\/([a-z]+)$/.exec(path)?.[1];
   const list = places && places in lists ? (places as List) : undefined;
+  const fields = path === '/places/fields';
   const users = path === '/users', account = path === '/account';
   const importing = path === '/import';
   const people = path === '/people', loans = path === '/loans';
@@ -117,13 +119,13 @@ export function App() {
       <header>
         <Link to="/" go={go} className="logo"><img src="/logo.svg" alt="Custodia" /></Link>
         <nav>
-          <Link to="/" go={go} current={!report && !loans && !checklists && !stocktakes && !people && !list && !maintenance && !importing && !users && !account}>Assets</Link>
+          <Link to="/" go={go} current={!report && !loans && !checklists && !stocktakes && !people && !list && !fields && !maintenance && !importing && !users && !account}>Assets</Link>
           {can('assets.read') && <Link to="/loans" go={go} current={loans}>Loans</Link>}
           {can('assets.assign') && <Link to="/checklists" go={go} current={!!checklists}>Checklists</Link>}
           {can('stocktake.run') && <Link to="/stocktakes" go={go} current={!!stocktakes}>Stocktakes</Link>}
           {can('assets.read') && <Link to="/maintenance" go={go} current={!!maintenance}>Maintenance</Link>}
           {can('structure.read') && <Link to="/people" go={go} current={people}>People</Link>}
-          {can('structure.read') && <Link to="/places/locations" go={go} current={!!list}>Places and lists</Link>}
+          {can('structure.read') && <Link to="/places/locations" go={go} current={!!list || fields}>Places and lists</Link>}
           {can('assets.import') && <Link to="/import" go={go} current={importing}>Import</Link>}
           {can('reports.run') && <Link to="/reports" go={go} current={!!report}>Reports</Link>}
           {(can('users.manage') || can('system.manage')) && <Link to="/users" go={go} current={users}>Users</Link>}
@@ -146,6 +148,7 @@ export function App() {
           : account ? <AccountPage key={visit} me={user} />
           : importing ? <ImportPage key={visit} lookups={lookups} can={can} changed={async () => setLookups(await loadLookups())} />
           : people ? <PeoplePage key={visit} lookups={lookups} canEdit={can('structure.write')} go={go} />
+          : fields ? <FieldsPage key={visit} lookups={lookups} canEdit={can('fields.write')} canAddSets={can('fields.write') && can('structure.write')} go={go} changed={async () => setLookups(await loadLookups())} />
           : list ? <PlacesPage key={`${list} ${visit}`} list={list} lookups={lookups} canEdit={can('structure.write')} go={go} changed={async () => setLookups(await loadLookups())} />
           : <AssetsPage key={visit} lookups={lookups} can={can} go={go} />}
       </main>
