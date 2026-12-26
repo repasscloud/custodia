@@ -2,14 +2,13 @@ import { useState } from 'react';
 import { api, query, type Asset, type Job, type Lookups, type Page, type Plan } from './api';
 import { Link, useLoad, type Go } from './App';
 import { Choice, showDate } from './AssetsPage';
-import { Failure, Headings, Pager, RecordForm, useFilter } from './parts';
+import { Failure, Headings, Pager, RecordForm, today, useFilter } from './parts';
 
 const size = 50;
 const kinds = ['Service', 'Inspection', 'Calibration', 'Certification'];
 type On = { id: string; tag: string };
 type Doing = { finish: Job } | { cancel: Job } | { start: Plan } | { repair: On } | { plan: Plan | undefined; on: On };
 
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const every = (months?: number) => (months ? (months === 1 ? 'every month' : `every ${months} months`) : 'once');
 const Late = ({ plan }: { plan: Plan }) => <>{showDate(plan.nextDue)}{plan.isOverdue && <strong className="bad"> overdue</strong>}</>;
 

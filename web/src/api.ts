@@ -124,6 +124,10 @@ export type Job = {
   id: string; version: number; assetId: string; assetTag: string; assetName: string; planId?: string; kind: string; status: string; title: string; supplier?: string; notes?: string; openedAt: string;
   completedOn?: string; outcome?: string; cost?: number; currency?: string; reference?: string; validUntil?: string;
 };
+export type Loan = {
+  id: string; version: number; status: string; isOverdue: boolean; assetId: string; assetTag: string; assetName: string; personId: string; person: string; from: string; due: string;
+  note?: string; lentAt?: string; confirmedAt?: string; returnedAt?: string;
+};
 export type ImportOptions = {
   mapping: Record<string, string>; mode: string; createMissing: boolean; dateFormat: string; defaultCategoryId?: string | null; defaultStatusId?: string | null; skipInvalidRows: boolean;
 };

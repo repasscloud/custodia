@@ -23,6 +23,7 @@ beforeEach(() => {
     'GET /api/statuses': () => ({ body: [{ id: 's1', name: 'Available', kind: 'Available', isActive: true }] }),
     'GET /api/custom-fields': () => ({ body: [{ id: 'f1', name: 'RAM', type: 'Integer', categoryId: 'c1', options: [], isRequired: false, isActive: true }] }),
     'GET /api/assets': () => ({ body: { items: [asset()], total: 120 } }),
+    'GET /api/loans': () => ({ body: { items: [], total: 0 } }),
     'GET /api/maintenance/plans': () => ({ body: { items: [], total: 0 } }),
     'GET /api/maintenance/jobs': () => ({ body: { items: [], total: 0 } }),
     'GET /api/assets/a1': () => ({ body: { summary: asset(), fields: [{ fieldId: 'f1', name: 'RAM', type: 'Integer', value: '16' }] } }),
