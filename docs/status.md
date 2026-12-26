@@ -25,7 +25,8 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | Customer-written reports, 9 included; Excel, CSV, PDF | API, app and web |
 | Photos with a main photo per asset, PDFs | API, app and web |
 | Scanning, QR and barcode labels | API and app |
-| Stocktakes, reminders, daily email | API and app |
+| Stocktakes | API, app and web |
+| Reminders, daily email | API and app |
 | Loans and reservations as a searchable, filtered table | API, app and web |
 | Onboarding and return checklists, and kits | API, app and web |
 | Maintenance plans and work | API, apps and web |
@@ -71,4 +72,4 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 4. **Prices and editions** ([commercial model](commercial.md)).
 
 ## Not built
-Languages other than English; Importing people from Okta; [Oracle and Db2](database-support.md); offline phone edits; moving history from standalone to a server; server settings, stocktakes and custom fields on the web.
+Languages other than English; Importing people from Okta; [Oracle and Db2](database-support.md); offline phone edits; moving history from standalone to a server; server settings and custom fields on the web.
