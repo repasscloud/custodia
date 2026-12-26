@@ -93,11 +93,11 @@ export function RecordForm({ title, action, dismiss = 'Cancel', save, close, chi
 type Finder<T> = { label: string; value?: T; onChange: (found?: T) => void };
 
 /** Finds one record by typing, because there may be tens of thousands. */
-function Picker<T extends { id: string }>({ label, value, onChange, path, hint, other, none, name, more }: Finder<T> & { path: string; hint: string; other: string; none: string; name: (found: T) => string; more: (found: T) => string | undefined }) {
+function Picker<T extends { id: string }>({ label, value, onChange, path, also, hint, other, none, name, more }: Finder<T> & { path: string; also?: Record<string, string>; hint: string; other: string; none: string; name: (found: T) => string; more: (found: T) => string | undefined }) {
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => { const wait = setTimeout(() => setSearch(typed.trim()), 250); return () => clearTimeout(wait); }, [typed]);
-  const { data, error } = useLoad(search, async () => (search ? api<Page<T>>(query(path, { search, pageSize: 8 })) : undefined));
+  const { data, error } = useLoad(search, async () => (search ? api<Page<T>>(query(path, { ...also, search, pageSize: 8 })) : undefined));
   if (value) return <div className="full picked">{label}: <strong>{name(value)}</strong> <button type="button" onClick={() => onChange(undefined)}>{other}</button></div>;
   return (
     <div className="full">
@@ -109,7 +109,8 @@ function Picker<T extends { id: string }>({ label, value, onChange, path, hint, 
   );
 }
 
-export const PersonPicker = (props: Finder<Person>) =>
-  <Picker {...props} path="/api/people" hint="Type a name, email or number" other="Choose someone else" none="No one matches." name={(p) => p.name} more={(p) => p.email} />;
+/** `leavers` also finds people who are no longer active, who may still hold assets. */
+export const PersonPicker = ({ leavers, ...props }: Finder<Person> & { leavers?: boolean }) =>
+  <Picker {...props} path="/api/people" also={leavers ? { includeInactive: 'true' } : undefined} hint="Type a name, email or number" other="Choose someone else" none="No one matches." name={(p) => p.name} more={(p) => [p.email, !p.isActive && 'inactive'].filter(Boolean).join(', ')} />;
 export const AssetPicker = (props: Finder<Asset>) =>
   <Picker {...props} path="/api/assets" hint="Scan or type a tag, name or serial number" other="Choose another asset" none="No assets match." name={(a) => a.tag} more={(a) => a.name} />;

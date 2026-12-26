@@ -371,10 +371,13 @@ List<(String, String)> nodeChoices(List<Node> nodes) => [
 ]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
 
 /// People are searched on the server, because there may be tens of thousands.
-Future<Person?> pickPerson(BuildContext context) => showDialog<Person>(context: context, builder: (_) => const _PersonDialog());
+/// [leavers] also finds people who are no longer active, who may still hold assets.
+Future<Person?> pickPerson(BuildContext context, {bool leavers = false}) =>
+    showDialog<Person>(context: context, builder: (_) => _PersonDialog(leavers));
 
 class _PersonDialog extends StatefulWidget {
-  const _PersonDialog();
+  const _PersonDialog(this.leavers);
+  final bool leavers;
   @override
   State<_PersonDialog> createState() => _PersonDialogState();
 }
@@ -393,7 +396,10 @@ class _PersonDialogState extends State<_PersonDialog> {
   Future<void> _search(String text) async {
     final run = ++_run;
     await attempt(context, () async {
-      final page = Paged.of(await context.session.api.get('/api/people', {'search': text, 'pageSize': 50}), Person.new);
+      final page = Paged.of(
+        await context.session.api.get('/api/people', {'search': text, 'includeInactive': widget.leavers, 'pageSize': 50}),
+        Person.new,
+      );
       if (mounted && run == _run) setState(() => _found = page.items);
     });
   }
@@ -430,7 +436,7 @@ class _PersonDialogState extends State<_PersonDialog> {
                         ListTile(
                           dense: true,
                           title: Text(p.name),
-                          subtitle: Text(p.email ?? p.externalId ?? ''),
+                          subtitle: Text([p.email ?? p.externalId, if (!p.isActive) 'inactive'].nonNulls.join(', ')),
                           onTap: () => Navigator.pop(context, p),
                         ),
                     ],

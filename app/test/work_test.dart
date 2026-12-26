@@ -435,6 +435,24 @@ void main() {
     expect(find.text('5 / 8'), findsOneWidget);
   });
 
+  screenTest('equipment can be collected from someone who has left', const ChecklistsPage(), starting, (tester) async {
+    starting.replies['GET /api/people'] = (r) => {
+      'items': [
+        if (r.url.queryParameters['includeInactive'] == 'true') {'id': 'p9', 'version': 1, 'name': 'Lee Gone', 'isActive': false},
+      ],
+      'total': 1,
+    };
+    await tester.tap(find.text('Collect equipment'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lee Gone'), findsOneWidget);
+    expect(find.text('inactive'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Onboard someone'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lee Gone'), findsNothing);
+  });
+
   screenTest('checklists are filtered by type, and kits are one click away', const ChecklistsPage(), starting, (tester) async {
     await tester.tap(find.widgetWithText(InputChip, 'Type'));
     await tester.pumpAndSettle();

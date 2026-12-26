@@ -29,6 +29,7 @@ No version has been released yet, so this is everything so far.
 - **Move a standalone register to a server** from the desktop app, with its people, places and photos. It is checked first and can be undone. (#35)
 - **Web app:** change up to 1,000 assets at once: status, place, department, category, holder or archive. (#31)
 - **Web app:** lend, reserve, hand over, extend and return assets, from the list of loans or the asset. (#143)
+- **Web app:** onboarding and return checklists, and the kits they start from. (#144)
 - **Web app:** plan maintenance, report repairs, and record finished work. (#31)
 - **Web app:** import a spreadsheet with a check before anything is saved, use saved layouts, and undo an import. (#31)
 - **Web app:** manage users, roles and seats, and change your own password. Signing out returns to the start page. (#31)
@@ -49,6 +50,7 @@ No version has been released yet, so this is everything so far.
 - The example deployment limits the number of processes, and its database container cannot gain privileges. (#34)
 
 ### Fixed
+- **Collecting equipment** from someone already marked inactive: they can now be found. (#144)
 - **Web app:** after someone else changed the same record, cancelling and opening it again showed the old one, so saving failed until the page was reloaded. It is now read again. (#142)
 - **Phone and tablet keyboard:** a tap outside a text field closes it. (#137)
 - **Choosing from a list or a calendar** no longer jumps back to the last text field and opens the keyboard again. (#138)
