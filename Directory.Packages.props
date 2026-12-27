@@ -23,7 +23,7 @@
     <PackageVersion Include="AWSSDK.SimpleEmailV2" Version="4.1.101.1" />
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
     <PackageVersion Include="CsvHelper" Version="33.1.0" />
-    <PackageVersion Include="Fluid.Core" Version="2.31.0" />
+    <PackageVersion Include="Fluid.Core" Version="3.0.1" />
     <PackageVersion Include="MailKit" Version="5.2.0" />
     <!-- Only here to replace the version that IdentityModel asks for, which has a known vulnerability (CVE-2026-128145). -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
