@@ -6,7 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- AD0001 is an analyser crashing (ASP.NET RouteHandlerAnalyzer on generic handlers), not a finding about our code. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);AD0001</WarningsNotAsErrors>
-    <Version>0.1.0</Version>
+    <Version>1.0.0</Version>
     <Company>RePass Cloud Pty Ltd</Company>
     <!-- Demo builds accept the sample licence. Release builds must never set this. -->
     <DefineConstants Condition="'$(CustodiaDemo)' == 'true'">$(DefineConstants);CUSTODIA_DEMO</DefineConstants>

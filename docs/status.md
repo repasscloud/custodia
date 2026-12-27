@@ -69,7 +69,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 
 ## Before the first customer
 1. **Licences.** The licence server issues Custodia licences, and the server trusts its production key ([contract](licensing-contract.md)). Version 1.0.0 must ship with that key before any licence is sold. Standalone has no licence check.
-2. **Signed releases** for Windows, macOS, App Store and Google Play. This needs your accounts and certificates.
+2. **Release 1.0.0,** the server and web app ([how](releasing.md)). Signed apps for Windows, macOS, App Store and Google Play follow later. They need your accounts and certificates.
 3. **A pilot** covering the untested items above.
 4. **Prices and editions** ([commercial model](commercial.md)).
 
