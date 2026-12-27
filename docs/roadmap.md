@@ -21,4 +21,4 @@ Milestones here are **release targets** (not delivery dates). GitHub issues are 
 - No claims of completed features without verified builds/tests.
 
 ## Scope and risks
-Start with PostgreSQL/SQL Server, then add provider adapters when tested. Offline mobile mutations need a separate ADR. Standalone-to-shared migration needs a guarded workflow. Existing licence-server protocol must be expanded before production Custodia concurrent-user sales.
+Start with PostgreSQL/SQL Server, then add provider adapters when tested. Offline mobile mutations need a separate ADR. Standalone-to-shared migration needs a guarded workflow. Custodia 1.0.0, which trusts the production licence key, must ship before any licence is sold.

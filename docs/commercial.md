@@ -12,6 +12,6 @@ Privacy-first, self-hosted and perpetual. One codebase; industry templates not s
 
 Optional annual maintenance and support provisionally 20% of purchase price. Sales commission proposal 25% of sale ex GST; legal and commercial approval required. Prices are hypotheses not customer-validated.
 
-Active API sessions consume concurrent seats, **not** the number of employees/students represented in data. Session lease/logout/abandoned session policy needs design. Mobile+desktop simultaneity requires explicit counting decision. Enterprise unlimited is subject to organisation/site licensing terms.
+Active API sessions consume concurrent seats, **not** the number of employees/students represented in data. One person uses one seat on all their devices ([when a seat is freed](adr/0002-concurrent-seats.md)). Enterprise unlimited is subject to organisation/site licensing terms.
 
-Existing RePass Cloud licence server manages commerce/catalogue, entitlement and signature. Separate work will extend it for Custodia API instance seats. No independent payment or licensing server in Custodia.
+Existing RePass Cloud licence server manages commerce/catalogue, entitlement and signature. It issues Custodia licences for the shared editions ([contract](licensing-contract.md)); none is sold until Custodia 1.0.0 ships, and Standalone has no licence format yet. No independent payment or licensing server in Custodia.

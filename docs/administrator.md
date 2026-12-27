@@ -43,7 +43,9 @@ The licence is one file on your server, `config/licence.json`. Custodia checks i
 - **When every seat is in use,** those working carry on, and the next person is asked to try later. An administrator can release a seat under **Users and seats**.
 - **Without a valid licence,** nobody can open assets. Nothing is deleted. An administrator can still sign in, manage users and see what is wrong.
 
-Licences for customers are not issued yet. See [status](status.md).
+- **A trial** ends on the date in its file. Install a bought licence the same way and work continues where it stopped.
+
+Licences are not on sale until version 1.0.0 is released. See [status](status.md).
 
 ## Phones and computers
 Everyone uses the same server address, such as `https://assets.example.com`.
