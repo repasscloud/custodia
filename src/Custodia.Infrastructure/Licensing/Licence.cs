@@ -20,7 +20,7 @@ public sealed class LicenceException(string message) : Exception(message);
 /// <summary>
 /// Checks a licence file offline. The envelope and signed bytes follow the central server's repass-license-v1
 /// rules, but the format name differs, so neither product can accept the other's licences.
-/// See docs/licensing-contract.md. This is a proposal until the central server implements it.
+/// See docs/licensing-contract.md.
 /// </summary>
 public sealed class LicenceVerifier(IReadOnlyList<TrustedKey> trustedKeys)
 {
@@ -123,11 +123,13 @@ public sealed class LicenceProvider(LicenceVerifier verifier, string? path, Time
 public static class TrustedKeys
 {
     /// <summary>
-    /// Production keys are added here once the central licence server issues Custodia licences. Until then a
-    /// normal build accepts no licence. Only builds made with -p:CustodiaDemo=true accept the demo licence.
+    /// Public halves of the central licence server's signing keys. To replace a key, add the new one and keep the
+    /// old: removing a key stops every perpetual licence signed with it. Never add the test key "vector-p256",
+    /// whose private half is public. Only builds made with -p:CustodiaDemo=true accept the demo licence.
     /// </summary>
     public static readonly IReadOnlyList<TrustedKey> All =
     [
+        new("custodia-p256-2026", "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1CtWqMc9kzTpsBdi41qJ6Au/PZeax6C7oloYcW8Eq/OowUN2ccdHykIX0kg8RY28oMjkvOnsYB3X5ZpAlcC5jQ=="),
 #if CUSTODIA_DEMO
         DemoKey.Value,
 #endif

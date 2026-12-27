@@ -40,6 +40,7 @@ No version has been released yet, so this is everything so far.
 - **MySQL 8.4 and MariaDB 11.8** as databases for a server, with example files, and guides to backing up, restoring and recovering from an upgrade that stops halfway. [What is tested](docs/database-support.md). (#32)
 - **Web app:** add photos and PDFs to an asset, caption them, choose the main photo, and delete them. (#142)
 - **Guide** for putting the app on an iPhone or Mac with `frk`, and reaching a server with Tailscale. [How to](docs/run-on-devices.md)
+- **Licences from the RePass Cloud licence server** are accepted. Copy `licence.json` to the server; no activation, internet connection or restart is needed. (#156)
 
 ### Changed
 - **The Custodia logo** is on the sign-in page and in the navigation of the apps and the web app, and on the start screen of the iPhone and Android apps.

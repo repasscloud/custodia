@@ -9,7 +9,7 @@
 
 Custodia is a privacy-first, commercial asset and equipment management platform developed by RePass Cloud Pty Ltd for offices, universities, construction, government, schools and other organisations.
 
-> **Early development, not yet for sale.** Built and tested against a [demo](docs/deployment.md): the API on PostgreSQL, SQL Server, MySQL and MariaDB, the desktop and mobile app, the web app, and [standalone mode](docs/standalone.md). Still missing: production licences, signed installers, and testing on real phones. See [status](docs/status.md) for what works, what was tested and what is missing.
+> **Early development, not yet for sale.** Built and tested against a [demo](docs/deployment.md): the API on PostgreSQL, SQL Server, MySQL and MariaDB, the desktop and mobile app, the web app, and [standalone mode](docs/standalone.md). Still missing: a first release, signed installers, and testing on real phones. See [status](docs/status.md) for what works, what was tested and what is missing.
 
 ## Product components
 
@@ -39,7 +39,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - Immutable Docker images, customer-provided TLS/ingress and file storage, controlled per-provider migrations.
 - Dated API contracts such as `X-API-Version: 2026-12`, separate from API/client builds.
 - Customer can retain a working purchased deployment without upgrading. New API builds may enforce minimum compatible client builds.
-- Existing [RePass Cloud licence server](https://github.com/repasscloud/license-server-app) is the central issuer. It will be **extended separately** for Custodia's organisation-based, concurrent API session model. Do not treat existing v1 device activations as concurrent users or modify the v1 contract.
+- Existing [RePass Cloud licence server](https://github.com/repasscloud/license-server-app) is the central issuer. It signs Custodia's licences, which name an organisation and limit how many people use it at once. Do not treat existing v1 device activations as concurrent users or modify the v1 contract.
 - Customer holds signed licence file in their deployed API installation; API verifies locally and meters concurrent sessions. Standalone licensing is separate.
 - RePass Cloud never hosts customer business data.
 
@@ -50,7 +50,7 @@ Asset register with categories/custom fields and relationships; people and custo
 - [Product requirements](docs/product-requirements.md)
 - [Architecture](docs/architecture.md)
 - [Licensing integration](docs/licensing.md)
-- [Proposed licence contract](docs/licensing-contract.md)
+- [Licence contract](docs/licensing-contract.md)
 - [Data model](docs/data-model.md)
 - [API contract and compatibility](docs/api-contract.md)
 - [Bulk import](docs/import.md)

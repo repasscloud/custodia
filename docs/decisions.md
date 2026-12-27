@@ -6,7 +6,8 @@
 - Privacy-first: **customer-operated shared backend and files**, never vendor asset-data hosting.
 - Standalone SQLite or shared customer API. Clients do not connect directly to external databases.
 - API instance retains/validates organisation licence; clients log in and consume concurrent seats.
-- Existing central licence server to be updated for Custodia; it remains the commercial authority.
+- The existing central licence server issues Custodia licences and remains the commercial authority.
+- Shared-server licences use the `repass-seats-v1` format ([contract](licensing-contract.md)). They name an organisation, not one installation, and are checked offline. The `repass-v1` format is unchanged.
 - Perpetual licence and customer-controlled upgrades; no requirement to upgrade old self-hosted versions.
 - Dated API contracts separate from API/server build numbers; supported minimum client build is enforced.
 - No mandatory SignalR. Standard REST/polling is acceptable.
@@ -28,4 +29,3 @@
 - Offline phone edits: not in the first release ([ADR 0004](adr/0004-offline-mobile.md)).
 - Organisation/scoping model, custom field search representation.
 - Final naming, major-version rights, maintenance eligibility, final AUD prices.
-- Exact licence server protocol extension: must not break existing repass-v1 customers.

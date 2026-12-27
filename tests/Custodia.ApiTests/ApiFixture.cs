@@ -27,7 +27,8 @@ public sealed class ApiFixture(DatabaseServer server) : IAsyncLifetime
     public int? Seats { get; init; }
     /// <summary>Extra server settings.</summary>
     public Dictionary<string, string> Settings { get; init; } = [];
-    public void InstallLicence(int? seats) => File.WriteAllBytes(_licencePath, TestLicences.Create(seats));
+    public void InstallLicence(int? seats) => InstallLicenceFile(TestLicences.Create(seats));
+    public void InstallLicenceFile(byte[] licence) => File.WriteAllBytes(_licencePath, licence);
     public void RemoveLicence() => File.Delete(_licencePath);
     public TestDatabase Database { get; private set; } = null!;
 

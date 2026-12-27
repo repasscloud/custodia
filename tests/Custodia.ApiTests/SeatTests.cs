@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Custodia.Contracts;
+using Custodia.Infrastructure.Licensing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Custodia.ApiTests;
@@ -147,5 +149,62 @@ public sealed class SeatTests(DatabaseServer server) : IAsyncLifetime
             var licence = await admin.GetFromJsonAsync<LicenceDto>("/api/licence", Ct);
             return (licence!.IsValid, licence.MaxConcurrentUsers, licence.SeatsInUse);
         }
+    }
+
+    [Fact]
+    public async Task Replacing_the_licence_raises_the_limit_without_a_restart()
+    {
+        var working = await Fill();
+        var sixth = await _api.As("Read-only User");
+        await AssertError(await Work(sixth), 409, "seats_full");
+        _api.InstallLicence(Limit + 1);
+        Assert.Equal(HttpStatusCode.OK, (await Work(sixth)).StatusCode);
+        foreach (var client in working) Assert.Equal(HttpStatusCode.OK, (await Work(client)).StatusCode);
+        await AssertError(await Work(await _api.As("Read-only User")), 409, "seats_full");
+    }
+
+    [Fact]
+    public async Task Ended_trial_stops_asset_work_but_keeps_administration_and_data()
+    {
+        var admin = await _api.As("System Administrator");
+        var category = await Created<NodeDto>("/api/categories", new NodeInput("Laptop", null));
+        var available = (await admin.GetFromJsonAsync<List<StatusDto>>("/api/statuses", Ct))!.Single(s => s.Name == "Available").Id;
+        var asset = await Created<RecordVersion>("/api/assets", new AssetInput("LT-1", "Laptop", category.Id, available));
+
+        var trial = TestLicences.Claims(Limit);
+        (trial["edition"], trial["perpetual"], trial["expiresAt"]) = ("trial", false, DateTimeOffset.UtcNow.AddMinutes(-1));
+        _api.InstallLicenceFile(TestLicences.Sign(JsonSerializer.Serialize(trial)));
+
+        await AssertError(await Work(admin), 402, "licence_required");
+        var signedInAfter = await _api.As("System Administrator");
+        Assert.Equal(HttpStatusCode.OK, (await signedInAfter.GetAsync("/api/users", Ct)).StatusCode);
+        Assert.Contains("expired", (await signedInAfter.GetFromJsonAsync<LicenceDto>("/api/licence", Ct))!.Problem);
+
+        _api.InstallLicence(Limit);
+        Assert.Equal("LT-1", (await admin.GetFromJsonAsync<AssetDetail>($"/api/assets/{asset.Id}", Ct))!.Summary.Tag);
+
+        async Task<T> Created<T>(string url, object body)
+        {
+            var response = await admin.PostAsJsonAsync(url, body, Ct);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+            return (await response.Content.ReadFromJsonAsync<T>(Ct))!;
+        }
+    }
+
+    [Fact]
+    public async Task Enterprise_admits_more_than_a_hundred_people()
+    {
+        _api.InstallLicence(null);
+        await using var scope = _api.Scope();
+        var claims = scope.ServiceProvider.GetRequiredService<LicenceProvider>().Current.Claims!;
+        Assert.Equal("enterprise", claims.Edition);
+        // Straight to the seat service: a hundred password sign-ins would be slow and add nothing.
+        var seats = scope.ServiceProvider.GetRequiredService<SeatService>();
+        for (var i = 0; i < 101; i++)
+        {
+            var user = await _api.AddUser("Read-only User");
+            Assert.Equal(SeatResult.Held, await seats.UseAsync(user.OrganisationId, user.Id, claims.MaxConcurrentUsers, Ct));
+        }
+        Assert.Equal(101, (await seats.ListAsync(Ct)).Count);
     }
 }

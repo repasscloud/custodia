@@ -3,5 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Custodia.Infrastructure/Custodia.Infrastructure.csproj" />
     <PackageReference Include="xunit.v3" />
+    <!-- An unchanged copy of the licence server's tests/fixtures/seats-test-vectors.json. -->
+    <None Update="seats-test-vectors.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

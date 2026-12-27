@@ -1,6 +1,6 @@
 # Status
 
-As of 2026-12-25, on the `dev` branch. Not ready for sale: see [Before the first customer](#before-the-first-customer).
+As of 2026-12-27, on the `dev` branch. Not ready for sale: see [Before the first customer](#before-the-first-customer).
 
 ## Try it
 Needs only Docker.
@@ -44,6 +44,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | --- | --- |
 | Server tests | Every change, on real PostgreSQL, SQL Server, MySQL and MariaDB |
 | Known security problems in the container image and packages | Every change to them |
+| 22 sample licences made by the licence server, each accepted or refused as expected | Every change to the server |
 | App tests | Every change on Linux; standalone file tests also on Windows |
 | Every app screen used against the demo server | macOS, iPhone simulator, Android emulator |
 | Standalone: add, photo, backup, restore, move to a server | macOS |
@@ -54,6 +55,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 | The finished image beside real services: an encrypted SMB share, S3 storage, a mail server that insists on encryption, a restart, and [backup and restore](backup.md) of 10,250 assets ([script](../tests/deployment/run.sh)) | Every change, on all four databases. The share with PostgreSQL and MariaDB; S3, and a storage outage, with SQL Server and MySQL |
 
 ## Not tested
+- A licence signed with the production key. Only the licence server can make one. Install a trial from the store after 1.0.0 is released.
 - An upgrade between two releases on MySQL or MariaDB: there is only [one migration](database-support.md) for them so far.
 - The Windows app is built on every change, but nobody has used it.
 - Camera scanning and taking photos on a real phone. Simulators have no usable camera.
@@ -66,7 +68,7 @@ Open <http://localhost:8080>, or run the desktop app and connect to `http://loca
 - Long-running load, and a server backup with more than 100,000 assets or many gigabytes of photos.
 
 ## Before the first customer
-1. **Licences.** The server checks signed licences offline, but only with test keys. The licence server must be able to issue Custodia licences ([contract](licensing-contract.md)). Standalone has no licence check.
+1. **Licences.** The licence server issues Custodia licences, and the server trusts its production key ([contract](licensing-contract.md)). Version 1.0.0 must ship with that key before any licence is sold. Standalone has no licence check.
 2. **Signed releases** for Windows, macOS, App Store and Google Play. This needs your accounts and certificates.
 3. **A pilot** covering the untested items above.
 4. **Prices and editions** ([commercial model](commercial.md)).
