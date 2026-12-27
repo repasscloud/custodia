@@ -6,7 +6,7 @@ namespace Custodia.UnitTests;
 public sealed partial class VersionTests
 {
     [Fact]
-    public void The_server_and_the_app_have_the_same_version()
+    public void The_server_the_app_and_the_example_have_the_same_version()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root.FullName, "Custodia.slnx"))) root = root.Parent ?? throw new InvalidOperationException("The repository was not found.");
@@ -14,6 +14,7 @@ public sealed partial class VersionTests
         var app = AppVersion().Match(File.ReadAllText(Path.Combine(root.FullName, "app", "pubspec.yaml"))).Groups[1].Value;
         Assert.NotEmpty(server);
         Assert.Equal(server, app);
+        Assert.Contains($"\nCUSTODIA_IMAGE=ghcr.io/repasscloud/custodia:{server}\n", File.ReadAllText(Path.Combine(root.FullName, "deploy", "examples", ".env.example")));
     }
 
     [GeneratedRegex("<Version>(.+?)</Version>")]

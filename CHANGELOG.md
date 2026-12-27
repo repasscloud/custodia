@@ -3,7 +3,9 @@
 What changed for people who use or run Custodia. Every pull request that adds, changes or fixes something adds a line under **Unreleased**. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
-No version has been released yet, so this is everything so far.
+
+## 1.0.0 - not released yet
+The first version: the server, with its web app. The desktop and mobile apps are not published yet. The apps described below are part of the same source.
 
 ### Added
 - **Assets:** a register with custom fields, categories, locations and departments, photos and documents, search and filters. (#46, #50, #74)
@@ -41,6 +43,7 @@ No version has been released yet, so this is everything so far.
 - **Web app:** add photos and PDFs to an asset, caption them, choose the main photo, and delete them. (#142)
 - **Guide** for putting the app on an iPhone or Mac with `frk`, and reaching a server with Tailscale. [How to](docs/run-on-devices.md)
 - **Licences from the RePass Cloud licence server** are accepted. Copy `licence.json` to the server; no activation, internet connection or restart is needed. (#156)
+- **A published server image,** `ghcr.io/repasscloud/custodia`, for x64 and Arm. (#156)
 
 ### Changed
 - **The Custodia logo** is on the sign-in page and in the navigation of the apps and the web app, and on the start screen of the iPhone and Android apps.

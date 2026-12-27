@@ -1,7 +1,7 @@
 # Install and run a server
 Custodia runs on your own server. For one person on one computer, use [standalone mode](standalone.md) instead. Day-to-day work is in the [administrator guide](administrator.md).
 
-> No release image has been published yet, and licences are not on sale until version 1.0.0 is. Until then, use the [demo](#docker-implemented). See [status](status.md).
+> Version 1.0.0 is not published yet, so its image cannot be downloaded, and licences are not on sale. Until then, use the [demo](#docker-implemented). See [status](status.md).
 
 ## What you need
 - **A Linux server with Docker** and the Compose plugin. The image is tested on x64 and Arm.
@@ -11,7 +11,7 @@ Custodia runs on your own server. For one person on one computer, use [standalon
 - **Space** for photos and backups.
 
 ## Install
-1. **Copy** the `deploy/examples` folder to the server, and `.env.example` to `.env`. Fill it in, and let only administrators read it: `chmod 600 .env`.
+1. **Copy** the `deploy/examples` folder to the server, and `.env.example` to `.env`. It already names the version to install. Fill in the rest, and let only administrators read it: `chmod 600 .env`.
 2. **Make the data folders.** Custodia runs as user 1654 and must be able to write to them.
    ```sh
    mkdir -p config data/files data/reports data/keys && sudo chown 1654 data/files data/reports data/keys
